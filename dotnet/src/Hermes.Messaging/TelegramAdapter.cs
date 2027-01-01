@@ -44,6 +44,7 @@ internal sealed partial class TelegramAdapter(AdapterSettings settings, HttpClie
             }, token).ConfigureAwait(false);
             if (updates.ValueKind != JsonValueKind.Array)
                 throw new JsonException();
+            ListenerReady?.Invoke();
             foreach (var update in updates.EnumerateArray())
             {
                 if (update.Number("update_id") is not long id || id < 0 || id == long.MaxValue)

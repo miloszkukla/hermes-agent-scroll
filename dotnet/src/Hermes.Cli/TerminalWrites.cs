@@ -27,13 +27,17 @@ public sealed partial class CliApplication
         if (IsTemplateCommand(action)) return TemplateControlRefusal;
         if (action == "/curator") return CuratorRefusal;
         if (action == "/autoprune") return RetentionRefusal;
+        if (action == "/plugins") return PluginRefusal;
         if (action is "/copy" or "/paste") return ClipboardRefusal;
+        if (action is "/platforms" or "/platform" or "/gateway") return PlatformRefusal;
+        if (action == "/image") return ImageCommand.Hint;
         if (action is "/handoff" or "/sethome" or "/set-home" or "/topic") return TransferRefusal;
         if (action == "/moa") return MixtureRefusal;
         if (action == "/worktree") return WorktreeRefusal;
         if (action == "/discard") return DiscardRefusal;
         if (action == "/live") return LiveRefusal;
         if (action == "/fast") return FastRefusal;
+        if (action == "/billing") return BillingRefusal;
         if (action == "/bundles" || owner?.IsBundleControl(action) == true) return BundleRefusal;
         try { return WriteCommand.Parse(action, argument) != null ? WriteControlRefusal : null; }
         catch (ArgumentException) { return WriteControlRefusal; }
@@ -47,7 +51,7 @@ public sealed partial class CliApplication
     private static void GuardUnreviewedReplay(string text)
     {
         var reason = ControlReason(text, null);
-        if (reason is CuratorRefusal or RetentionRefusal or MixtureRefusal or WorktreeRefusal or DiscardRefusal or TransferRefusal or LiveRefusal or InvitationRefusal or FastRefusal or ClipboardRefusal)
+        if (reason is CuratorRefusal or RetentionRefusal or MixtureRefusal or WorktreeRefusal or DiscardRefusal or TransferRefusal or LiveRefusal or InvitationRefusal or FastRefusal or ClipboardRefusal or PluginRefusal or BillingRefusal or PlatformRefusal or ImageCommand.Hint)
             throw new ArgumentException(reason);
     }
 

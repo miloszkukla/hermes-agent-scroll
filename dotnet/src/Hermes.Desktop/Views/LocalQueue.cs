@@ -246,6 +246,7 @@ public sealed partial class MainWindow
                 var order = permit.Ids.ToArray();
                 var message = await Task.Run(() => host.Store.QueuedMessage(id, item.Id, order), cts.Token);
                 if (chat.QueuePermit != permit || _closing || _checkingClose) break;
+                if (IsSavedImageCommand(message.Content)) throw new InvalidOperationException(ImageCommand.Hint);
                 success = await SendLocalTurnAsync(chat, message, null,
                     new QueueClaim(item.Id, session.Model, session.Workspace, order), permit.Settings, cts.Token);
             }

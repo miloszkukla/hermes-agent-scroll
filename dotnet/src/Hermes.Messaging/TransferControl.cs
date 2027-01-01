@@ -14,6 +14,15 @@ internal static class TransferControl
     internal static bool Reserved(string text)
     {
         Span<char> name = stackalloc char[8];
+        ReadOnlySpan<char> command = name[..Prefix(text, name)];
+        return command.StartsWith("handoff", StringComparison.OrdinalIgnoreCase) ||
+            command.StartsWith("topic", StringComparison.OrdinalIgnoreCase) ||
+            command.StartsWith("sethome", StringComparison.OrdinalIgnoreCase) ||
+            command.StartsWith("set-home", StringComparison.OrdinalIgnoreCase);
+    }
+
+    internal static int Prefix(string text, Span<char> name)
+    {
         bool prefix = false;
         int length = 0;
         foreach (char c in text)
@@ -21,15 +30,11 @@ internal static class TransferControl
             if (char.IsWhiteSpace(c) || char.IsControl(c) ||
                 char.GetUnicodeCategory(c) == System.Globalization.UnicodeCategory.Format) continue;
             if (length == 0 && c is '/' or '!') { prefix = true; continue; }
-            if (!prefix) return false;
+            if (!prefix) return 0;
             name[length++] = c;
             if (length == name.Length) break;
         }
-        ReadOnlySpan<char> command = name[..length];
-        return command.StartsWith("handoff", StringComparison.OrdinalIgnoreCase) ||
-            command.StartsWith("topic", StringComparison.OrdinalIgnoreCase) ||
-            command.StartsWith("sethome", StringComparison.OrdinalIgnoreCase) ||
-            command.StartsWith("set-home", StringComparison.OrdinalIgnoreCase);
+        return length;
     }
 
     internal static TransferAction? Action(string text, out string argument)

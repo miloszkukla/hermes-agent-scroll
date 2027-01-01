@@ -25,6 +25,8 @@ In an idle private chat on this device, use `/copy` to copy the latest available
 
 Use `/paste` or Ctrl+Shift+V to attach a clipboard image to your draft. Select the attachment to preview it. Remove it with the adjacent ×, or send it with your next message to a model that supports images. The command itself sends nothing. The desktop accepts bitmap images up to 24 megapixels and applies the usual 5 MiB limit to the encoded PNG. **Save and close** can keep unsent attachments on disk in your profile.
 
+To add a file already in your workspace, enter [`/image "photos/first test.jpg"`](ImageAttachments.md) on its own line. Inspect the preview and send the draft separately.
+
 ## Processing speed
 
 Type `/fast` or choose **Processing speed** in the command center to [review an optional service tier](FastMode.md) for direct messages in the current private chat. A faster tier can increase provider charges. Select **Normal** or type `/fast off` to clear it.
@@ -85,6 +87,14 @@ Press **Ctrl+K** or type `/palette`. Add a few letters to filter action titles, 
 Type `/ts off` to hide the times below messages or `/ts on` to show them. Both panes update. New private profiles show times here and omit them in the [terminal](TerminalDisplay.md). An explicit choice in either client applies next time the other opens that profile. A connected chat starts with times on and keeps changes only for the current connection.
 
 Use `/sb off` to hide usage and context at the foot of the window. Status messages, the API and local model indicators and the pause control stay visible. Use `/sb on` to bring the counters back or `/sb status` to check. The command center also has actions for message times and usage.
+
+## Check a private profile
+
+Open the command center with **Ctrl+K** or enter a command in an idle private chat.
+
+- [`/platforms`](Platforms.md) shows active messaging connections. Review the adapter and the running host before pausing or resuming retries.
+- [`/plugins`](PluginInventory.md) lists installed user plugins. Choose a different Hermes home to inspect a Python profile without loading any plugin code.
+- [`/billing` and `/billing plan`](Billing.md) read the balance and subscription on the signed-in Nous account. Neither command makes purchases.
 
 ## Manage queued messages
 

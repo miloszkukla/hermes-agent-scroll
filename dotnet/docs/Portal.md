@@ -1,6 +1,6 @@
 # Sign in to Nous Portal
 
-The native Hermes agent can use a Nous account for model discovery and Chat Completions. Approval grants `inference:invoke` for one running app or CLI process. The sign-in flow requests no billing, cloud administration or API key management privileges. Model requests send the conversation, including any tool results or attachments in context, to Nous. Your provider may charge for those requests.
+The native Hermes agent can use a Nous account for model discovery and Chat Completions. Approval grants `inference:invoke` for one running app or CLI process. The sign-in flow requests no billing management, cloud administration or API key management privileges. You can explicitly [check the signed-in account’s balance and plan](Billing.md). Model requests send the conversation, including any tool results or attachments in context, to Nous. Your provider may charge for those requests.
 
 ## Desktop
 
@@ -43,12 +43,14 @@ The client uses `hermes-cli` and form-encoded requests against `https://portal.n
 | --- | --- |
 | `POST /api/oauth/device/code` | Request inference-only approval. |
 | `POST /api/oauth/token` | Poll for approval, or rotate a token with the refresh secret in the `x-nous-refresh-token` header. |
+| `GET /api/billing/state` | Read the balance and spending settings on request. |
+| `GET /api/billing/subscription` | Read the current subscription on request. |
 | `GET https://inference-api.nousresearch.com/v1/models` | List models. |
 | `POST https://inference-api.nousresearch.com/v1/chat/completions` | Request a model response, including streaming. |
 
-The client disables redirects, cookies and proxy routing. It ignores alternate inference URLs in token responses. Only the two inference routes receive a bearer. The handler builds a separate request so that the caller's request and client defaults never carry the bearer. Nous validates the token. Hermes reads the returned scope and lifetime to decide whether to use or refresh it.
+The client disables redirects, cookies and proxy routing. It ignores alternate inference URLs in token responses. Only the two inference routes and explicit Portal billing reads above receive a bearer. The handler builds a separate request so that the caller's request and client defaults never carry the bearer. Nous validates the token. Hermes reads the returned scope and lifetime to decide whether to use or refresh it.
 
-The client refreshes on demand when two minutes or less remain. Concurrent callers share a single rotation. Canceling a caller stops its wait. An already issued rotation can finish so another caller never has to reuse a spent token. Sign-out cancels outstanding exchanges. A model HTTP 401 allows one refresh and retry. The sign-in handler does not replay a model request after losing its connection.
+The inference client refreshes on demand when two minutes or less remain. Concurrent callers share a single rotation. Canceling a caller stops its wait. An already issued rotation can finish so another caller never has to reuse a spent token. Sign-out cancels outstanding exchanges. A model HTTP 401 allows one refresh and retry. The sign-in handler does not replay a model request after losing its connection. Billing reads never initiate a refresh or retry.
 
 Run the offline tests from the solution directory with the .NET 11 SDK.
 

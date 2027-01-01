@@ -62,6 +62,7 @@ internal static partial class ChatControl
     internal const string Reset = "reset";
     internal const string Usage = "usage";
     internal const string Control = "control";
+    internal const string Platforms = "platforms";
     internal const string Invalid = "invalid";
     internal const string Idle = "No turn is running in this chat.";
     internal const string Stopped = "Stopped this chat's turn and cleared earlier queued messages. Send a message to continue.";
@@ -98,6 +99,7 @@ internal static partial class ChatControl
         request = null;
         option = "";
         if (TransferControl.Reserved(message.Text)) return TransferControl.Command;
+        if (PlatformControls.Reserved(message.Text)) return Platforms;
         if (message.Voice != null)
             return null;
         string text = message.Text.Trim();

@@ -92,6 +92,8 @@ public sealed partial class CliApplication(
                     throw new ArgumentException("Use --portal with chat, ask or models in an interactive terminal.");
                 if (_args.Has("provider") || _args.Has("base-url") || _args.Has("key-variable") || _args.Has("protocol"))
                     throw new ArgumentException("--portal selects the Nous endpoint and cannot be combined with provider overrides.");
+                if (_args.Command is "chat" or "ask")
+                    GuardBillingControl(_args.Get("query") ?? _args.Join(1));
             }
             if (_args.Command == "local")
                 return await LocalModelsAsync(token);
@@ -103,6 +105,8 @@ public sealed partial class CliApplication(
                 return Backup(token);
             if (_args.Command == "migrate")
                 return Migrate(token);
+            if (_args.Command == "plugins")
+                return Plugins(token);
             if (_args.Command == "gateway" && _args.Action == "attach")
                 return await AttachAsync(token);
 
@@ -180,6 +184,7 @@ public sealed partial class CliApplication(
         "gateway" when _args.Action == "run" => ServeAsync(token),
         "gateway" => GatewayAsync(token),
         "serve" => ServeAsync(token),
+        "platforms" => PlatformsAsync(token),
         "messaging" => MessagingAsync(token),
         "acp" => new AcpServer(_host, input, output, _args.Get("workspace") is { } path ? Workspace(path) : null).RunAsync(token),
         _ => throw new ArgumentException("Unknown command. Run hermes-dotnet --help or use -z for a single question.")
@@ -356,6 +361,7 @@ public sealed partial class CliApplication(
         sessions import FILE | sessions import-hermes STATE.DB [ID]
         skills [list|show|create|import|export|delete]
         bundles [list|show NAME|reload]         Inspect this profile's skill bundles
+        plugins [list] [--source-home DIR]     Inspect Python plugin settings without loading code
         bundles create NAME [--skill NAME]... [--description TEXT] [--instruction TEXT] [--force]
         bundles delete NAME                     Review the exact YAML before removing a bundle
         curator [status|run [--dry-run]|dry-run|list-archived] [--json]
@@ -384,6 +390,7 @@ public sealed partial class CliApplication(
         routines inbox [RUN_ID] [--unread] [--routine ID] [--status STATUS] [--query TEXT]
         routines read RUN_ID | routines unread RUN_ID | routines read --all [--routine ID]
         kanban [list|show|create|assign|comment|link|unlink|status|run]
+        platforms [list|pause NAME|resume NAME] Control messaging reconnect attempts (docs/Platforms.md)
         messaging [status|run]                  Run configured messaging adapters (docs/Messaging.md)
         serve [--port 8642]                     Start the local HTTP and WebSocket API
           --webhooks FILE                        Enable signed incoming webhooks (docs/Webhooks.md)

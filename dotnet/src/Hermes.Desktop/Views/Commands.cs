@@ -82,6 +82,10 @@ public sealed partial class MainWindow
         ("Connect to Hermes", GatewayAsync),
         ("Group chats", GroupsAsync),
         ("Messaging bots", MessagingAsync),
+        ("Messaging platform status", () => ProfileControlAsync(_current, "/platforms")),
+        ("Inspect installed plugins", () => ProfileControlAsync(_current, "/plugins")),
+        ("View Nous billing", () => ProfileControlAsync(_current, "/billing")),
+        ("View Nous plan", () => ProfileControlAsync(_current, "/billing plan")),
         ("Local API and webhooks", LocalApiAsync),
         ("Pause or resume local work", ManageDispatchAsync),
         ("Switch agent", ProfilesAsync),
@@ -281,6 +285,11 @@ public sealed partial class MainWindow
                 var prompt = chat.Id == null ? null : await Task.Run(() => store.LatestUserMessage(chat.Id), _lifetime.Token);
                 if (_current != chat || _host.Store != store || chat.Busy || chat.Removed) break;
                 if (prompt == null) throw new InvalidOperationException("No message to retry.");
+                if (IsSavedImageCommand(prompt.Content))
+                {
+                    chat.Warning = ImageCommand.Hint;
+                    break;
+                }
                 var last = new ChatItem(prompt);
                 if (last.IsAutomaticPrompt) throw new InvalidOperationException("Review this goal or loop before resuming.");
                 if (last.HasWorkspaceContext)
@@ -379,6 +388,10 @@ public sealed partial class MainWindow
         Ctrl+Shift+V       Attach clipboard image
         /copy [NUMBER]     Copy an assistant response from the private chat
         /paste             Attach the clipboard image without sending
+        /plugins           Inspect installed plugin manifests on this device
+        /platforms         List messaging platforms or pause or resume a retry
+        /billing [plan]    View your signed-in Nous balance or plan
+        /image PATH        Attach a workspace image without sending. Quote paths with spaces.
         Ctrl+,             Preferences
         Ctrl+L             Focus composer
         Shift+Enter        New line

@@ -75,6 +75,7 @@ internal sealed partial class WhatsAppAdapter(AdapterSettings settings, HttpClie
         while (true)
         {
             await PollOnceAsync(offer, token).ConfigureAwait(false);
+            ListenerReady?.Invoke();
             await Task.Delay(TimeSpan.FromSeconds(1), token).ConfigureAwait(false);
         }
     }

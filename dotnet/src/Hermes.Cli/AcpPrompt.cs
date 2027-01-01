@@ -155,6 +155,7 @@ internal sealed partial class AcpServer
             var (text, files) = await ContentAsync(args, token);
             CliApplication.GuardLiveControl(text);
             CliApplication.GuardFastControl(text);
+            CliApplication.GuardBillingControl(text);
             CliApplication.GuardWorktreeControl(text);
             bool streamed = false;
             var calls = new List<ToolCall>();

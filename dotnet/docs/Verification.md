@@ -4,19 +4,19 @@ The source target was [Hermes Agent on main at 3adeaf6](https://github.com/milos
 
 ## Release results
 
-The clean Linux x64 build used .NET SDK 11.0.101, runtime 11.0.1 and Avalonia 12.1.6. Restore and compilation ran with warnings treated as errors. All **8,567 tests** passed in **28 test projects**, including both optional gateway checks. There were no skipped tests or build warnings. Counts come from the individual Release TRX reports. Each data-driven case counts as one test.
+The clean Linux x64 build used .NET SDK 11.0.101, runtime 11.0.1 and Avalonia 12.1.6. Restore and compilation ran with warnings treated as errors. All **8,816 tests** passed in **28 test projects**, including both optional gateway checks. There were no skipped tests or build warnings. Counts come from the individual Release TRX reports. Each data-driven case counts as one test.
 
 | Test area | Passed | Test area | Passed | Test area | Passed |
 | --- | ---: | --- | ---: | --- | ---: |
 | A2A | 54 | History | 94 | Server | 212 |
-| Application | 1637 | Images | 67 | SessionServer | 174 |
+| Application | 1694 | Images | 82 | SessionServer | 174 |
 | Audio | 19 | Learning | 119 | SkillHub | 65 |
 | Backup | 135 | LocalModels | 139 | Speech | 77 |
 | Board | 25 | Mcp | 54 | Starmap | 31 |
-| Cli | 1104 | Messaging | 467 | Storage | 544 |
+| Cli | 1176 | Messaging | 481 | Storage | 544 |
 | Code | 55 | Migration | 124 | Tools | 1116 |
-| Context | 150 | Portal | 81 | Web | 118 |
-| Desktop | 419 | Routines | 298 |  |  |
+| Context | 150 | Portal | 124 | Web | 118 |
+| Desktop | 467 | Routines | 298 |  |  |
 | Gateway | 616 | Runtime | 573 |  |  |
 
 ## Reproduce from source
@@ -135,6 +135,12 @@ XAML_MCP=1 dotnet run --project src/Hermes.Desktop -- --home /path/to/disposable
 - **Lock release during process starts** — Reproduced a transient Unix file lock that could survive a deliberate close while another process started. Simulated inheritance using duplicated descriptors and checked a separate owner still blocks acquisition. The corrected Linux application passed both inherited descriptor checks and all 120 policy changes while launching 400 short-lived children.
 
 - **Telegram delivery order** — Split an ambiguous fixture into two synthetic polls so a new-chat command follows the status reply. Separate tests interrupt a generation during startup and verify a replayed reset cannot interrupt its replacement.
+
+- **Messaging connections** — Exercised a separate local host from a real Linux terminal. Checked JSON status, fresh approval, refusal of piped consent, a declined pause, an accepted pause, resume with email unaffected and offline status after shutdown. Tested a replaced owner, a stale review, independent failures and abrupt process termination with synthetic adapters. The desktop checks cover live controls and invalidation on a new run.
+
+- **Installed plugins and billing** — Inspected a disposable home through the executable. Even enabled Python plugins stayed inert and no default profile was created. Used fake Portal responses to check one request per read, cancellation, expired or changed authority, disallowed redirects, safe errors and the two account views. No real account data or payment actions were involved.
+
+- **Images and terminal palettes** — Ran terminal checks for link rejection, quoting, bracketed paste, queues, detach, palette persistence and color suppression. In Avalonia, previewed a staged image with a saved caption. Verified that invalid images, restored controls, stale authority and connected sessions cannot open a new local file.
 
 ## Package checks and limits
 

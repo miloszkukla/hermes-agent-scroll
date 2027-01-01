@@ -206,12 +206,14 @@ internal sealed class PromptBuffer(IReadOnlyList<string> history, IReadOnlyList<
     {
         if (_completions == null)
         {
-            if (Cursor != Text.Length || !Text.StartsWith('/') || Text.Any(char.IsWhiteSpace))
+            bool skin = commands.Contains("/skin") && Text.StartsWith("/skin ", StringComparison.OrdinalIgnoreCase);
+            if (Cursor != Text.Length || !Text.StartsWith('/') || !skin && Text.Any(char.IsWhiteSpace))
             {
                 Insert("    ");
                 return;
             }
-            _completions = commands.Where(s => s.StartsWith(Text, StringComparison.OrdinalIgnoreCase))
+            var choices = skin ? TerminalSkinStyle.Choices.Select(c => "/skin " + c.Name) : commands;
+            _completions = choices.Where(s => s.StartsWith(Text, StringComparison.OrdinalIgnoreCase))
                 .Order(StringComparer.Ordinal).ToArray();
             _selection = reverse ? _completions.Length - 1 : 0;
         }

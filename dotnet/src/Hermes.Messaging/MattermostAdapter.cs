@@ -44,6 +44,7 @@ internal sealed class MattermostAdapter(AdapterSettings settings, HttpClient cli
                     continue;
                 if (response.Text("status") != "OK")
                     throw new ConfigurationFailure();
+                ListenerReady?.Invoke();
                 break;
             }
         }

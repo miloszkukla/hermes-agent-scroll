@@ -42,6 +42,7 @@ internal sealed class MatrixAdapter(AdapterSettings settings, HttpClient client,
         {
             token.ThrowIfCancellationRequested();
             await SyncOnceAsync(offer, token).ConfigureAwait(false);
+            ListenerReady?.Invoke();
         }
     }
 

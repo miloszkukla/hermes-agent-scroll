@@ -1,6 +1,7 @@
 <Project Sdk="Microsoft.NET.Sdk">
   <ItemGroup>
     <InternalsVisibleTo Include="Hermes.Images.Tests" />
+    <InternalsVisibleTo Include="Hermes.Application" />
     <InternalsVisibleTo Include="hermes-dotnet" />
     <ProjectReference Include="../Hermes.Core/Hermes.Core.csproj" />
     <ProjectReference Include="../Hermes.Tools/Hermes.Tools.csproj" />

@@ -161,6 +161,18 @@ These commands require an interactive terminal, Ask mode and file tools in the o
 
 Saving a copy requires a separate approval even with `--yes`. Choose a new path in the workspace. The original file stays in place. Once saved, the new copy is accessible to workspace tools. A newly created file has no earlier contents. File history lives in memory and expires when the session's tools close.
 
+## Inspect your terminal and profile
+
+| Command | Action |
+| --- | --- |
+| [`/skin`](TerminalSkins.md) | List the nine terminal palettes. Select one with `/skin slate`. |
+| [`/image PATH`](ImageAttachments.md) | Add a static image from the workspace. Send the draft separately. |
+| [`/plugins`](PluginInventory.md) | Read local user manifests. In a shell, use `hermes-dotnet plugins --source-home PATH` to inspect another home. |
+| [`/platforms`](Platforms.md) | Check the local messaging host for this profile. Review a pause or resume decision for one retrying adapter. |
+| [`/billing`](Billing.md) | Check your signed-in Nous balance. Use `/billing plan` to check your subscription. |
+
+Type these commands at the idle private prompt. The terminal palette is also available in connected and managed GGUF chats.
+
 ## Named projects
 
 A [project](Projects.md) groups existing folders in one profile. A conversation uses one folder at a time. Add the folders you want to work in and choose a primary folder for new conversations.

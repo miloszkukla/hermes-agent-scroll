@@ -117,6 +117,11 @@ public sealed partial class MainWindow
     private async Task SendComposerAsync(bool expandReferences = true, string? payload = null, bool direct = true)
     {
         var chat = _current;
+        if ((payload != null || !direct || !expandReferences) && ImageCommand.Matches(payload ?? chat.Draft))
+        {
+            chat.Warning = ImageCommand.Hint;
+            return;
+        }
         if (payload == null && !chat.Submitting && chat.HasComposer && IsOperatorCommand(chat.Draft))
         {
             await OperatorCommandAsync(chat);

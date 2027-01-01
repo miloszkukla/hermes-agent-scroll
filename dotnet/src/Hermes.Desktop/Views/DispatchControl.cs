@@ -65,7 +65,7 @@ public sealed partial class MainWindow
             WriteControl(line) || TemplateControl(line) || BundleControl(line) || Matches(line, "/curator") ||
             Matches(line, "/autoprune") || Matches(line, "/moa") || Matches(line, "/worktree") ||
             Matches(line, "/discard") || Matches(line, "/live") || Matches(line, "/fast") || TransferControl(line) ||
-            NavigationCommand(line) || ClipboardCommand(line) || QueueCommand.IsCommand(text);
+            NavigationCommand(line) || ClipboardCommand(line) || ProfileControl(line) || ImageCommand.Matches(line) || QueueCommand.IsCommand(text);
     }
 
     private static bool Matches(ReadOnlySpan<char> line, string name) =>
@@ -83,8 +83,8 @@ public sealed partial class MainWindow
         Matches(draft.AsSpan().TrimStart(), "/curator") || Matches(draft.AsSpan().TrimStart(), "/autoprune") ||
         Matches(draft.AsSpan().TrimStart(), "/moa") || Matches(draft.AsSpan().TrimStart(), "/worktree") ||
         Matches(draft.AsSpan().TrimStart(), "/discard") || Matches(draft.AsSpan().TrimStart(), "/fast") ||
-        ClipboardCommand(draft.AsSpan().TrimStart()) || NavigationCommand(draft.AsSpan().TrimStart()) || TransferControl(draft.AsSpan().TrimStart()) ||
-        LiveCommand(draft) || LiveReplyShare.ContainsInvitation(draft);
+        ImageCommand.Matches(draft) || ClipboardCommand(draft.AsSpan().TrimStart()) || NavigationCommand(draft.AsSpan().TrimStart()) || TransferControl(draft.AsSpan().TrimStart()) ||
+        ProfileControl(draft.AsSpan().TrimStart()) || LiveCommand(draft) || LiveReplyShare.ContainsInvitation(draft);
 
     private Task OperatorCommandAsync(ChatViewModel chat)
     {
@@ -98,6 +98,8 @@ public sealed partial class MainWindow
         if (LiveBlocksCommands(chat)) return Task.CompletedTask;
         if (Matches(text, "/fast")) return FastAsync(chat, chat.Draft);
         if (ClipboardCommand(text)) return ClipboardAsync(chat, chat.Draft);
+        if (ProfileControl(text)) return ProfileControlAsync(chat, chat.Draft, fromDraft: true);
+        if (ImageCommand.Matches(text)) return StageImageAsync(chat);
         if (TransferControl(text)) return TransferAsync(chat, chat.Draft);
         if (Matches(text, "/discard")) return ReviewDiscardAsync(chat, chat.Draft);
         if (NavigationCommand(text)) return NavigationAsync(chat, text);

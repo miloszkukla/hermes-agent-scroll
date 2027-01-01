@@ -14,7 +14,7 @@ internal static class TerminalCatalog
 {
     internal const string Help = "/help [TEXT] filters commands. /palette [TEXT] or Ctrl+P finds a command. /redraw or Ctrl+L repaints the prompt.\n" +
         "/version or /v shows the local version. /debug prints a local summary without uploading it.\n" +
-        "/timestamps or /ts [on|off|status]   /statusbar or /sb [on|off|status|indicator|battery]";
+        "/timestamps or /ts [on|off|status]   /statusbar or /sb [on|off|status|indicator|battery]   /skin [NAME]";
 
     internal static IReadOnlyList<TerminalCommand> BuiltIns(TerminalSurface surface)
     {
@@ -30,6 +30,7 @@ internal static class TerminalCatalog
         Add("redraw", "Repaint the terminal without changing chats. Ctrl+L also works.");
         Add("timestamps ts", "Toggle local message times.", "[on|off|status]");
         Add("statusbar sb", "Control the terminal model and context bar.", "[on|off|status|indicator|battery]");
+        Add("skin", "List built-in terminal colors or select a skin.", "[NAME]");
         Add("version v", "Show the local application version.");
         Add("debug", "Show local diagnostic information.");
         Add("quit exit", surface == TerminalSurface.Local ? "Stop the local server and exit." : "Leave this chat.");
@@ -70,7 +71,9 @@ internal static class TerminalCatalog
         }
 
         Add("live", "Share or watch the next private reply.", "share | watch | status | stop");
+        Add("billing", "Read the balance or plan for this Nous sign-in.", "[plan]");
         Add("fast", "Review model speed and potential extra cost for direct prompts.", "[status | normal | fast | auto | cold | ultrafast]");
+        Add("platforms", "Review messaging reconnect attempts.", "[list | pause NAME | resume NAME]");
         Add("sethome set-home", "Review a private Telegram destination for continuation notes.", "[approve ID | revoke]");
         Add("handoff", "Review or offer a private continuation note.", "[telegram | status | cancel]");
         Add("undo", "Branch before the last N prompts.", "[N]");
@@ -88,6 +91,7 @@ internal static class TerminalCatalog
         Add("insights", "Review activity over time.");
         Add("copy", "Copy an assistant reply to the local clipboard.", "[NUMBER]");
         Add("paste", "Stage a local clipboard image for the next message.");
+        Add("image", "Stage a static image from the selected workspace.", "PATH");
         Add("attach", "Stage a local file.");
         Add("detach", "Remove pending attachments.");
         Add("moa", "Review a question for multiple advisors and an aggregator.", "[TEXT | status | --draft | --discard]");
@@ -115,6 +119,7 @@ internal static class TerminalCatalog
         Add("skills", "Inspect skills and pending skill writes.");
         Add("skill", "Stage a named skill for the next message.");
         Add("bundles", "Inspect or reload skill bundles.");
+        Add("plugins", "Inspect Python plugin settings without loading code.");
         Add("curator", "Review skill maintenance and archives.", "[status | dry-run | pin NAME | archive NAME | restore ID]");
         Add("autoprune", "Review automatic deletion of archived chats.");
         Add("memory", "Inspect memory and pending memory writes.");

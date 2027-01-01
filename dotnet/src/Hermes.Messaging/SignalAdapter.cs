@@ -39,6 +39,7 @@ internal sealed partial class SignalAdapter(AdapterSettings settings, HttpClient
         using var response = await Client.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, token).ConfigureAwait(false);
         CheckStatus(response);
         await using var stream = await response.Content.ReadAsStreamAsync(token).ConfigureAwait(false);
+        ListenerReady?.Invoke();
         string? pendingId = null, kind = null;
         await foreach (string line in Lines(stream, token).ConfigureAwait(false))
         {

@@ -6,11 +6,14 @@ using Hermes.Tools;
 namespace Hermes.Application;
 
 public enum BusyIndicator { Ascii, Emoji, Kaomoji, Unicode }
+public enum TerminalSkin { Default, Ares, Mono, Slate, Daylight, WarmLightmode, Poseidon, Sisyphus, Charizard }
 
 /// <summary>Profile display choices. A missing timestamp choice leaves the client's default intact.</summary>
 public sealed record DisplayPreferences(bool? Timestamps = null, BusyIndicator Indicator = BusyIndicator.Kaomoji,
     bool Battery = false)
 {
+    public TerminalSkin? Skin { get; init; }
+
     private const string FileName = "display.json";
     private const UnixFileMode Private = UnixFileMode.UserRead | UnixFileMode.UserWrite;
     private static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web)
@@ -19,7 +22,7 @@ public sealed record DisplayPreferences(bool? Timestamps = null, BusyIndicator I
         PropertyNameCaseInsensitive = false,
         UnmappedMemberHandling = JsonUnmappedMemberHandling.Disallow,
         DefaultIgnoreCondition = JsonIgnoreCondition.WhenWritingNull,
-        Converters = { new JsonStringEnumConverter<BusyIndicator>(JsonNamingPolicy.CamelCase, allowIntegerValues: false) },
+        Converters = { new JsonStringEnumConverter<BusyIndicator>(JsonNamingPolicy.CamelCase, allowIntegerValues: false), new SkinConverter() },
         MaxDepth = 3
     };
 
@@ -38,6 +41,27 @@ public sealed record DisplayPreferences(bool? Timestamps = null, BusyIndicator I
 
     public static DisplayPreferences SetBattery(Profile profile, bool enabled) =>
         Change(profile, p => p with { Battery = enabled });
+
+    public static DisplayPreferences SetSkin(Profile profile, TerminalSkin skin) =>
+        Enum.IsDefined(skin) ? Change(profile, p => p with { Skin = skin }) :
+            throw new ArgumentOutOfRangeException(nameof(skin));
+
+    public static string SkinName(TerminalSkin skin) =>
+        JsonNamingPolicy.KebabCaseLower.ConvertName(Enum.GetName(skin) ?? throw new ArgumentOutOfRangeException(nameof(skin)));
+
+    private sealed class SkinConverter : JsonConverter<TerminalSkin>
+    {
+        public override TerminalSkin Read(ref Utf8JsonReader reader, Type type, JsonSerializerOptions options)
+        {
+            if (reader.TokenType != JsonTokenType.String) throw new JsonException();
+            foreach (var skin in Enum.GetValues<TerminalSkin>())
+                if (reader.ValueTextEquals(SkinName(skin))) return skin;
+            throw new JsonException();
+        }
+
+        public override void Write(Utf8JsonWriter writer, TerminalSkin value, JsonSerializerOptions options) =>
+            writer.WriteStringValue(SkinName(value));
+    }
 
     private static DisplayPreferences Read(FileAccessPolicy files)
     {

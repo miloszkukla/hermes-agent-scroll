@@ -83,6 +83,7 @@ public static class MessagingHost
         Func<bool>? isPaused = null,
         MessagingTransferHandler? transfer = null)
     {
+        using var platforms = PlatformRun.Start(ledger.DatabasePath, settings.Select(s => s.Platform).ToArray(), cancellationToken);
         await TogetherAsync(settings.Select<AdapterSettings, Func<CancellationToken, Task>>(item => async token =>
         {
             PlatformAdapter adapter = item.Platform switch
@@ -97,22 +98,28 @@ public static class MessagingHost
                 "email" => new EmailAdapter(item, client, ledger, emailTransport ?? new MailKitTransport(item)),
                 _ => throw new NotSupportedException()
             };
-            await RetryAsync(adapter, adapter.IdentifyAsync, token, log).ConfigureAwait(false);
+            if (!await RetryAsync(platforms, adapter, adapter.IdentifyAsync, token, log).ConfigureAwait(false)) return;
+            adapter.ListenerReady = () => platforms.Connected(item.Platform);
             var pump = new MessagePump(ledger, adapter, createConversation, respond, log, usage, control, isPaused, transfer);
             log?.Invoke(item.IsBridge ? $"{item.Platform} bridge connected." : $"{item.Platform} bot authenticated.");
             if (item.VoiceRoute != null)
                 log?.Invoke("Telegram voice notes enabled. Allowed audio goes to the profile's transcription service.");
             await TogetherAsync([
                 pump.RunAsync,
-                ct => RetryAsync(adapter, inner => adapter.ListenAsync(pump.Offer, inner), ct, log, listen: true)
+                async ct =>
+                {
+                    if (!await RetryAsync(platforms, adapter, inner => adapter.ListenAsync(pump.Offer, inner),
+                        ct, log, listen: true).ConfigureAwait(false)) pump.Complete();
+                }
             ], token).ConfigureAwait(false);
         }), cancellationToken).ConfigureAwait(false);
+        cancellationToken.ThrowIfCancellationRequested();
+        throw new InvalidOperationException($"Check the {string.Join(", ", settings.Select(s => s.Platform))} bot credentials, permissions and listener settings.");
     }
 
-    private static async Task RetryAsync(PlatformAdapter adapter, Func<CancellationToken, Task> action,
-        CancellationToken token, Action<string>? log, bool listen = false)
+    private static async Task<bool> RetryAsync(PlatformRun platforms, PlatformAdapter adapter,
+        Func<CancellationToken, Task> action, CancellationToken token, Action<string>? log, bool listen = false)
     {
-        int seconds = 2;
         while (true)
         {
             token.ThrowIfCancellationRequested();
@@ -121,7 +128,7 @@ public static class MessagingHost
             {
                 await action(token).ConfigureAwait(false);
                 if (!listen)
-                    return;
+                    return true;
             }
             catch (OperationCanceledException) when (token.IsCancellationRequested)
             {
@@ -129,29 +136,37 @@ public static class MessagingHost
             }
             catch (ConfigurationFailure)
             {
-                throw new InvalidOperationException($"Check the {adapter.Settings.Platform} bot credentials, permissions and listener settings.");
+                platforms.Failed(adapter.Settings.Platform);
+                if (platforms.Count > 1)
+                    log?.Invoke($"{adapter.Settings.Platform} stopped. Check credentials, permissions and listener settings.");
+                return false;
             }
             catch (Exception ex) when (PlatformAdapter.IsTransportError(ex))
             {
                 // Transport exceptions can include a bot token or signed socket URL.
             }
             token.ThrowIfCancellationRequested();
-            if (Environment.TickCount64 - started > 60_000)
-                seconds = 2;
+            int seconds = platforms.Retry(adapter.Settings.Platform, Environment.TickCount64 - started > 60_000);
             log?.Invoke($"{adapter.Settings.Platform} disconnected. Retrying in {seconds} seconds.");
-            await Task.Delay(TimeSpan.FromSeconds(seconds), token).ConfigureAwait(false);
-            seconds = Math.Min(60, seconds * 2);
+            await platforms.AdmitRetryAsync(adapter.Settings.Platform, token).ConfigureAwait(false);
         }
     }
 
     internal static async Task TogetherAsync(IEnumerable<Func<CancellationToken, Task>> actions, CancellationToken token)
     {
         using var stop = CancellationTokenSource.CreateLinkedTokenSource(token);
-        var tasks = actions.Select(action => action(stop.Token)).ToArray();
-        var first = await Task.WhenAny(tasks).ConfigureAwait(false);
-        await stop.CancelAsync().ConfigureAwait(false);
-        try { await Task.WhenAll(tasks).ConfigureAwait(false); }
-        catch when (first.IsFaulted || first.IsCanceled) { await first.ConfigureAwait(false); }
+        // An adapter with a permanent configuration failure closes just its
+        // own listener. Its workers drain admitted rows and peers keep running.
+        async Task Run(Func<CancellationToken, Task> action)
+        {
+            try { await action(stop.Token).ConfigureAwait(false); }
+            catch
+            {
+                if (!stop.IsCancellationRequested) await stop.CancelAsync().ConfigureAwait(false);
+                throw;
+            }
+        }
+        await Task.WhenAll(actions.Select(Run)).ConfigureAwait(false);
     }
 }
 
@@ -219,12 +234,15 @@ internal sealed partial class MessagePump(
     internal Task RunAsync(CancellationToken token) =>
         MessagingHost.TogetherAsync(Enumerable.Repeat<Func<CancellationToken, Task>>(WorkerAsync, ParallelRoutes), token);
 
+    internal void Complete() => _wake.Writer.TryComplete();
+
     private async Task WorkerAsync(CancellationToken token)
     {
         while (true)
         {
             await DrainAsync(token).ConfigureAwait(false);
-            await _wake.Reader.ReadAsync(token).ConfigureAwait(false);
+            try { await _wake.Reader.ReadAsync(token).ConfigureAwait(false); }
+            catch (ChannelClosedException) { return; }
         }
     }
 
@@ -379,6 +397,8 @@ internal sealed partial class MessagePump(
 
     private async Task<string> AnswerAsync(IncomingMessage message, string? command, CancellationToken token)
     {
+        if (command == ChatControl.Platforms)
+            return "Messaging reconnect controls are available only to the local operator.";
         if (message.Voice != null && adapter is TelegramAdapter telegram)
         {
             try

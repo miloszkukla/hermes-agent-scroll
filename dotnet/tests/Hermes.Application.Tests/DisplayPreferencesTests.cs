@@ -17,6 +17,7 @@ public sealed class DisplayPreferencesTests : IDisposable
     {
         var current = DisplayPreferences.Read(_profile);
         Assert.Null(current.Timestamps);
+        Assert.Null(current.Skin);
         Assert.False(current.Battery);
         Assert.Equal(BusyIndicator.Kaomoji, current.Indicator);
         Assert.Empty(Directory.GetFiles(_profile.Home));
@@ -58,11 +59,41 @@ public sealed class DisplayPreferencesTests : IDisposable
     }
 
     [Theory]
+    [InlineData(TerminalSkin.Default, "default")]
+    [InlineData(TerminalSkin.Ares, "ares")]
+    [InlineData(TerminalSkin.Mono, "mono")]
+    [InlineData(TerminalSkin.Slate, "slate")]
+    [InlineData(TerminalSkin.Daylight, "daylight")]
+    [InlineData(TerminalSkin.WarmLightmode, "warm-lightmode")]
+    [InlineData(TerminalSkin.Poseidon, "poseidon")]
+    [InlineData(TerminalSkin.Sisyphus, "sisyphus")]
+    [InlineData(TerminalSkin.Charizard, "charizard")]
+    public void TerminalSkinNamesRoundTripWithoutChangingOtherClientsSettings(TerminalSkin skin, string name)
+    {
+        File.WriteAllText(Settings, """{"timestamps":false,"indicator":"ascii","battery":true}""");
+        var old = new DisplayPreferences(false, BusyIndicator.Ascii, true);
+        Assert.Equal(old, DisplayPreferences.Read(_profile));
+        var other = new Profile(_root.FullName);
+        Assert.Equal(old with { Skin = skin }, DisplayPreferences.SetSkin(_profile, skin));
+        DisplayPreferences.SetTimestamps(other, true);
+        Assert.Equal(old with { Skin = skin, Timestamps = true }, DisplayPreferences.Read(_profile));
+        Assert.Null(DisplayPreferences.Read(new Profile(_root.FullName, "other")).Skin);
+        Assert.Throws<ArgumentOutOfRangeException>(() => DisplayPreferences.SetSkin(other, (TerminalSkin)100));
+        using var file = JsonDocument.Parse(File.ReadAllBytes(Settings));
+        Assert.Equal(name, file.RootElement.GetProperty("skin").GetString());
+    }
+
+    [Theory]
     [InlineData("null")]
     [InlineData("""{"timestamps":true,"timestamps":false}""")]
     [InlineData("""{"timestamps":"sensitive-fake-prompt"}""")]
     [InlineData("""{"indicator":2}""")]
     [InlineData("""{"indicator":"sensitive-fake-prompt"}""")]
+    [InlineData("""{"skin":"mono","skin":"ares"}""")]
+    [InlineData("""{"skin":"ares, mono"}""")]
+    [InlineData("""{"skin":3}""")]
+    [InlineData("""{"skin":"\u001b[0msensitive-fake-prompt"}""")]
+    [InlineData("""{"skin":{"prompt":"sensitive-fake-prompt"}}""")]
     [InlineData("""{"prompt":"sensitive-fake-prompt"}""")]
     public void UnrecognizedSettingsAreNeitherEchoedNorRewritten(string invalid)
     {
@@ -70,6 +101,7 @@ public sealed class DisplayPreferencesTests : IDisposable
         var error = Assert.Throws<InvalidDataException>(() => DisplayPreferences.Read(_profile));
         Assert.DoesNotContain("sensitive-fake-prompt", error.ToString());
         Assert.Throws<InvalidDataException>(() => DisplayPreferences.SetTimestamps(_profile, false));
+        Assert.Throws<InvalidDataException>(() => DisplayPreferences.SetSkin(_profile, TerminalSkin.Slate));
         Assert.Equal(invalid, File.ReadAllText(Settings));
     }
 

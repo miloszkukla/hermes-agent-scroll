@@ -35,7 +35,7 @@ public sealed partial class CliApplication
         ex is IOException or InvalidDataException or UnauthorizedAccessException or ArgumentException;
 
     internal static bool DisplayCommand(string command) => command is "/ts" or "/timestamps" or "/sb" or "/statusbar" or
-        "/battery" or "/indicator";
+        "/battery" or "/indicator" or "/skin";
 
     private void ChangeDisplay(TerminalSurface surface, string command, string argument)
     {
@@ -55,6 +55,11 @@ public sealed partial class CliApplication
         string option = argument.ToLowerInvariant();
         try
         {
+            if (command == "/skin")
+            {
+                ChangeSkin(option, connected, scope);
+                return;
+            }
             if (command is "/timestamps" or "/ts")
             {
                 if (option is not ("status" or "?"))
@@ -182,6 +187,7 @@ public sealed partial class CliApplication
     private void PrepareBar(string? id, string? model, int window, bool held = false, int files = 0)
     {
         if (_editor == null) return;
+        ApplySkin();
         _editor.Status = null;
         if (!_showBar || _displaySurface is not { } surface) return;
         bool same = _contextSession == id;

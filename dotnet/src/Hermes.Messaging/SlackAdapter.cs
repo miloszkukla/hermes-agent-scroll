@@ -33,6 +33,7 @@ internal sealed class SlackAdapter(AdapterSettings settings, HttpClient client) 
     {
         var result = await CallAsync("apps.connections.open", Settings.AppToken!, new { }, token).ConfigureAwait(false);
         using var socket = await OpenSocketAsync(SocketUrl(result.Text("url"), "slack.com"), token).ConfigureAwait(false);
+        ListenerReady?.Invoke();
         await ReceiveEventsAsync(socket, offer, token).ConfigureAwait(false);
     }
 

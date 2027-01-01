@@ -21,6 +21,10 @@ public sealed partial class MainWindow
             throw new InvalidOperationException(FastHint);
         if (ClipboardCommand(text.AsSpan().TrimStart()))
             throw new InvalidOperationException(ClipboardHint);
+        if (ProfileControl(text.AsSpan().TrimStart()))
+            throw new InvalidOperationException(ProfileControlHint);
+        if (ImageCommand.Matches(text))
+            throw new InvalidOperationException(ImageCommand.Hint);
         if (LiveCommand(text) || LiveReplyShare.ContainsInvitation(text))
             throw new InvalidOperationException(LiveInputHint);
         if (TransferControl(text.AsSpan().TrimStart()))

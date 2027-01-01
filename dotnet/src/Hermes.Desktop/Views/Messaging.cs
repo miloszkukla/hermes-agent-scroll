@@ -29,9 +29,11 @@ public sealed partial class MainWindow
         catch (Exception ex) { sheet.Fail(ex); }
         var state = Ui.Label(active ? "LISTENING" : "STOPPED", "signal");
         sheet.Form.Children.Add(Ui.Columns(state, Ui.Label(host.Profile.Name, "section"), "*,Auto"));
-        bool handoff = false;
+        bool handoff = false, status = false;
         if (CanManageProfile(_current, host))
-            sheet.Form.Children.Add(Ui.Button("Telegram handoff", (_, _) => { handoff = true; sheet.Close(); }, "outline"));
+            sheet.Form.Children.Add(Ui.Row(
+                Ui.Button("Platform status", (_, _) => { status = true; sheet.Close(); }, "outline"),
+                Ui.Button("Telegram handoff", (_, _) => { handoff = true; sheet.Close(); }, "outline")));
         sheet.Form.Children.Add(Ui.Label("Configured platforms", "section"));
         sheet.Form.Children.Add(Ui.Label(platforms.Length == 0 ? "No messaging bots configured." : string.Join("   ·   ", platforms)));
         sheet.Form.Children.Add(Ui.Label("Hermes can reply to allowed senders by email or on Telegram, Discord, Slack, Matrix, Mattermost, Signal and WhatsApp. Set credentials and explicit sender allowlists in the process environment. Signal and WhatsApp require local bridges. See docs/Messaging.md.", "muted"));
@@ -92,6 +94,7 @@ public sealed partial class MainWindow
         }
         finally { timer.Stop(); }
         if (handoff && host == _host && !_closing) await TransferAsync(_current);
+        if (status && host == _host && !_closing) await ProfileControlAsync(_current, "/platforms");
     }
 
     private async Task ListenAsync(Profile profile, Preferences settings, CancellationTokenSource stop)

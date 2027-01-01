@@ -114,6 +114,7 @@ internal sealed class TerminalPalette
         bool hint = available >= 5;
         _page = Math.Min(10, available - lines.Count - (hint ? 1 : 0));
         int top = Math.Clamp(Index - _page / 2, 0, Math.Max(0, Rows.Count - _page));
+        int selected = Rows.Count == 0 ? -1 : lines.Count + Index - top;
         if (Rows.Count == 0) lines.Add(Fit("No matches", columns));
         for (int i = top; i < Math.Min(top + _page, Rows.Count); i++)
         {
@@ -121,7 +122,7 @@ internal sealed class TerminalPalette
             lines.Add(Fit(prefix + Rows[i].Label, columns));
         }
         if (hint) lines.Add(Fit(_browse ? "Esc to return to the draft" : "↑↓ choose   Enter stage   Esc back", columns));
-        return new(lines.ToArray(), row, cursor);
+        return new(lines.ToArray(), row, cursor) { PaletteSelection = selected };
     }
 
     internal static int Measure(string text)

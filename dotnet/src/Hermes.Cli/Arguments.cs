@@ -34,7 +34,7 @@ internal sealed class Arguments
         "voice", "language", "speed", "audio-format", "instructions", "from", "jitter-seconds", "deliver", "webhooks", "source", "remote", "a2a", "revision", "page", "size",
         "batch-size", "max-samples", "target-max-tokens", "summary-target-tokens", "protect-last-n-turns",
         "session-id", "around-message-id", "window", "role-filter", "after", "before", "sort", "detail", "exclude-session-id",
-        "admission"
+        "admission", "source-home"
     ];
 
     private readonly Dictionary<string, List<string>> _options = new(StringComparer.Ordinal);
@@ -154,6 +154,8 @@ internal sealed class Arguments
             throw new ArgumentException("Use --allow-delegation with an explicit --workspace DIR.");
         if (result.Has("allow-background") && !result.Has("workspace"))
             throw new ArgumentException("Use --allow-background with an explicit --workspace DIR.");
+        if (result.Has("source-home") && result.Command != "plugins")
+            throw new ArgumentException("Use --source-home DIR only with plugins.");
         if (result.Has("source") && result.Command is not ("migrate" or "insights") &&
             !(result.Command == "skills" && result.Action is "browse" or "search" or "hub"))
             throw new ArgumentException("Use --source with insights, migrate, skills browse or skills search.");

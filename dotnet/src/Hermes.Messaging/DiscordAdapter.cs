@@ -103,7 +103,10 @@ internal sealed class DiscordAdapter(AdapterSettings settings, HttpClient client
                                 throw new ConfigurationFailure();
                             _session = data.Text("session_id");
                             _resume = SocketUrl(data.Text("resume_gateway_url"), "discord.gg");
+                            ListenerReady?.Invoke();
                         }
+                        else if (frame.Text("t") == "RESUMED")
+                            ListenerReady?.Invoke();
                         else if (frame.Text("t") == "MESSAGE_CREATE" && Parse(data) is { } message)
                             offer(message);
                         _sequence = frame.Number("s") ?? _sequence;

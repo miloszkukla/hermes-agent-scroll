@@ -17,6 +17,7 @@ internal sealed partial class MessageLedger : IDisposable
     private readonly Lock _gate = new();
 
     internal int Interrupted { get; }
+    internal string DatabasePath => _db.DataSource;
 
     internal MessageLedger(string path, TimeProvider? clock = null)
     {

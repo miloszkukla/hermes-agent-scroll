@@ -51,6 +51,7 @@ internal sealed class EmailAdapter(AdapterSettings settings, HttpClient http, Me
         while (true)
         {
             await PollOnceAsync(offer, token).ConfigureAwait(false);
+            ListenerReady?.Invoke();
             await Task.Delay(_mail.PollInterval, token).ConfigureAwait(false);
         }
     }

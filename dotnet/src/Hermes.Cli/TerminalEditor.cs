@@ -7,7 +7,12 @@ namespace Hermes.Cli;
 /// <summary>Interactive terminal input only. Protocol streams, redirected input and approval prompts bypass history.</summary>
 internal sealed class TerminalEditor(TextWriter terminal, IReadOnlyList<string> commands, TerminalPaste? keys = null) : IDisposable
 {
-    internal sealed record Frame(string[] Lines, int Row, int Column);
+    internal sealed record Frame(string[] Lines, int Row, int Column)
+    {
+        internal bool HasStatus { get; init; }
+        internal int PromptLength { get; init; }
+        internal int? PaletteSelection { get; init; }
+    }
     private readonly List<string> _history = [];
     private readonly TerminalPaste _keys = keys ?? new(() => Console.ReadKey(intercept: true), () => Console.KeyAvailable);
     private Task<TerminalInput>? _pending;
@@ -21,6 +26,7 @@ internal sealed class TerminalEditor(TextWriter terminal, IReadOnlyList<string> 
     private bool _steeringDraft;
     internal TerminalSideQuestions? Questions { get; init; }
     internal TerminalStatus? Status { get; set; }
+    internal TerminalSkinStyle? Skin { get; set; }
     internal Func<IReadOnlyList<TerminalCommand>>? PaletteEntries { get; init; }
     internal string? PaletteRequest { get; set; }
     internal IReadOnlyList<string> BundleShortcuts { get; set; } = [];
@@ -279,8 +285,9 @@ internal sealed class TerminalEditor(TextWriter terminal, IReadOnlyList<string> 
             if (line > 0)
                 output.Append("\r\n");
             output.Append("\u001b[2K");
-            if (line < current.Lines.Length)
-                output.Append(current.Lines[line]);
+            if (line >= current.Lines.Length) continue;
+            if (Skin == null) output.Append(current.Lines[line]);
+            else Skin.Append(output, current, line);
         }
         output.Append('\r');
         int up = rows - current.Row - 1;
@@ -300,11 +307,13 @@ internal sealed class TerminalEditor(TextWriter terminal, IReadOnlyList<string> 
         if (CliApplication.HasLiveInvitation(text)) return new(["[live invitation hidden]"], 0, 0);
         int columns = Math.Max(1, (width > 0 ? width : 80) - 1);
         int available = Math.Max(1, (height > 0 ? height : 24) - 1);
-        string? bar = purpose == "you" ? status?.Render(width, height) : null;
+        bool main = purpose == "you";
+        string? bar = main ? status?.Render(width, height) : null;
         if (bar != null) available--;
         if (purpose == "you" && speed != null) purpose = $"[{speed}] you";
         var lines = new List<string>();
         var line = new StringBuilder(columns >= purpose.Length + 7 ? purpose + " › " : columns >= 4 ? "› " : "");
+        int prefix = main ? line.Length : 0;
         int position = line.Length, row = 0, column = position;
         void Break(bool explicitLine)
         {
@@ -342,8 +351,9 @@ internal sealed class TerminalEditor(TextWriter terminal, IReadOnlyList<string> 
         }
         lines.Add(line.ToString());
         int top = Math.Clamp(row - available / 2, 0, Math.Max(0, lines.Count - available));
-        if (bar != null) return new([bar, .. lines.Skip(top).Take(available)], row - top + 1, column);
-        return new(lines.Skip(top).Take(available).ToArray(), row - top, column);
+        var visible = lines.Skip(top).Take(available);
+        return new(bar == null ? visible.ToArray() : [bar, .. visible], row - top + (bar == null ? 0 : 1), column)
+            { HasStatus = bar != null, PromptLength = top == 0 ? prefix : 0 };
     }
 
     internal static int Cells(string grapheme)

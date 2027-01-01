@@ -6,6 +6,7 @@
     <PackageReference Include="Microsoft.Data.Sqlite" Version="11.0.1" />
     <InternalsVisibleTo Include="Hermes.Messaging.Tests" />
     <InternalsVisibleTo Include="Hermes.Application.Tests" />
+    <InternalsVisibleTo Include="Hermes.Cli.Tests" />
     <InternalsVisibleTo Include="Hermes.Desktop.Tests" />
   </ItemGroup>
 </Project>

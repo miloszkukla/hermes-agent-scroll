@@ -252,6 +252,8 @@ public sealed partial class CliApplication
             try
             {
                 if (HasLiveInvitation(question)) throw new ArgumentException(InvitationRefusal);
+                if ((chat.Live != null || chat.Rewind != null) && ImageCommand.Matches(question))
+                    throw new InvalidOperationException(ImageCommand.Hint);
                 if (chat.Live != null && (chat.Rewind != null || question?.TrimStart().StartsWith('/') == true &&
                     SplitCommand(question).Command != "/live"))
                 {
@@ -363,6 +365,9 @@ public sealed partial class CliApplication
 
         switch (action)
         {
+            case "/billing":
+                await BillingCommandAsync(command, argument, token);
+                break;
             case "/fast":
                 await FastCommandAsync(chat, command, argument, token);
                 break;
@@ -570,11 +575,20 @@ public sealed partial class CliApplication
             case "/bundles":
                 ChatBundles(chat, argument);
                 break;
+            case "/plugins":
+                ChatPlugins(chat, argument, token);
+                break;
             case "/curator":
                 await CuratorAsync(token, chat, argument);
                 break;
             case "/autoprune":
                 await AutopruneAsync(token, chat, argument);
+                break;
+            case "/platform" or "/gateway":
+                diagnostics.WriteLine("Use /platforms instead.");
+                break;
+            case "/platforms":
+                await PlatformsAsync(token, chat, argument);
                 break;
             case "/sethome" or "/set-home" or "/handoff" or "/topic":
                 await TerminalTransferAsync(chat, action, argument, token);
@@ -612,6 +626,9 @@ public sealed partial class CliApplication
             case "/cron" or "/routines":
                 ShowRoutines();
                 break;
+            case "/image":
+                await StageImageAsync(chat, command, token);
+                break;
             case "/copy" or "/paste":
                 await ClipboardCommandAsync(chat, command, action, argument, token);
                 break;
@@ -646,6 +663,7 @@ public sealed partial class CliApplication
         /btw QUESTION   /btw --cancel   Ask separately without changing the conversation.
         /live share   /live watch   /live status   /live stop   Preview one reply in another local window.
         /fast [status|normal|fast|auto|cold|ultrafast]   Review speed and possible extra cost for this chat.
+        /billing   /billing plan   Read the balance or plan for this Nous sign-in.
         /bg TEXT   /background TEXT   /review [FOCUS]   Run a separately approved background task.
         /bg --list   /bg --show ID   /bg --stop ID   /bg -- TEXT
         /prompt [TEXT] or /compose [TEXT]   Review a message in an external editor.
@@ -663,6 +681,7 @@ public sealed partial class CliApplication
         /export [FILE]   /model [ID|pick]   /models   /status
         /settings   /skills   /skill NAME   /tools   /memory [user]   /cron
         /bundles [show NAME|reload]   /BUNDLE-NAME [INSTRUCTIONS]   Review a group of skills
+        /plugins    Inspect this profile's Python plugin settings without loading code
         /curator [status|run|dry-run|pause|resume|list-archived|recover]
         /curator pin|unpin|archive NAME   /curator restore ARCHIVE_ID
         /autoprune [status|on|off|later]   Review automatic deletion of eligible archived chats
@@ -674,9 +693,11 @@ public sealed partial class CliApplication
         Use approve all or reject all for individual reviews. Decline to stop the list.
         /journey [--include-memory]   /inbox [RUN_ID]
         /copy [NUMBER] copies a reply.   /paste stages a clipboard image in the current draft.
+        /image PATH stages one workspace image. Quote paths containing spaces.
         /attach PATH   /detach   /checkpoints   /rollback [ID]   /learn [FOCUS]   /help   /quit
         /diff [working|staged|all|session] [--stat] [PATH]
         /worktree list   /worktree audit [ID]   /worktree new NAME   /worktree prune --dry-run
+        /platforms [list|pause NAME|resume NAME]   Review messaging reconnect attempts
         /sethome [approve ID|revoke]   /handoff [telegram|status|cancel]   Review a private continuation note
         /file-history [PATH]   /checkpoint-diff [--before|--after] ID PATH   /save-version ID PATH --as NEW_PATH
         Type a skill's name with a leading slash to run it now. Stack up to five before a question.

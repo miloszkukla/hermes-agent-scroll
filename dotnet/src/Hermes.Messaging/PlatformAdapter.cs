@@ -25,6 +25,7 @@ internal abstract class PlatformAdapter(AdapterSettings settings, HttpClient cli
     internal AdapterSettings Settings => settings;
     protected HttpClient Client => client;
     internal string BotId { get; private protected set; } = "";
+    internal Action? ListenerReady { get; set; }
 
     internal abstract Task IdentifyAsync(CancellationToken token);
     internal abstract Task ListenAsync(Action<IncomingMessage> offer, CancellationToken token);
