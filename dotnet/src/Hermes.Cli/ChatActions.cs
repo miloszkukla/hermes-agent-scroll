@@ -31,7 +31,9 @@ public sealed partial class CliApplication
         if (chat.Rewind?.Selection is { } selected)
             review = OpenRewindBranch(chat, selected, review);
         chat.Rewind = null;
-        chat.Session ??= _host.CreateChat(null, chat.Workspace, chat.Model);
+        chat.Session ??= typedLine != null && PrivateWriteTerminal
+            ? _host.CreateInteractiveChat(null, chat.Workspace, chat.Model)
+            : _host.CreateChat(null, chat.Workspace, chat.Model);
         string text = review?.Message ?? retry?.Content ?? prefix + question;
         var attachments = retry == null ? (chat.Files.Count == 0 ? null : chat.Files.ToArray()) : retry.Attachments;
         string id = chat.Session.Id;

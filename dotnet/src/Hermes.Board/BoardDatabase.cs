@@ -53,6 +53,7 @@ internal sealed class BoardDatabase
 
     internal T Run<T>(bool write, Func<BoardTransaction, T> operation, long? expectedVersion = null)
     {
+        using var admission = Hermes.Core.ProfileLedgerGuard.Enter(Path);
         Prepare();
         using var database = new SqliteConnection(_connectionString);
         database.Open();

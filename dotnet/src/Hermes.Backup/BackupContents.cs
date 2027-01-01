@@ -47,7 +47,7 @@ public static partial class ProfileBackup
             data.Warnings.Add("Skill bundle definitions can contain private text. Review their instructions and available guides before use.");
         if (File.Exists(source.Resolve(SkillLedger)))
         {
-            SaveSkillLedger(source, target, token);
+            SaveSkillLedger(source, target, token, restoring);
             Add(SkillLedger);
             data.Warnings.Add("Skill usage keeps known fields for available guides only. Archived, external and missing guides are omitted.");
         }
@@ -65,7 +65,7 @@ public static partial class ProfileBackup
                     throw new IOException("A database has sidecars but no main file. Check the original profile.");
             }
             if (!File.Exists(path)) continue;
-            Snapshot(name, path, sourceProfile, stagedHome, stagedProfile, data, token);
+            Snapshot(name, path, sourceProfile, stagedHome, stagedProfile, data, token, restoring);
             Add(name);
         }
         if (LocalDrafts(source, target, pending, restoring, data, token) is { } drafts)

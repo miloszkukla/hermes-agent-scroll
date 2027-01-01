@@ -23,6 +23,7 @@ public sealed partial class CliApplication
         var (action, argument) = SplitCommand(line);
         if (IsTemplateCommand(action)) return TemplateControlRefusal;
         if (action == "/curator") return CuratorRefusal;
+        if (action == "/autoprune") return RetentionRefusal;
         if (action == "/bundles" || owner?.IsBundleControl(action) == true) return BundleRefusal;
         try { return WriteCommand.Parse(action, argument) != null ? WriteControlRefusal : null; }
         catch (ArgumentException) { return WriteControlRefusal; }
@@ -35,7 +36,8 @@ public sealed partial class CliApplication
 
     private static void GuardUnreviewedReplay(string text)
     {
-        if (ControlReason(text, null) == CuratorRefusal) throw new ArgumentException(CuratorRefusal);
+        var reason = ControlReason(text, null);
+        if (reason is CuratorRefusal or RetentionRefusal) throw new ArgumentException(reason);
     }
 
     private bool PrivateWriteTerminal => CanReviewLocalInput && LocalTerminal && !_args.Has("gateway") &&

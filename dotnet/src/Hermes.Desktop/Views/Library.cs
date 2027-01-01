@@ -74,6 +74,7 @@ public sealed partial class MainWindow
         ResetViews();
         _host.Dispose();
         _host = next;
+        _lowSpaceProfile = null;
         _botLog.Clear();
         _botModel = null;
         _ready = false;

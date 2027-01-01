@@ -5,17 +5,20 @@ namespace Hermes.Backup.Tests;
 
 public sealed partial class BackupTests
 {
-    [Fact]
-    public void AVersionOneConversationArchiveRestoresIntoTheCurrentStoreWithoutLegacyOwnership()
+    [Theory]
+    [InlineData(1)]
+    [InlineData(2)]
+    public void OlderConversationArchivesRestoreWithoutLegacyOwnershipOrRetention(int version)
     {
         var source = Source;
         using (var store = new SessionStore(source.SessionsPath, source.Name))
             store.Append(store.Create("History").Id, new("user", "portable history"));
         SaveExample();
-        string raw = Path.Combine(_root.FullName, "v1.db");
+        string raw = Path.Combine(_root.FullName, $"v{version}.db");
         using (var zip = ZipFile.OpenRead(Archive))
             zip.GetEntry("conversations.db")!.ExtractToFile(raw);
-        Execute(raw, """
+        RemoveRetentionSchema(raw);
+        if (version == 1) Execute(raw, """
             DROP TRIGGER lifetime_worker_start; DROP TRIGGER lifetime_worker_end;
             DROP TRIGGER lifetime_side_start; DROP TRIGGER lifetime_side_end;
             DROP TRIGGER lifetime_execution_start; DROP TRIGGER lifetime_execution_end;
@@ -30,6 +33,7 @@ public sealed partial class BackupTests
         using var restored = new SessionStore(copy.SessionsPath, copy.Name);
         Assert.Equal("portable history", Assert.Single(restored.Messages(Assert.Single(restored.List()).Id)).Content);
         Assert.Equal(0, restored.ReviewLegacyOperations().Total);
+        AssertPortableDatabase(copy.SessionsPath);
     }
 
     [Fact]

@@ -28,6 +28,7 @@ internal sealed class TurnLedger : IDisposable
     internal TurnLedger(string home)
     {
         var path = Path.Combine(home, "api-turns.db");
+        using var admission = Hermes.Core.ProfileLedgerGuard.Enter(path);
         if (new FileInfo(path).LinkTarget is not null)
             throw new IOException("The HTTP turn database cannot be a symbolic link.");
         _db = new SqliteConnection(new SqliteConnectionStringBuilder

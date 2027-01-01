@@ -72,6 +72,8 @@ internal sealed class BackupContents
         "Gateway drafts and draft workspace permissions are excluded. Unsent attachments in other open windows are unavailable.",
         "Standing goals and recurring chat loops stay local. Previously sent prompts and replies remain in chat history.",
         "The memory and skill write inbox, its review settings and publication records stay local.",
+        "Session retention settings and deletion approvals stay local. Restored chats are protected from automatic deletion.",
+        "Curator pins, archives and receipts stay local. Restored agent-created guides are marked as imports and protected from archival.",
         "Restore starts in chat-only mode. Review history, identity, memory and skill instructions before use. Queued inputs stay held.",
         "Routines are paused, with workspace and delivery removed. Catch-up and automatic learning are disabled."
     ];

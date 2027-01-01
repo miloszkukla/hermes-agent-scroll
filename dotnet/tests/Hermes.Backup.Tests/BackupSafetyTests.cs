@@ -23,6 +23,12 @@ public sealed partial class BackupTests
     [InlineData("SOUL.md")]
     [InlineData("messaging.db")]
     [InlineData("conversations.db-wal")]
+    [InlineData("conversations.db.hermes-retention")]
+    [InlineData("leases/retention-clients")]
+    [InlineData(".retention/clients")]
+    [InlineData("retention.json")]
+    [InlineData("curator/policy.json")]
+    [InlineData("curator/archives/package/SKILL.md")]
     [InlineData("auth.json")]
     [InlineData(".env")]
     public void UnsupportedOrDuplicateZipMembersAreRejectedBeforeRestore(string name)

@@ -14,7 +14,7 @@ public sealed partial class CliApplication
         if (Interactive && terminal && ReferenceEquals(input, Console.In) && ReferenceEquals(diagnostics, Console.Error)
             && TerminalEditor.Supported)
         {
-            string[] commands = _args.Command is "bundles" or "curator" ? [] : _args.Command == "local" ? LocalChatCommands :
+            string[] commands = _args.Command is "bundles" or "curator" or "autoprune" ? [] : _args.Command == "local" ? LocalChatCommands :
                 gateway ? ["/help", "/context", "/ctx", "/activity", "/plan", "/controls", "/agents", "/tasks", "/btw",
                     "/bg", "/background", "/review", "/prompt", "/compose",
                     "/new", "/reset", "/clear", "/resume", "/continue", "/title", "/rename", "/branch", "/fork",
@@ -168,6 +168,13 @@ public sealed partial class CliApplication
         GuardWriteControl(question);
         using var questions = new TerminalSideQuestions(diagnostics, token);
         UseEditor(questions: questions);
+        if (_editor != null && PrivateWriteTerminal && _args.Resume == null && question == null &&
+            _args.Keys.All(key => key is "home" or "profile" or "interactive"))
+        {
+            var (run, ask) = _host.Retention.StartPrivateClient(token);
+            if (run.Ran) diagnostics.WriteLine(Clean(run.Summary));
+            if (ask) diagnostics.WriteLine("Low disk space. Use /autoprune to review the 90-day chat retention option.");
+        }
         var chat = new Conversation(questions) { Model = _args.Get("model") };
         chat.SelectedWorkspace = _args.Has("workspace") || _args.Has("project") || _host.Settings.Workspace != null;
         chat.Files.AddRange(await ReadFilesAsync(token));
@@ -189,7 +196,9 @@ public sealed partial class CliApplication
             StringSplitOptions.TrimEntries)).Distinct(StringComparer.OrdinalIgnoreCase);
         chat.Skill = await LoadSkillsAsync(skills, false, token);
         if (_args.Get("name") is { } name)
-            chat.Session = _host.Sessions.New(name, chat.Workspace, chat.Model);
+            chat.Session = PrivateWriteTerminal
+                ? _host.Sessions.NewInteractive(name, chat.Workspace, chat.Model)
+                : _host.Sessions.New(name, chat.Workspace, chat.Model);
         if (Interactive)
         {
             diagnostics.WriteLine(Clean($"Hermes • {_host.Profile.Name} • {chat.Model ?? chat.Session?.Model ?? _host.Settings.Model}   /help for commands"));
@@ -327,7 +336,9 @@ public sealed partial class CliApplication
                 break;
             case "/new" or "/clear" or "/reset":
                 var previous = PrepareDeparture(chat);
-                var fresh = _host.Sessions.New(argument.Length == 0 ? null : argument, chat.Workspace, chat.Model ?? chat.Session?.Model);
+                var fresh = PrivateWriteTerminal
+                    ? _host.Sessions.NewInteractive(argument.Length == 0 ? null : argument, chat.Workspace, chat.Model ?? chat.Session?.Model)
+                    : _host.Sessions.New(argument.Length == 0 ? null : argument, chat.Workspace, chat.Model ?? chat.Session?.Model);
                 if (action == "/clear" && _editor != null)
                     diagnostics.Write("\u001b[2J\u001b[H");
                 SelectChat(chat, fresh, previous);
@@ -501,6 +512,9 @@ public sealed partial class CliApplication
             case "/curator":
                 await CuratorAsync(token, chat, argument);
                 break;
+            case "/autoprune":
+                await AutopruneAsync(token, chat, argument);
+                break;
             case "/skill":
                 if (argument.Length == 0)
                 {
@@ -576,6 +590,7 @@ public sealed partial class CliApplication
         /bundles [show NAME|reload]   /BUNDLE-NAME [INSTRUCTIONS]   Review a group of skills
         /curator [status|run|dry-run|pause|resume|list-archived|recover]
         /curator pin|unpin|archive NAME   /curator restore ARCHIVE_ID
+        /autoprune [status|on|off|later]   Review automatic deletion of eligible archived chats
         /blueprint [NAME [key=value ...]]   /bp   /suggestions   /suggest
         Use /suggestions catalog, from-chat, accept NUMBER, dismiss NUMBER or clear.
         /memory or /skills followed by pending, approval [on|off|status], diff ID, approve ID or reject ID.

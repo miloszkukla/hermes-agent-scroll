@@ -9,7 +9,7 @@ public static partial class ProfileBackup
 {
     private const string SkillLedger = "skills/.usage.json";
 
-    private static void SaveSkillLedger(FileAccessPolicy source, FileAccessPolicy destination, CancellationToken token)
+    private static void SaveSkillLedger(FileAccessPolicy source, FileAccessPolicy destination, CancellationToken token, bool restoring)
     {
         JsonObject ledger;
         try { ledger = SkillUsage.Load(source); }
@@ -30,8 +30,11 @@ public static partial class ProfileBackup
             string? state = Text(record["state"]);
             if (state is not (null or "active" or "stale")) continue;
             var row = new JsonObject { ["source"] = origin, ["state"] = state ?? "active" };
-            if (!skill.IsBundled && Text(record["created_by"]) is "agent" or "learn" or "import" or "hub")
-                row["created_by"] = Text(record["created_by"]);
+            // Curator pins and prior packages stay with the original profile. Do
+            // not re-enroll any restored guide as a locally created agent skill.
+            string? creator = Text(record["created_by"]);
+            if (!skill.IsBundled && creator is "agent" or "learn" or "import" or "hub")
+                row["created_by"] = restoring && creator == "agent" ? "import" : creator;
             foreach (string key in new[] { "pinned", "agent_created" })
                 if (record[key] is JsonValue flag && flag.TryGetValue<bool>(out var value))
                     row[key] = value;

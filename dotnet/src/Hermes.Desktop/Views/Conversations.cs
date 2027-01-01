@@ -43,7 +43,7 @@ public sealed partial class MainWindow
 
     private void Remember(string? id)
     {
-        if (_gateway == null && _host.Settings.LastSession != id)
+        if (_gateway == null && (_host.Settings.LastSession != id || _current.Archived && id != null))
             _host.RememberSession(id);
     }
 
@@ -194,7 +194,7 @@ public sealed partial class MainWindow
         var originalDraft = chat.Draft;
         if (chat.Id == null)
         {
-            var row = host.CreateChat(title, chat.Workspace, chat.Model);
+            var row = host.CreateInteractiveChat(title, chat.Workspace, chat.Model);
             chat.Id = row.Id;
             chat.Title = row.Title;
             if (_personalities.Remove("", out var personality)) _personalities[row.Id] = personality;
@@ -429,7 +429,7 @@ public sealed partial class MainWindow
             {
                 actions.Add((row.Archived ? "Restore chat" : "Archive", () => Run(async () =>
                 {
-                    _host.ArchiveChat(id, !row.Archived);
+                    _host.ArchiveInteractiveChat(id, !row.Archived);
                     ForgetTab(id);
                     if (_current.Id == id) await FreshAsync();
                     else await RefreshAsync();

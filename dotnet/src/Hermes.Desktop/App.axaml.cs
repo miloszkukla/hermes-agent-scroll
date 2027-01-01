@@ -52,7 +52,7 @@ public sealed partial class App : Avalonia.Application
                 if (launch.Session != null && host.Store.Get(launch.Session) == null)
                     throw new ArgumentException("The selected conversation is unavailable in this profile.");
                 SetAppearance(host.Settings);
-                desktop.MainWindow = new MainWindow(host, launch);
+                desktop.MainWindow = new MainWindow(host, launch, startPrivateClient: true);
                 StartupHost = null;
             }
             catch (Exception ex)

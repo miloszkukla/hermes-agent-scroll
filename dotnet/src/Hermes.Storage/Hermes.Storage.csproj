@@ -2,6 +2,7 @@
   <ItemGroup>
     <InternalsVisibleTo Include="Hermes.Migration" />
     <InternalsVisibleTo Include="Hermes.Application" />
+    <InternalsVisibleTo Include="Hermes.Backup" />
     <InternalsVisibleTo Include="Hermes.SessionServer" />
     <InternalsVisibleTo Include="Hermes.Storage.Tests" />
     <ProjectReference Include="../Hermes.Context/Hermes.Context.csproj" />

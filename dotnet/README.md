@@ -64,6 +64,8 @@ dotnet run --file scripts/Publish.cs -- linux-x64 artifacts
 
 ## Profiles and privacy
 
+**Keeping archived chats** — [automatic deletion](docs/Retention.md) starts off. Only a fresh native database can enroll. Use `/autoprune` to inspect or change the choice for this profile.
+
 **Upgrading an existing native profile** — close all older desktop, terminal and service instances first. The session database now tracks active operations across runtime directories. See [operation recovery](docs/OperationRecovery.md) for older jobs and edits that require a decision after an interrupted upgrade.
 
 The default root is `HermesDotNet` inside the operating system’s local application data directory. Each agent has its own `profiles/<name>` directory. Pass `--home ROOT --profile NAME` to the CLI or desktop to use a chosen location. The native store is separate from the Python app’s home. Use [migration](docs/Migration.md) to copy supported data into a fresh profile.
@@ -79,7 +81,7 @@ To hold new work while inspecting the agent, use the [desktop pause control](doc
 | Understand the scope and design | [Behavioral parity review](docs/Parity.md) · [Command comparison](docs/CommandParity.md) · [Port coverage and differences](docs/Port.md) · [Code map and development guide](docs/Development.md) · [Verification](docs/Verification.md) |
 | Use the application | [Desktop](docs/Desktop.md) · [Terminal and scripting](docs/CLI.md) · [Import](docs/Migration.md) · [Backup and restore](docs/Backup.md) · [Storage and recovery](docs/Storage.md) |
 | Choose inference and manage context | [Model protocols](src/Hermes.Runtime/README.md) · [Nous Portal](docs/Portal.md) · [Fallback models](docs/Fallbacks.md) · [Context](docs/Context.md) · [Usage and cost estimates](docs/Usage.md) |
-| Work with long-running conversations | [Goals and loops](docs/Goals.md) · [Parallel work](docs/Subagents.md) · [Independent reviews](docs/TerminalBackground.md) · [Recall](docs/History.md) · [Memory and skill review](docs/Learning.md) · [Skill bundles](docs/SkillBundles.md) · [Star Map](docs/Starmap.md) · [Trajectories](docs/Trajectories.md) |
+| Work with long-running conversations | [Goals and loops](docs/Goals.md) · [Parallel work](docs/Subagents.md) · [Independent reviews](docs/TerminalBackground.md) · [Recall](docs/History.md) · [Memory and skill review](docs/Learning.md) · [Skill bundles](docs/SkillBundles.md) · [Skill curator](docs/Curator.md) · [Star Map](docs/Starmap.md) · [Trajectories](docs/Trajectories.md) |
 | Check a project | [Instructions](docs/TerminalInit.md) · [Plans](docs/TerminalPlan.md) · [Git changes](docs/GitChanges.md) |
 | Use agent tools | [Workspace references](docs/WorkspaceReferences.md) · [Files, shell and skills](src/Hermes.Tools/README.md) · [Skills Hub](docs/SkillHub.md) · [Python tool calls](docs/Code.md) · [MCP](docs/MCP.md) · [Web](docs/Web.md) · [Images](docs/Images.md) · [Voice](docs/Speech.md) |
 | Organize and schedule work | [Projects](docs/Projects.md) · [Board](docs/Board.md) · [Routines](docs/Routines.md) · [Templates and suggestions](docs/Routines.md#templates-and-suggestions) · [Messaging](docs/Messaging.md) |

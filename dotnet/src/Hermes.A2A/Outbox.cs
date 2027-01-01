@@ -12,6 +12,7 @@ internal abstract class PeerStore : IDisposable
     protected PeerStore(string home, string name)
     {
         Settings.CheckDirectory(new DirectoryInfo(home));
+        using var admission = Hermes.Core.ProfileLedgerGuard.Enter(Path.Combine(home, "a2a", name + ".sqlite"));
         var folder = Directory.CreateDirectory(Path.Combine(home, "a2a"));
         Settings.CheckDirectory(folder);
         var path = Path.Combine(folder.FullName, name + ".sqlite");

@@ -21,6 +21,8 @@ Add `--json` to a read-only shell action for machine-readable results. Check `co
 
 A known agent-created guide becomes stale after 14 days of inactivity and eligible for archive review after 30. A recommendation alone changes nothing. Pins, packaged guides and their overrides, [bundle members](TerminalBundles.md), protected guides and insufficient evidence can block changes. The curator checks the whole library and can refuse to act when a record, linked path or package cannot be validated.
 
+Keep supporting material in the skill’s recognized resource directories. For example, `references/notes.md` moves with `SKILL.md`. A loose `notes.md` at the package root can prevent inspection.
+
 ## Decide on one change
 
 The same actions work in the shell after `hermes-dotnet curator`. Replace `reports/digest` with an exact skill name or `category/name` shown by the report.
@@ -44,3 +46,5 @@ The curator pause is independent of [dispatch pause](TerminalPause.md). A curato
 A pending receipt blocks further changes. Use `status` first. If recovery is available, inspect the proposed outcome. Approval records a completed move or clears an unused receipt. Recovery never repeats a move. Ambiguous or damaged records stay blocked.
 
 Type controls directly. Pending files, drafts and queue entries remain separate. The terminal refuses curator commands in shared chats, gateway or local-model sessions, during a response, via steering or queue submission, and in unattended or redirected chat input. Shell changes require an interactive terminal. In terminals with bracketed paste, pasted commands and pasted answers cannot authorize a change. Plain terminals cannot distinguish a paste from typing, so avoid pasting decisions there.
+
+Retry, rewind and skill shortcuts cannot forward a standalone `/curator` command as an ordinary question. To discuss a command, include it in a sentence.

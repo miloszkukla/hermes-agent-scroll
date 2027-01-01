@@ -49,6 +49,10 @@ public sealed partial class MainWindow
         return held;
     }
 
+    private bool CanManageProfile(ChatViewModel chat, AgentHost host) =>
+        !_closing && !_checkingClose && _host == host && _current == chat && _gateway == null &&
+        chat.HasComposer && !chat.Busy && !chat.Remote && !chat.IsGroup && !chat.RunsLocalModel && chat.CanPost;
+
     internal static bool IsOperatorCommand(string text)
     {
         var line = text.AsSpan().Trim();
@@ -57,7 +61,7 @@ public sealed partial class MainWindow
             Matches(line, "/btw") || Matches(line, "/diff") || Matches(line, "/plan") || Matches(line, "/init") ||
             BackgroundDraft(line) || ComposeCommand(line) || Matches(line, "/save") || SessionCommand(line) ||
             WriteControl(line) || TemplateControl(line) || BundleControl(line) || Matches(line, "/curator") ||
-            QueueCommand.IsCommand(text);
+            Matches(line, "/autoprune") || QueueCommand.IsCommand(text);
     }
 
     private static bool Matches(ReadOnlySpan<char> line, string name) =>
@@ -72,11 +76,12 @@ public sealed partial class MainWindow
         ComposeCommand(draft.AsSpan().TrimStart()) || Matches(draft.AsSpan().TrimStart(), "/save") ||
         SessionCommand(draft.AsSpan().TrimStart()) || WriteControl(draft.AsSpan().TrimStart()) ||
         TemplateControl(draft.AsSpan().TrimStart()) || BundleControl(draft.AsSpan().TrimStart()) ||
-        Matches(draft.AsSpan().TrimStart(), "/curator");
+        Matches(draft.AsSpan().TrimStart(), "/curator") || Matches(draft.AsSpan().TrimStart(), "/autoprune");
 
     private Task OperatorCommandAsync(ChatViewModel chat)
     {
         string text = chat.Draft.Trim();
+        if (Matches(text, "/autoprune")) return RetentionAsync(chat, chat.Draft);
         if (Matches(text, "/curator")) return CuratorAsync(chat, chat.Draft);
         if (BundleControl(text)) return BrowseBundlesAsync(chat, chat.Draft);
         if (TemplateControl(text)) return TemplateControlAsync(chat, chat.Draft);

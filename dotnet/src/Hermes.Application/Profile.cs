@@ -224,10 +224,11 @@ public sealed class Profile
         return settings;
     }
 
-    internal void Remember(string? sessionId)
+    internal void Remember(string? sessionId, Action<string?> visiting)
     {
         using var lease = LockSettings();
         var current = Load();
+        visiting(current.LastSession);
         if (current.LastSession != sessionId) SaveCore(current with { LastSession = sessionId });
     }
 

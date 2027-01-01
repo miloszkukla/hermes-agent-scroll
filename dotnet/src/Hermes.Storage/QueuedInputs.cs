@@ -46,6 +46,7 @@ public sealed partial class SessionStore
         var item = new QueuedInput(Guid.NewGuid().ToString("N"), text,
             Array.AsReadOnly(attachments.Select(file => file.Name).ToArray()));
         var bytes = Encoding.UTF8.GetByteCount(payload);
+        using var guard = expectedDraft == null ? null : BeforeDraftWrite?.Invoke(sessionId);
         return Write(tx =>
         {
             var session = PrivateQueue(tx, sessionId);

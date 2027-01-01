@@ -84,6 +84,7 @@ public sealed partial class MainWindow
         ("Import an agent profile", ImportProfileAsync),
         ("Back up this agent", () => BackupAsync(false)),
         ("Restore a backup", () => BackupAsync(true)),
+        ("Automatic chat deletion", () => RetentionAsync(_current)),
         ("Choose project", () => PickProjectAsync()),
         ("Attach files", AttachAsync),
         ("Paste image from clipboard", PasteImageAsync),
@@ -143,6 +144,7 @@ public sealed partial class MainWindow
             commands.Add(("/" + name, () => Run(() => SlashAsync(_current, "/" + name))));
         }
         if (!_current.Remote) commands.Add(("Pause or resume work…", () => Run(ManageDispatchAsync)));
+        if (!_current.Remote) commands.Add(("/autoprune", () => Run(() => RetentionAsync(_current, _current.Draft == "/" ? "/" : null))));
         if (!_current.Remote && _host.Settings.Allows(Toolset.Skills))
         {
             commands.Add(("/bundles", () => Run(() => BrowseBundlesAsync(_current, _current.Draft == "/" ? "/" : null))));
@@ -386,7 +388,7 @@ public sealed partial class MainWindow
         /diff [working|staged|all|session] [--stat] [path]  ·  compare local changes
         /pause [REASON]  /pause status  /pause off  ·  local agent
         /loop [INTERVAL] TASK [--times N] [--until CONDITION]
-        /bundles  /curator  /recall [query]  /images  /sources  /export [json]  /backup  /restore  /help
+        /bundles  /curator  /recall [query]  /images  /sources  /export [json]  /backup  /restore  /autoprune  /help
 
         Start with a skill name, such as /code-review,
         followed by your task. Connected chats forward

@@ -4,19 +4,19 @@ The source target was [Hermes Agent on main at 3adeaf6](https://github.com/milos
 
 ## Release results
 
-The clean Linux x64 build used .NET SDK 11.0.101, runtime 11.0.1 and Avalonia 12.1.6. Restore and compilation ran with warnings treated as errors. All **7,080 tests** passed in **28 test projects**, including both optional gateway checks. There were no skipped tests or build warnings. Counts come from the individual Release TRX reports. Each data-driven case counts as one test.
+The clean Linux x64 build used .NET SDK 11.0.101, runtime 11.0.1 and Avalonia 12.1.6. Restore and compilation ran with warnings treated as errors. All **7,244 tests** passed in **28 test projects**, including both optional gateway checks. There were no skipped tests or build warnings. Counts come from the individual Release TRX reports. Each data-driven case counts as one test.
 
 | Test area | Passed | Test area | Passed | Test area | Passed |
 | --- | ---: | --- | ---: | --- | ---: |
 | A2A | 54 | History | 94 | Server | 210 |
-| Application | 1287 | Images | 67 | SessionServer | 154 |
+| Application | 1328 | Images | 67 | SessionServer | 154 |
 | Audio | 19 | Learning | 119 | SkillHub | 65 |
-| Backup | 101 | LocalModels | 139 | Speech | 77 |
+| Backup | 118 | LocalModels | 139 | Speech | 77 |
 | Board | 25 | Mcp | 54 | Starmap | 31 |
-| Cli | 750 | Messaging | 381 | Storage | 369 |
+| Cli | 794 | Messaging | 381 | Storage | 416 |
 | Code | 55 | Migration | 123 | Tools | 1034 |
 | Context | 149 | Portal | 81 | Web | 118 |
-| Desktop | 269 | Routines | 298 |  |  |
+| Desktop | 284 | Routines | 298 |  |  |
 | Gateway | 539 | Runtime | 418 |  |  |
 
 ## Reproduce from source
@@ -110,6 +110,9 @@ XAML_MCP=1 dotnet run --project src/Hermes.Desktop -- --home /path/to/disposable
 - **Skill curator** — In the real Linux desktop, the curator distinguished 43 packaged guides from one eligible profile guide. The move review showed both locations and all package files. Archive and restore retained the original category and reference document without any provider calls. Hard-linked package inputs blocked the scan until replaced by ordinary files.
 
 - **Curator recovery** — 79 focused tool cases cover age boundaries, pins, bundles, metadata and partial moves. Desktop tests exercised the whole package, denial and changes during review. Five Linux terminal scenarios covered shell, private chat, gateway, GGUF and replay of an edited message. Neither replay nor pasting an approval into the native editor bypassed a decision.
+
+- **Private history retention** — Real desktop launches on Linux under Xvfb and terminal sessions under a pseudo-terminal each removed exactly one eligible archive and kept six protected records in disposable profiles. The fixtures checked all stored messages and the saved draft, a second launch within 24 hours, explicit targets, redirected input, `--yes` and commands that cannot start cleanup. Opening a specific archive instead kept all seven records, including the previous selection, through later launches of both clients. Separate clock tests checked the last tick before 90 days and the boundary itself.
+- **Compatibility and ownership** — Linux processes using earlier database revisions and the new revision exercised editor exclusion, process death, competing initialization and header downgrades. Old databases remained usable without automatic deletion. Backup and restore tests excluded consent and origin proof. The destructive checks used only synthetic profiles.
 
 ## Package checks and limits
 

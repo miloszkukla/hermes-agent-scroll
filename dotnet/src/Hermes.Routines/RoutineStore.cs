@@ -18,6 +18,7 @@ internal sealed partial class RoutineStore
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(databasePath);
         _path = Path.GetFullPath(databasePath);
+        using var admission = Hermes.Core.ProfileLedgerGuard.Enter(_path);
         CheckLinks();
         var directory = Path.GetDirectoryName(_path)!;
         if (OperatingSystem.IsWindows())

@@ -19,11 +19,11 @@ internal sealed class LifetimeFile : IDisposable
     internal static string Prefix(string database) => database + ".hermes-live-";
 
     internal LifetimeFile(string database, DatabaseIdentity databaseId, string token, bool create,
-        bool exclusive, string? expected = null)
+        bool exclusive, string? expected = null, bool retention = false)
     {
         if (!Guid.TryParseExact(token, "N", out var idToken) || idToken == Guid.Empty || idToken.ToString("N") != token)
             throw Unavailable();
-        _path = Prefix(database) + token;
+        _path = retention ? database + ".hermes-retention" : Prefix(database) + token;
         _exclusive = exclusive;
         if (!create && !OperatingSystem.IsWindows() && DatabaseIdentity.Read(_path) == null)
             throw Unavailable();
@@ -110,83 +110,17 @@ internal sealed class LifetimeFile : IDisposable
 
     private static IOException Unavailable() => new("A local operation marker is busy or unavailable.");
 
-    internal static (int NoFollow, int Directory) LinuxFlags(Architecture architecture) => architecture switch
-    {
-        Architecture.Arm or Architecture.Arm64 => (0x8000, 0x4000),
-        Architecture.X86 or Architecture.X64 => (0x20000, 0x10000),
-        _ => throw new PlatformNotSupportedException("Unsupported Linux file locking architecture.")
-    };
+    internal static (int NoFollow, int Directory) LinuxFlags(Architecture architecture) =>
+        Hermes.Core.ProfileFileLock.LinuxFlags(architecture);
 
-    private static SafeFileHandle Open(string path, bool create, bool exclusive)
-    {
-        if (OperatingSystem.IsWindows())
-        {
-            for (var directory = Path.GetDirectoryName(path); directory != null; directory = Path.GetDirectoryName(directory))
-                if ((File.GetAttributes(directory) & FileAttributes.ReparsePoint) != 0) throw Unavailable();
-            const uint Read = 0x80000000, Write = 0x40000000, Delete = 0x10000, OpenReparsePoint = 0x200000;
-            var handle = CreateFileW(path, Read | (create ? Write : 0) | (exclusive ? Delete : 0),
-                exclusive ? 0u : 1u, 0, create ? 1u : 3u, OpenReparsePoint, 0);
-            if (!handle.IsInvalid) return handle;
-            handle.Dispose();
-            throw Unavailable();
-        }
-
-        bool mac = OperatingSystem.IsMacOS();
-        if (mac && (path.StartsWith("/var/", StringComparison.Ordinal) || path.StartsWith("/tmp/", StringComparison.Ordinal)))
-            path = "/private" + path;
-        const int ReadWrite = 2, Exclusive = 2, Shared = 1, Nonblocking = 4;
-        var (noFollow, directoryOnly) = mac ? (0x100, 0x100000) : LinuxFlags(RuntimeInformation.ProcessArchitecture);
-        int safe = noFollow | (mac ? 0x1000004 : 0x80800); // O_NOFOLLOW | O_CLOEXEC | O_NONBLOCK
-        int directoryFlags = safe | directoryOnly;
-        int directoryFd = OpenAt(mac ? -2 : -100, "/", directoryFlags, 0);
-        if (directoryFd < 0) throw Unavailable();
-        int descriptor;
-        try
-        {
-            foreach (string part in Path.GetDirectoryName(path)!.Split('/', StringSplitOptions.RemoveEmptyEntries))
-            {
-                int next = OpenAt(directoryFd, part, directoryFlags, 0);
-                if (next < 0) throw Unavailable();
-                Close(directoryFd);
-                directoryFd = next;
-            }
-            int flags = safe | (create ? ReadWrite | (mac ? 0xa00 : 0xc0) : 0);
-            const int userOnly = 0x180; // 0600
-            string name = Path.GetFileName(path);
-            descriptor = create && mac && RuntimeInformation.ProcessArchitecture == Architecture.Arm64
-                ? CreateAtDarwinArm64(directoryFd, name, flags, 0, 0, 0, 0, 0, userOnly)
-                : OpenAt(directoryFd, name, flags, userOnly);
-        }
-        finally { Close(directoryFd); }
-        if (descriptor < 0) throw Unavailable();
-        if (Flock(descriptor, (exclusive ? Exclusive : Shared) | Nonblocking) == 0) return new(descriptor, true);
-        Close(descriptor);
-        throw Unavailable();
-    }
-
-    [DllImport("libc", EntryPoint = "openat")]
-    private static extern int OpenAt(int directory, string path, int flags, int mode);
-
-    // Darwin arm64 passes openat's variadic mode on the stack, after x0–x7.
-    [DllImport("libc", EntryPoint = "openat")]
-    private static extern int CreateAtDarwinArm64(int directory, string path, int flags,
-        nint x3, nint x4, nint x5, nint x6, nint x7, int mode);
-
-    [DllImport("libc", EntryPoint = "close")]
-    private static extern int Close(int descriptor);
-
-    [DllImport("libc", EntryPoint = "flock")]
-    private static extern int Flock(int descriptor, int operation);
+    internal static SafeFileHandle Open(string path, bool create, bool exclusive) =>
+        Hermes.Core.ProfileFileLock.Open(path, create, exclusive);
 
     [DllImport("libc", EntryPoint = "lseek")]
     private static extern long Seek(SafeFileHandle file, long offset, int origin);
 
     [DllImport("kernel32")]
     private static extern bool SetFilePointerEx(SafeFileHandle file, long offset, out long position, int origin);
-
-    [DllImport("kernel32", CharSet = CharSet.Unicode, ExactSpelling = true)]
-    private static extern SafeFileHandle CreateFileW(string path, uint access, uint share, nint security,
-        uint disposition, uint flags, nint template);
 
     [DllImport("kernel32")]
     private static extern bool SetFileInformationByHandle(SafeFileHandle file, int kind, ref int value, uint size);

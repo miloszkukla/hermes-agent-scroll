@@ -27,6 +27,10 @@ public sealed partial class BackupTests
         var file = new ChatAttachment("image.gif", "image/gif", "R0lGODlhAQABAIAAAAAAAP///ywAAAAAAQABAAACAUwAOw==");
         var saved = new SavedInput("chat", first.Id, "", [file], true);
         SavedInputs.Save(source, "local", [saved, FreshInput with { Workspace = "hidden-workspace-marker" }]);
+        Execute(Path.Combine(source.Home, "desktop-drafts.db"), """
+            UPDATE draft_activity SET changed=1;
+            INSERT INTO draft_activity(chat,changed) VALUES('removed-draft-marker',2);
+            """);
         SavedInputs.Save(source, "gateway-marker", [
             new("chat", first.Id, "private-remote-message", [file with { Name = "remote-file.gif" }], true),
             new("room", "room-id", "private-remote-message", [], false)
@@ -51,7 +55,7 @@ public sealed partial class BackupTests
             using var reader = new StreamReader(zip.GetEntry("local-drafts.json")!.Open());
             var data = reader.ReadToEnd();
             foreach (string marker in new[] { "workspace", "gateway-marker", "remote-file.gif", "private-remote-message",
-                "hidden-workspace-marker", "changed-after-preview.gif", "untrusted-projection", "room-id" })
+                "hidden-workspace-marker", "changed-after-preview.gif", "untrusted-projection", "room-id", "removed-draft-marker" })
                 Assert.DoesNotContain(marker, data, StringComparison.OrdinalIgnoreCase);
         }
         var plan = ProfileBackup.PreviewRestore(Archive, Restored, "copy", Token);
@@ -59,6 +63,9 @@ public sealed partial class BackupTests
         var copy = ProfileBackup.Restore(plan, Token);
         Assert.False(File.Exists(Path.Combine(copy.Home, "local-drafts.json")));
         Assert.False(File.Exists(Path.Combine(copy.Home, "draft-workspace.json")));
+        string drafts = Path.Combine(copy.Home, "desktop-drafts.db");
+        Assert.Equal(2L, Scalar(drafts, "SELECT COUNT(*) FROM draft_activity"));
+        Assert.Equal(0L, Scalar(drafts, "SELECT COUNT(*) FROM draft_activity WHERE changed<=2 OR chat='removed-draft-marker'"));
         Assert.Null(SavedInputs.Take(copy, "gateway-marker", "chat", first.Id));
         var fresh = SavedInputs.Take(copy, "local", "new", "")!;
         Assert.Null(fresh.Workspace);

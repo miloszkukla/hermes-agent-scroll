@@ -16,7 +16,7 @@ public sealed partial class MainWindow
     {
         if (chat.Submitting) return;
         var host = _host;
-        if (!CanOpenSkillControls(chat, host) || chat.LocalQueue.Count != 0)
+        if (!CanManageProfile(chat, host) || chat.LocalQueue.Count != 0)
         {
             chat.Warning = CuratorQueueWarning;
             return;
@@ -24,7 +24,7 @@ public sealed partial class MainWindow
         var originalDraft = chat.Draft;
         var id = chat.Id;
         var token = _lifetime.Token;
-        bool Current() => CanOpenSkillControls(chat, host) && chat.Id == id && chat.Draft == originalDraft &&
+        bool Current() => CanManageProfile(chat, host) && chat.Id == id && chat.Draft == originalDraft &&
             !chat.DraftConflict && chat.LocalQueue.Count == 0 && !token.IsCancellationRequested;
         void RequireAccess()
         {

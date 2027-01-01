@@ -38,15 +38,11 @@ public sealed partial class MainWindow
         return true;
     }
 
-    private bool CanOpenSkillControls(ChatViewModel chat, AgentHost host) =>
-        !_closing && !_checkingClose && _host == host && _current == chat && _gateway == null &&
-        chat.HasComposer && !chat.Busy && !chat.Remote && !chat.IsGroup && !chat.RunsLocalModel && chat.CanPost;
-
     private async Task InvokeBundleAsync(ChatViewModel chat, string draft)
     {
         if (chat.Submitting) return;
         var host = _host;
-        if (!CanOpenSkillControls(chat, host) || chat.LocalQueue.Count != 0)
+        if (!CanManageProfile(chat, host) || chat.LocalQueue.Count != 0)
         {
             chat.Warning = BundleQueueWarning;
             return;
@@ -61,7 +57,7 @@ public sealed partial class MainWindow
         var id = chat.Id;
         var workspace = chat.Workspace;
         var model = chat.Model;
-        bool Current() => CanOpenSkillControls(chat, host) && chat.Id == id && chat.Draft == draft &&
+        bool Current() => CanManageProfile(chat, host) && chat.Id == id && chat.Draft == draft &&
             chat.Model == model && chat.Workspace == workspace && chat.Files.Count == 0 &&
             chat.LocalQueue.Count == 0 && !chat.DraftConflict;
         if (!Current()) return;

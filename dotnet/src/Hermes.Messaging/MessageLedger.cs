@@ -22,6 +22,7 @@ internal sealed partial class MessageLedger : IDisposable
     {
         _clock = clock ?? TimeProvider.System;
         path = Path.GetFullPath(path);
+        using var admission = Hermes.Core.ProfileLedgerGuard.Enter(path);
         string directory = Path.GetDirectoryName(path)!;
         if (OperatingSystem.IsWindows())
             Directory.CreateDirectory(directory);

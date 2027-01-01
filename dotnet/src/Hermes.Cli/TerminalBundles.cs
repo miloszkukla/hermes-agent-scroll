@@ -79,7 +79,7 @@ public sealed partial class CliApplication
         // queue the reviewed guide text, even when dispatch pauses during the review.
         token.ThrowIfCancellationRequested();
         CheckBundleInput(chat);
-        chat.Session ??= _host.CreateChat(null, chat.Workspace, chat.Model);
+        chat.Session ??= _host.CreateInteractiveChat(null, chat.Workspace, chat.Model);
         string id = chat.Session.Id;
         int code = await RunTurnAsync(id, chat.Model ?? chat.Session.Model ?? _host.Settings.Model,
             (callbacks, ct) => NativeTurnAsync(chat, id, review.Message, chat.Model, null,

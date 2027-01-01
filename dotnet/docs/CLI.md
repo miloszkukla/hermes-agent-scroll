@@ -97,6 +97,7 @@ For a private `chat` session with a selected workspace, type `Review @file:READM
 | `/memory pending`, `/skills pending` | [Review proposed library changes](TerminalWrites.md) one at a time. Use `approval on` after either command name to hold future proposals. |
 | `/blueprint`, `/bp`, `/suggestions`, `/suggest` | [Fill a template or review a suggested routine](TerminalTemplates.md) before scheduling it. |
 | `/bundles`, `/bundles show NAME`, `/bundles reload` | [Inspect this profile’s skill bundles](TerminalBundles.md). Type `/NAME` to review the combined prompt. |
+| `/autoprune`, `/autoprune on`, `/autoprune off`, `/autoprune later` | [Review the profile’s history policy](TerminalRetention.md). Only an ordinary private interactive launch can run a due check. |
 | `/curator`, `/curator run --dry-run`, `/curator list-archived` | [Inspect skill activity and archives](TerminalCurator.md). Review one pin, archive, restore, policy change or recovery at a time. |
 | `/journey [--include-memory]` | Show this profile's local learning timeline. |
 | `/inbox [RUN_ID]` | Inspect routine results without changing read flags. |

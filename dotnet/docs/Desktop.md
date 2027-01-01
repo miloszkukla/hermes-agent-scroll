@@ -148,6 +148,18 @@ Use `/resume` to browse active chats or `/resume search startup` to narrow the r
 
 A connected chat uses the current gateway’s list and permissions. An original Hermes gateway may reopen an existing conversation when given a name. The desktop asks before using this operation. A native owner supports exclusive named creation. No prompt is sent by selecting a chat.
 
+## Manage archived history
+
+Type `/autoprune` in an idle local chat to check the profile’s free space, policy and estimate. **Off** keeps history and stops reminders. **Later** hides low-space reminders for seven days, leaving any existing approval active.
+
+![Free space and the current history policy in a private profile](images/retention-status.png)
+
+Select **On** to read the permanent deletion terms. You can cancel without saving. Confirming starts a new eligibility window. Only private chats you explicitly archive afterward can qualify. Opening one on the desktop restarts its 90 days of inactivity. A pinned chat stays protected.
+
+![Review of the scope and timing of automatic history deletion](images/retention-review.png)
+
+A due check runs before you can type on an ordinary launch. Opening a specific chat, switching profiles or reviewing this policy never runs a cleanup. [History safeguards](Retention.md) explains why older databases, restored backups, active work and linked conversations stay protected.
+
 ## Combine skills in one command
 
 Type `/bundles` in an idle private chat or open **Skills → Skill bundles**. To narrow the list, type part of a name, description or skill in the search field.
@@ -276,6 +288,7 @@ Use **Agents** to create or switch profiles or [import a profile](Migration.md).
 | `/soul` and `/memory` | Edit the agent identity for new chats or review saved notes. |
 | `/skills` and `/hub` | Browse, create or transfer skills. Search the [official catalog](SkillHub.md) offline and approve an exact package preview before installation. |
 | `/bundles [FILTER]`, `/bundle` | [Manage and insert ordered skill bundles](#combine-skills-in-one-command) in a private chat. |
+| `/autoprune`, `/autoprune status` | [Review automatic deletion and low-disk reminders](#manage-archived-history). |
 | `/curator`, `/curator list-archived` | [Inspect inactivity, pins and reversible archives](#review-inactive-skills). |
 | `/memory pending`, `/skills pending` | [Compare proposed edits](#review-memory-and-skill-proposals) and decide each one. |
 | `/learn` | Review suggestions for [memory and skills](Learning.md). Model calls and writes need separate decisions. |

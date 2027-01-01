@@ -14,14 +14,14 @@ public sealed partial class MainWindow
     {
         if (chat.Submitting) return;
         var host = _host;
-        if (!CanOpenSkillControls(chat, host))
+        if (!CanManageProfile(chat, host))
         {
             chat.Warning = BundleQueueWarning;
             return;
         }
         var token = _lifetime.Token;
         var originalDraft = chat.Draft;
-        bool Current() => CanOpenSkillControls(chat, host) && chat.Draft == originalDraft && !token.IsCancellationRequested;
+        bool Current() => CanManageProfile(chat, host) && chat.Draft == originalDraft && !token.IsCancellationRequested;
         chat.Warning = null;
         chat.Submitting = true;
         try
@@ -89,7 +89,7 @@ public sealed partial class MainWindow
                 if (!proceed || action == "insert")
                 {
                     if (draft != null) await RestoreCommandDraftAsync(chat, draft.TrimStart());
-                    if (proceed && selected != null && CanOpenSkillControls(chat, host) && !chat.DraftConflict)
+                    if (proceed && selected != null && CanManageProfile(chat, host) && !chat.DraftConflict)
                         InsertSkill(selected.Slug);
                     return;
                 }

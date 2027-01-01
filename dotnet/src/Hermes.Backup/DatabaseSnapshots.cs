@@ -8,11 +8,13 @@ namespace Hermes.Backup;
 
 public static partial class ProfileBackup
 {
+    private static readonly string[] RetentionTables = ["retention_database", "retention_policies", "retention_origins"];
+
     // One SQLite read transaction per database pins a consistent view including
     // committed WAL pages. Rebuild into trusted empty native schemas. Never copy
     // free pages, sidecars, arbitrary schema code, FTS internals or another profile.
     private static void Snapshot(string name, string sourcePath, string sourceProfile, string stagedHome,
-        string stagedProfile, BackupContents data, CancellationToken token)
+        string stagedProfile, BackupContents data, CancellationToken token, bool restoring)
     {
         if (new FileInfo(sourcePath).Length > LimitFor(name))
             throw new InvalidDataException("A profile database exceeds 512 MiB.");
@@ -21,7 +23,9 @@ public static partial class ProfileBackup
         switch (name)
         {
             case "conversations.db":
-                using (new SessionStore(destination, stagedProfile)) { }
+                // A normal new database can acquire a retention owner. A portable
+                // copy must never mint one, even temporarily in a free SQLite page.
+                using (SessionStore.CreateBackupTarget(destination, stagedProfile)) { }
                 tables = ["sessions", "explicit_titles", "messages", "queued_inputs", "usage_by_day", "review_progress", "named_projects", "project_folders"];
                 break;
             case "kanban.db":
@@ -42,7 +46,7 @@ public static partial class ProfileBackup
             using var target = Open(destination, false);
             using var read = source.BeginTransaction(deferred: true);
             using var write = target.BeginTransaction(deferred: false);
-            CheckSource(name, read, write);
+            CheckSource(name, read, write, restoring);
             bool legacyInbox = name == "routines.db" && Number(read, "PRAGMA user_version") == 1;
             using (var defer = Query(write, "PRAGMA defer_foreign_keys=ON")) defer.ExecuteNonQuery();
             foreach (string table in tables)
@@ -72,6 +76,12 @@ public static partial class ProfileBackup
             {
                 using var version = Query(write, "PRAGMA user_version=1");
                 version.ExecuteNonQuery();
+            }
+            if (name == "conversations.db")
+            {
+                foreach (string table in RetentionTables) RequireEmpty(write, table);
+                if (File.Exists(destination + ".hermes-retention"))
+                    throw new InvalidDataException("A portable conversation database cannot have a retention owner.");
             }
             CheckIntegrity(write);
             token.ThrowIfCancellationRequested();
@@ -133,7 +143,13 @@ public static partial class ProfileBackup
         return (long)command.ExecuteScalar()!;
     }
 
-    private static void CheckSource(string name, SqliteTransaction source, SqliteTransaction target)
+    private static void RequireEmpty(SqliteTransaction tx, string table)
+    {
+        if (Number(tx, $"SELECT EXISTS(SELECT 1 FROM {table})") != 0)
+            throw new InvalidDataException("A portable conversation database cannot contain session retention records.");
+    }
+
+    private static void CheckSource(string name, SqliteTransaction source, SqliteTransaction target, bool restoring)
     {
         long version = Number(source, "PRAGMA user_version");
         if (Number(source, "PRAGMA application_id") != Number(target, "PRAGMA application_id") ||
@@ -160,6 +176,16 @@ public static partial class ProfileBackup
         var actual = Schema(source);
         if (actual.Any(item => expected.GetValueOrDefault(item.Key) != item.Value))
             throw new InvalidDataException($"Unexpected database structure in {name}.");
+        if (name == "conversations.db")
+        {
+            if (version >= 3 && expected.Keys.Any(key => key.StartsWith("retention_", StringComparison.Ordinal) && !actual.ContainsKey(key)))
+                throw new InvalidDataException("The selected conversation database has an incomplete retention schema.");
+            // Only a live source may have retention records. A portable archive
+            // may lack these tables entirely (v1/v2) but cannot confer authority.
+            if (restoring)
+                foreach (string table in RetentionTables)
+                    if (actual.ContainsKey(table)) RequireEmpty(source, table);
+        }
         CheckIntegrity(source);
     }
 

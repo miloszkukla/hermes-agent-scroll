@@ -22,6 +22,7 @@ public sealed partial class ApiSessionRegistry : IDisposable
     {
         _host = host;
         var path = Path.Combine(host.Profile.Home, "api-sessions.db");
+        using var admission = Hermes.Core.ProfileLedgerGuard.Enter(path);
         if (new FileInfo(path).LinkTarget != null)
             throw new IOException("The API session registry cannot be a symbolic link.");
         _lease = new FileStream(path + ".lock", FileMode.OpenOrCreate, FileAccess.Write, FileShare.None);

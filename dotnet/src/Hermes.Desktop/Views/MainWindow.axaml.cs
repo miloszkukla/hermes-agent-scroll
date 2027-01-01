@@ -58,7 +58,7 @@ public sealed partial class MainWindow : Window
 
     public MainWindow(AgentHost host) : this(host, new DesktopLaunch()) { }
 
-    internal MainWindow(AgentHost host, DesktopLaunch launch)
+    internal MainWindow(AgentHost host, DesktopLaunch launch, bool startPrivateClient = false)
     {
         _host = host;
         InitializeComponent();
@@ -70,12 +70,12 @@ public sealed partial class MainWindow : Window
         _refreshTimer.Tick += (_, _) => Run(RefreshAsync);
         _observationTimer.Tick += (_, _) => Run(ObservePanesAsync);
         _groupTimer.Tick += (_, _) => RefreshActiveGroup();
-        AddHandler(KeyDownEvent, Shortcuts, RoutingStrategies.Tunnel);
-        AddHandler(DragDrop.DropEvent, Dropped);
-        AddHandler(DragDrop.DragOverEvent, DragOver);
         ActualThemeVariantChanged += (_, _) => SetArt();
         SizeChanged += (_, _) => FitPanels();
-        Opened += (_, _) => Run(() => StartAsync(launch));
+        bool check = startPrivateClient && launch is { Session: null, NewChat: false, Workspace: null, Model: null };
+        Shell.IsVisible = !check;
+        StartingProfile.IsVisible = check;
+        Opened += (_, _) => Run(() => OpenProfileAsync(launch, check));
         Closing += ClosingWindow;
         Closed += (_, _) => _artwork?.Dispose();
     }
@@ -147,7 +147,7 @@ public sealed partial class MainWindow : Window
         _checkingClose = true;
         try
         {
-            if (!await CanLeaveDraftsAsync()) return;
+            if (_ready && !await CanLeaveDraftsAsync()) return;
         }
         catch (Exception ex)
         {
@@ -321,6 +321,7 @@ public sealed partial class MainWindow : Window
         UpdatePaneLabels(profile);
         ModelIndicator.IsVisible = _ownedModel != null && !_current.RunsLocalModel;
         ShowDispatchState(!_current.Remote && _host.Pause.IsPaused);
+        DiskReminder.IsVisible = _lowSpaceProfile == _host && !_current.Remote;
         Status.Text = _current.RunsLocalModel ? "Private local chat" :
             _current.ApiManaged ? "Shared with API clients" : _current.Workspace ?? (_current.Remote ? "Hermes gateway" : "Local agent");
         Title = _current.Title + " · Hermes";

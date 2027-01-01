@@ -161,7 +161,8 @@ public sealed partial class CliApplication
                 _host.Store.Pin(session.Id, action == "pin");
                 break;
             case "archive" or "restore":
-                _host.ArchiveChat(session.Id, action == "archive");
+                if (LocalTerminal) _host.ArchiveInteractiveChat(session.Id, action == "archive");
+                else _host.ArchiveChat(session.Id, action == "archive");
                 break;
             case "branch" or "fork":
                 if (_args.Has("name") && _args.At(offset + 1) != null)

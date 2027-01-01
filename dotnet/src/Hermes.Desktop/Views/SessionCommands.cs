@@ -65,7 +65,7 @@ public sealed partial class MainWindow
                     }
                     else
                     {
-                        var created = host.Sessions.New(title, chat.RunsLocalModel ? host.Settings.Workspace : chat.Workspace,
+                        var created = host.Sessions.NewInteractive(title, chat.RunsLocalModel ? host.Settings.Workspace : chat.Workspace,
                             chat.RunsLocalModel || chat.NeedsProviderReview ? null : chat.Model);
                         await OpenAsync(created.Id);
                     }

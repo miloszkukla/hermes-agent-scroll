@@ -32,7 +32,8 @@ public sealed record SearchHit(SessionInfo Session, long? Sequence, string Snipp
 public sealed partial class SessionStore : IDisposable
 {
     private const int ApplicationId = 0x484D5331;
-    private const int SchemaVersion = 2;
+    private const int LifetimeVersion = 2;
+    private const int SchemaVersion = 3;
     private readonly Lock _gate = new();
     private readonly SqliteConnection _db;
     private readonly string? _databasePath;
@@ -42,7 +43,11 @@ public sealed partial class SessionStore : IDisposable
 
     public string Profile { get; }
 
-    public SessionStore(string databasePath, string profile = "default")
+    public SessionStore(string databasePath, string profile = "default") : this(databasePath, profile, false) { }
+
+    internal static SessionStore CreateBackupTarget(string databasePath, string profile) => new(databasePath, profile, true);
+
+    private SessionStore(string databasePath, string profile, bool backupTarget)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(databasePath);
         ArgumentException.ThrowIfNullOrWhiteSpace(profile);
@@ -68,10 +73,11 @@ public sealed partial class SessionStore : IDisposable
         {
             _db.Open();
             CheckIdentity();
-            Initialize();
+            Initialize(backupTarget);
         }
         catch
         {
+            _retentionLease?.Dispose();
             _db.Dispose();
             throw;
         }
@@ -99,7 +105,7 @@ public sealed partial class SessionStore : IDisposable
         }
     }
 
-    private void Initialize()
+    private void Initialize(bool backupTarget)
     {
         // Check the file identity before changing the journal mode or creating tables.
         using var check = _db.CreateCommand();
@@ -119,7 +125,7 @@ public sealed partial class SessionStore : IDisposable
 
         check.CommandText = "PRAGMA journal_mode=WAL; PRAGMA synchronous=FULL;";
         check.ExecuteNonQuery();
-        _db.CreateFunction("hermes_lifetime_v2", () => SchemaVersion, isDeterministic: true);
+        _db.CreateFunction("hermes_lifetime_v2", () => LifetimeVersion, isDeterministic: true);
         _db.CreateCollation("chat_title", (a, b) => StringComparer.OrdinalIgnoreCase.Compare(a?.Normalize(), b?.Normalize()));
         _db.CreateFunction("contains_literal", (string value, string query) =>
             value.Contains(query, StringComparison.OrdinalIgnoreCase), isDeterministic: true);
@@ -127,23 +133,31 @@ public sealed partial class SessionStore : IDisposable
             ProjectContains(folder, WorkspacePath(workspace)), isDeterministic: true);
         Write(tx =>
         {
-            bool upgrade;
+            bool upgrade, fresh, lostProof;
+            int version;
             using (var current = Command(tx, """
-                SELECT user_version, EXISTS(SELECT 1 FROM sqlite_schema WHERE name IN ('lifetime_markers','legacy_lifetimes'))
-                FROM pragma_user_version
+                SELECT user_version, EXISTS(SELECT 1 FROM sqlite_schema WHERE name IN ('lifetime_markers','legacy_lifetimes')),
+                    application_id, EXISTS(SELECT 1 FROM sqlite_schema),
+                    EXISTS(SELECT 1 FROM sqlite_schema WHERE type='table' AND name='retention_database')
+                FROM pragma_user_version, pragma_application_id
                 """))
             using (var row = current.ExecuteReader())
             {
                 row.Read();
-                if (row.GetInt64(0) is < 0 or > SchemaVersion)
+                fresh = row.GetInt64(0) == 0 && row.GetInt64(2) == 0 && !row.GetBoolean(3);
+                if (!fresh && (backupTarget || row.GetInt64(2) != ApplicationId || row.GetInt64(0) is < 1 or > SchemaVersion))
                     throw new InvalidDataException("The conversation database changed during initialization.");
+                // Only a genuinely empty database inside the first writer can issue
+                // retention ownership. Older open clients do not take that lease.
+                version = fresh || row.GetInt64(0) == SchemaVersion ? SchemaVersion : LifetimeVersion;
+                lostProof = version != SchemaVersion && row.GetBoolean(4);
                 // A v1 initializer can have read the old header before our upgrade and
                 // waited for the writer lock. Never reclassify v2 work as legacy.
                 upgrade = row.GetInt64(0) == 1 && !row.GetBoolean(1);
             }
             using var schema = Command(tx, $"""
                 PRAGMA application_id={ApplicationId};
-                PRAGMA user_version={SchemaVersion};
+                PRAGMA user_version={version};
                 CREATE TABLE IF NOT EXISTS sessions (
                     id TEXT PRIMARY KEY NOT NULL,
                     profile TEXT NOT NULL,
@@ -230,6 +244,14 @@ public sealed partial class SessionStore : IDisposable
             TitleSchema(tx);
             LibrarySchema(tx);
             LifetimeSchema(tx, upgrade);
+            if (version == SchemaVersion)
+            {
+                RetentionSchema(tx);
+                if (!backupTarget) OpenRetention(tx, fresh);
+            }
+            // A v1 initializer that saw an empty file before a concurrent v3
+            // creation can still downgrade its header. Retire that proof forever.
+            else if (lostProof) DisableRetention(tx);
         });
         CollectLifetimes(scan: true);
     }
@@ -315,10 +337,22 @@ public sealed partial class SessionStore : IDisposable
     public void Archive(string id, bool archived) => Set(id, "archived", archived);
     public void SetWorkspace(string id, string? workspace) => Set(id, "workspace", workspace);
     public void SetModel(string id, string? model) => Set(id, "model", model);
-    public void SaveDraft(string id, string draft) => Set(id, "draft", draft ?? "");
+    internal Func<string, IDisposable>? BeforeDraftWrite { get; set; }
+
+    public void SaveDraft(string id, string draft)
+    {
+        using var guard = BeforeDraftWrite?.Invoke(id);
+        Set(id, "draft", draft ?? "");
+    }
 
     /// <summary>Save only a draft the editor actually observed. An identical value is an idempotent save.</summary>
-    public bool TrySaveDraft(string id, string expected, string draft) => Write(tx =>
+    public bool TrySaveDraft(string id, string expected, string draft)
+    {
+        using var guard = BeforeDraftWrite?.Invoke(id);
+        return SaveObservedDraft(id, expected, draft);
+    }
+
+    private bool SaveObservedDraft(string id, string expected, string draft) => Write(tx =>
     {
         var current = Require(tx, id);
         if (current.ApiManaged)
@@ -453,8 +487,12 @@ public sealed partial class SessionStore : IDisposable
                 return;
             _workerLifetime?.Dispose();
             _disposed = true;
-            Replaced();
-            _db.Dispose();
+            try
+            {
+                Replaced();
+                _db.Dispose();
+            }
+            finally { _retentionLease?.Dispose(); }
         }
     }
 }

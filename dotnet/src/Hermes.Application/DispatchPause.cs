@@ -1,6 +1,7 @@
 using System.Text;
 using System.Text.Json;
 using Hermes.Context;
+using Hermes.Core;
 using Hermes.LocalModels;
 using Hermes.Tools;
 using FileStamp = Hermes.Tools.FileAccessPolicy.FileStamp;
@@ -144,29 +145,16 @@ public sealed class DispatchPause
         internal Scope(string directory)
         {
             _directory = System.IO.Path.TrimEndingDirectorySeparator(directory);
-            try { Files = new(PhysicalDirectory(_directory)); }
+            try { Files = new(ProfileFileLock.PhysicalPath(_directory)); }
             catch (Exception ex) when (Unavailable(ex)) { Files = new(_directory); }
             Path = System.IO.Path.Join(Files.Root, Name);
             try { _identity = Folder(); }
             catch (Exception ex) when (Unavailable(ex)) { }
         }
 
-        private static string PhysicalDirectory(string path)
-        {
-            // macOS may put a standard temporary directory under /var/folders or /tmp.
-            // Resolve just the OS's first-level aliases. Keep all user-chosen components link-free.
-            if (!OperatingSystem.IsMacOS() || !(path == "/var" || path.StartsWith("/var/", StringComparison.Ordinal) ||
-                path == "/tmp" || path.StartsWith("/tmp/", StringComparison.Ordinal))) return path;
-            string alias = path[..4];
-            var link = new DirectoryInfo(alias).LinkTarget;
-            if (link == null) return path;
-            if (System.IO.Path.GetFullPath(link, "/") != "/private" + alias) throw Changed();
-            return "/private" + path;
-        }
-
         private FileStamp Folder()
         {
-            if (PhysicalDirectory(_directory) != Files.Root) throw Changed();
+            if (ProfileFileLock.PhysicalPath(_directory) != Files.Root) throw Changed();
             FileAccessPolicy.RejectLinkedAncestors(Files.Root);
             return FileAccessPolicy.Stamp(Files.Root, directory: true);
         }

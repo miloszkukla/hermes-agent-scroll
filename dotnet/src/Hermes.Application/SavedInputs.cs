@@ -16,6 +16,7 @@ public static class SavedInputs
     private static SqliteConnection Open(string home)
     {
         var path = PathFor(home);
+        using var admission = ProfileLedgerGuard.Enter(path);
         if (new FileInfo(path).LinkTarget != null)
             throw new IOException("The draft store cannot be a symbolic link.");
         var db = new SqliteConnection(new SqliteConnectionStringBuilder
@@ -33,6 +34,9 @@ public static class SavedInputs
                     scope TEXT NOT NULL, kind TEXT NOT NULL, chat TEXT NOT NULL, payload BLOB NOT NULL,
                     PRIMARY KEY(scope,kind,chat)
                 );
+                CREATE TABLE IF NOT EXISTS draft_activity(
+                    chat TEXT PRIMARY KEY NOT NULL, changed INTEGER NOT NULL CHECK(changed>0)
+                ) STRICT, WITHOUT ROWID;
                 """;
             schema.ExecuteNonQuery();
             return db;
@@ -109,8 +113,23 @@ public static class SavedInputs
 
     public static void Save(Profile profile, string scope, IEnumerable<SavedInput> inputs) => Save(profile.Home, scope, inputs);
 
+    private static void Changed(SqliteConnection db, SqliteTransaction transaction, string scope, string kind, string id)
+    {
+        if (scope != "local" || kind != "chat") return;
+        using var update = db.CreateCommand();
+        update.Transaction = transaction;
+        update.CommandText = """
+            INSERT INTO draft_activity(chat,changed) VALUES($id,$now)
+            ON CONFLICT(chat) DO UPDATE SET changed=MAX(changed,excluded.changed)
+            """;
+        update.Parameters.AddWithValue("$id", id);
+        update.Parameters.AddWithValue("$now", DateTimeOffset.UtcNow.UtcTicks);
+        update.ExecuteNonQuery();
+    }
+
     public static void Save(string profileHome, string scope, IEnumerable<SavedInput> inputs)
     {
+        using var lease = RetentionLease.SavedDraft(profileHome);
         using var db = Open(profileHome);
         using var transaction = db.BeginTransaction();
         foreach (var input in inputs)
@@ -125,12 +144,14 @@ public static class SavedInputs
             save.Parameters.AddWithValue("$payload", data);
             if (save.ExecuteNonQuery() != 1)
                 throw new IOException("A draft for this chat was already saved in another window. Keep this window open or discard its unsaved input.");
+            Changed(db, transaction, scope, input.Kind, input.Id);
         }
         transaction.Commit();
     }
 
     public static SavedInput? Take(Profile profile, string scope, string kind, string id)
     {
+        using var lease = RetentionLease.SavedDraft(profile.Home);
         if (!File.Exists(PathFor(profile.Home))) return null;
         using var db = Open(profile.Home);
         using var transaction = db.BeginTransaction();
@@ -148,18 +169,21 @@ public static class SavedInputs
         }
         using var remove = Command(db, transaction,
             "DELETE FROM drafts WHERE scope=$scope AND kind=$kind AND chat=$chat", scope, kind, id);
-        remove.ExecuteNonQuery();
+        if (remove.ExecuteNonQuery() == 1) Changed(db, transaction, scope, kind, id);
         transaction.Commit();
         return input;
     }
 
     public static void Remove(Profile profile, string scope, string kind, string id)
     {
+        using var lease = RetentionLease.SavedDraft(profile.Home);
         if (!File.Exists(PathFor(profile.Home))) return;
         using var db = Open(profile.Home);
-        using var remove = Command(db, null,
+        using var transaction = db.BeginTransaction();
+        using var remove = Command(db, transaction,
             "DELETE FROM drafts WHERE scope=$scope AND kind=$kind AND chat=$chat", scope, kind, id);
-        remove.ExecuteNonQuery();
+        if (remove.ExecuteNonQuery() == 1) Changed(db, transaction, scope, kind, id);
+        transaction.Commit();
     }
 
     public static void Validate(SavedInput input)

@@ -2,6 +2,8 @@
   <ItemGroup>
     <InternalsVisibleTo Include="Hermes.Application.Tests" />
     <InternalsVisibleTo Include="Hermes.Backup" />
+    <InternalsVisibleTo Include="Hermes.Desktop" />
+    <InternalsVisibleTo Include="hermes-dotnet" />
     <InternalsVisibleTo Include="Hermes.Server" />
     <InternalsVisibleTo Include="Hermes.SessionServer" />
     <ProjectReference Include="../Hermes.Core/Hermes.Core.csproj" />

@@ -90,7 +90,7 @@ public sealed partial class SessionStore
     }
 
     internal SessionInfo CreatePrivate(string? title, string? workspace, string? model, SessionRoute route,
-        string? draft = null, bool openExisting = false) => Write(tx =>
+        string? draft = null, bool openExisting = false, bool interactive = false) => Write(tx =>
     {
         if (title != null)
         {
@@ -106,6 +106,7 @@ public sealed partial class SessionStore
         var chat = InsertSession(tx, title ?? "New chat", workspace, model);
         if (title != null) MarkTitle(tx, chat.Id);
         Bind(tx, chat.Id, route);
+        if (interactive) RecordInteractive(tx, chat);
         if (string.IsNullOrEmpty(draft)) return chat;
         using var save = Command(tx, "UPDATE sessions SET draft=$draft WHERE id=$id", ("draft", draft), ("id", chat.Id));
         if (save.ExecuteNonQuery() != 1) throw Missing();

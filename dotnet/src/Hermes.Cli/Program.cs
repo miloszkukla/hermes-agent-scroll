@@ -158,6 +158,7 @@ public sealed partial class CliApplication(
         "memory" or "skills" or "tools" or "mcp" => LibraryAsync(token),
         "bundles" => BundlesAsync(token),
         "curator" => CuratorAsync(token),
+        "autoprune" => AutopruneAsync(token),
         "routines" or "cron" => RoutinesAsync(token),
         "kanban" or "board" when _args.Action == "run" => RunTaskAsync(token),
         "kanban" or "board" => Task.FromResult(BoardCommand()),
@@ -343,6 +344,8 @@ public sealed partial class CliApplication(
         curator pause|resume|recover            Review a single policy change
         curator pin|unpin|archive NAME          Review one skill in this profile
         curator restore ARCHIVE_ID              Restore one reviewed archive
+        autoprune [status] [--json]              Inspect this profile's history retention
+        autoprune on|off|later                   Review one choice in an interactive terminal
         skills browse [--page N --size N]      Browse the local official catalog
         skills search QUERY [--category NAME]   Find optional skills offline
         skills refresh                          Download current catalog metadata

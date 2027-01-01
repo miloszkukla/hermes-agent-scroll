@@ -38,11 +38,12 @@ public sealed partial class SessionStore
     }
 
     internal SessionInfo CreateBound(string? title, string? workspace, string? model, SessionRoute route,
-        bool localModel = false) => Write(tx =>
+        bool localModel = false, bool interactive = false) => Write(tx =>
     {
         var row = InsertSession(tx, CleanTitle(title ?? (localModel ? "Local model" : "New chat")), workspace, model);
         if (title != null) MarkTitle(tx, row.Id);
         Bind(tx, row.Id, route);
+        if (interactive) RecordInteractive(tx, row);
         return row;
     });
 

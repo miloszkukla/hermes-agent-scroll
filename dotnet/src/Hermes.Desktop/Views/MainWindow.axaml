@@ -31,6 +31,10 @@
   <Grid>
     <Image x:Name="Artwork" Stretch="UniformToFill" IsHitTestVisible="False"/>
     <Border x:Name="ArtShade" Background="{DynamicResource Canvas}" Opacity=".38"/>
+    <StackPanel x:Name="StartingProfile" IsVisible="False" VerticalAlignment="Center" HorizontalAlignment="Center" Spacing="14">
+      <TextBlock Classes="section" Text="Opening private chats…" HorizontalAlignment="Center"/>
+      <ProgressBar Width="220" IsIndeterminate="True"/>
+    </StackPanel>
     <Grid RowDefinitions="56,*,36" ColumnDefinitions="54,*,54" x:Name="Shell">
       <Grid Grid.Column="1" ColumnDefinitions="Auto,*,Auto">
         <Button Classes="icon" Click="ToggleSidebar" ToolTip.Tip="Toggle sidebar  ·  Ctrl+B" AutomationProperties.Name="Toggle sidebar">
@@ -45,6 +49,10 @@
           </Button>
         </Grid>
         <StackPanel Grid.Column="2" Orientation="Horizontal" Spacing="4" VerticalAlignment="Center">
+          <Button Classes="compact" x:Name="DiskReminder" Click="ReviewRetention" IsVisible="False"
+                  AutomationProperties.Name="Low disk space. Review chat retention" ToolTip.Tip="Review chat retention">
+            <TextBlock Text="Low disk space"/>
+          </Button>
           <Button Classes="icon" x:Name="InboxButton" Click="Inbox" AutomationProperties.Name="Routine inbox" ToolTip.Tip="Routine inbox">
             <Grid>
               <ic:SymbolIcon Symbol="Mail"/>

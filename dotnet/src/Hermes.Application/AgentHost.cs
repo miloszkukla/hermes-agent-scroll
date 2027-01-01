@@ -68,6 +68,7 @@ public sealed partial class AgentHost : IDisposable
     public AgentHost(Profile profile, Func<ProviderOptions, IChatProvider>? createProvider = null,
         IReportChannels? reports = null, NousPortal? portal = null)
     {
+        using var registration = RetentionLease.Register(profile.Home);
         Profile = profile;
         Pause = new DispatchPause(profile);
         Reports = reports ?? new ReportChannels();
@@ -75,6 +76,7 @@ public sealed partial class AgentHost : IDisposable
         _persisted = _settings = profile.Load();
         _createProvider = createProvider ?? (options => new HttpChatProvider(_client, options));
         Store = new SessionStore(profile.SessionsPath, profile.Name);
+        Store.BeforeDraftWrite = _ => RetentionLease.Draft(profile.Home);
         _reviewer = new LearningReviewer(profile.Home, store: Store) { CreateInbox = CreateWriteInbox };
         Board = new BoardStore(profile.Home);
         Routines = new RoutineScheduler(profile.RoutinesPath, RunRoutineAsync)
@@ -85,6 +87,7 @@ public sealed partial class AgentHost : IDisposable
         Bundles = new SkillBundleCatalog(profile.Home, ReservedBundleCommands, BundleSecrets);
         Curator = new SkillCurator(profile.Home, BundleSecrets);
         Images = new ImageGenerator(profile.Home);
+        Retention = new SessionRetention(this, registration.Attach());
     }
 
     public void Configure(Preferences settings, string? temporaryKey = null)
@@ -101,7 +104,8 @@ public sealed partial class AgentHost : IDisposable
     {
         lock (_settingsLock)
         {
-            Profile.Remember(sessionId);
+            Profile.Remember(sessionId, saved =>
+                Store.VisitArchived(sessionId, _persisted.LastSession, saved, Retention.Clock.GetUtcNow()));
             _persisted = _persisted with { LastSession = sessionId };
             _settings = _settings with { LastSession = sessionId };
         }
@@ -153,6 +157,13 @@ public sealed partial class AgentHost : IDisposable
     {
         var settings = Settings;
         return Store.CreateBound(title, workspace, model ?? settings.Model, RouteFor(settings));
+    }
+
+    /// <summary>Start a new private chat from an attended local composer.</summary>
+    public SessionInfo CreateInteractiveChat(string? title = null, string? workspace = null, string? model = null)
+    {
+        var settings = Settings;
+        return Store.CreateBound(title, workspace, model ?? settings.Model, RouteFor(settings), interactive: true);
     }
 
     /// <summary>Preview an interactive turn's tools locally. MCP discovery requires separate consent.</summary>
@@ -286,10 +297,16 @@ public sealed partial class AgentHost : IDisposable
         ForgetTools(sessionId);
     }
 
-    public void ArchiveChat(string sessionId, bool archived)
+    public void ArchiveChat(string sessionId, bool archived) => ArchiveChat(sessionId, archived, false);
+
+    /// <summary>Record the operator's explicit local archive or restore action.</summary>
+    public void ArchiveInteractiveChat(string sessionId, bool archived) => ArchiveChat(sessionId, archived, true);
+
+    private void ArchiveChat(string sessionId, bool archived, bool interactive)
     {
         using var lease = Claim(sessionId);
-        Store.Archive(sessionId, archived);
+        if (interactive) Store.ArchiveInteractive(sessionId, archived);
+        else Store.Archive(sessionId, archived);
         if (archived)
         {
             RevokeSideJobs(sessionId);
@@ -626,6 +643,7 @@ public sealed partial class AgentHost : IDisposable
 
     public void Dispose()
     {
+        Retention.Stop();
         CloseSideJobs();
         CloseSideQuestions();
         CloseWorkers();
@@ -636,6 +654,7 @@ public sealed partial class AgentHost : IDisposable
         Portal.Dispose();
         _client.Dispose();
         Store.Dispose();
+        Retention.Close();
     }
 
     // Workspace read receipts and the to-do list are scoped to this session. A transient

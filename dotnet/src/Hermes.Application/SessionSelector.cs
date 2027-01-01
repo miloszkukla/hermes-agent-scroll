@@ -25,10 +25,11 @@ public sealed partial class AgentHost
 {
     public SessionSelector Sessions => new(this);
 
-    internal SessionInfo NewSelected(string? title, string? workspace, string? model, string? draft, bool openExisting)
+    internal SessionInfo NewSelected(string? title, string? workspace, string? model, string? draft, bool openExisting,
+        bool interactive = false)
     {
         var settings = Settings;
-        return Store.CreatePrivate(title, workspace, model ?? settings.Model, RouteFor(settings), draft, openExisting);
+        return Store.CreatePrivate(title, workspace, model ?? settings.Model, RouteFor(settings), draft, openExisting, interactive);
     }
 
     internal FileStream ClaimSelected(string id) => Claim(id);
@@ -42,6 +43,10 @@ public sealed class SessionSelector(AgentHost host)
 
     public SessionInfo New(string? title = null, string? workspace = null, string? model = null, string? draft = null) =>
         host.NewSelected(title, workspace, model, draft, false);
+
+    /// <summary>Use only when the operator creates a private chat at the local prompt.</summary>
+    public SessionInfo NewInteractive(string? title = null, string? workspace = null, string? model = null, string? draft = null) =>
+        host.NewSelected(title, workspace, model, draft, false, interactive: true);
 
     public SessionInfo OpenOrCreate(string title, string? workspace = null, string? model = null) =>
         host.NewSelected(ValidateTitle(title), workspace, model, null, true);
