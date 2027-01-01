@@ -13,12 +13,14 @@ internal sealed partial class MessageLedger : IDisposable
     internal sealed record Work(long Id, IncomingMessage Message, string? Reply);
     private readonly FileStream _lease;
     private readonly SqliteConnection _db;
+    private readonly TimeProvider _clock;
     private readonly Lock _gate = new();
 
     internal int Interrupted { get; }
 
-    internal MessageLedger(string path)
+    internal MessageLedger(string path, TimeProvider? clock = null)
     {
+        _clock = clock ?? TimeProvider.System;
         path = Path.GetFullPath(path);
         string directory = Path.GetDirectoryName(path)!;
         if (OperatingSystem.IsWindows())
@@ -66,6 +68,9 @@ internal sealed partial class MessageLedger : IDisposable
                 INSERT OR IGNORE INTO route_history(scope,session,selected) SELECT scope,session,1 FROM routes;
                 CREATE TABLE IF NOT EXISTS personalities(scope TEXT PRIMARY KEY, name TEXT NOT NULL);
                 CREATE TABLE IF NOT EXISTS model_choices(scope TEXT PRIMARY KEY, alias TEXT NOT NULL, fingerprint TEXT NOT NULL);
+                CREATE TABLE IF NOT EXISTS delivery_preferences(
+                    scope TEXT PRIMARY KEY, muted_until INTEGER, footer INTEGER NOT NULL
+                );
                 CREATE TABLE IF NOT EXISTS cursors(source TEXT PRIMARY KEY, position TEXT NOT NULL);
                 CREATE TABLE IF NOT EXISTS inbox(
                     id INTEGER PRIMARY KEY,
@@ -124,7 +129,25 @@ internal sealed partial class MessageLedger : IDisposable
     {
         lock (_gate)
         {
-            string? control = ChatControl.Read(message);
+            string? control = ChatControl.Read(message, out var request, out var option);
+            if (control == ChatControl.Start) return Ignore(message, "start");
+            string? replyAtAdmission = pauseReply;
+            DeliveryPreferences? change = null;
+            if (control is null or ChatControl.Mute or ChatControl.Footer || request?.Command == MessagingCommand.Retry)
+            {
+                long now = _clock.GetUtcNow().ToUnixTimeMilliseconds();
+                var preferences = Preferences(message.ScopeId, now);
+                if (control == null && preferences.Muted) return Ignore(message, "muted");
+                if (pauseReply == null && control is ChatControl.Mute or ChatControl.Footer)
+                {
+                    var decision = preferences.Decide(control, option, now);
+                    replyAtAdmission = decision.Reply;
+                    if (decision.State != preferences) change = decision.State;
+                    message = message with { Text = "[preference]" };
+                }
+                else if (pauseReply == null && preferences.Footer)
+                    message = message with { ShowFooter = true };
+            }
             bool stop = pauseReply == null && control == ChatControl.Stop;
             interruptReset &= pauseReply == null && control == ChatControl.Reset;
             // Record the decision with the receipt. A restart or operator resume before this
@@ -135,19 +158,26 @@ internal sealed partial class MessageLedger : IDisposable
                     Text = "[paused]",
                     Voice = message.Voice is { } note ? new TelegramVoice("", "", null, note.RouteId) : null
                 };
-            using var transaction = stop || interruptReset ? _db.BeginTransaction() : null;
+            using var transaction = stop || interruptReset || change != null ? _db.BeginTransaction() : null;
             using var insert = Command("""
                 INSERT INTO inbox(receipt, platform, bot, lane, state, payload, reply)
                 VALUES($receipt, $platform, $bot, $lane, CASE WHEN $reply IS NULL THEN 'queued' ELSE 'ready' END, $payload, $reply)
                 ON CONFLICT(receipt) DO NOTHING
                 """, ("receipt", message.Receipt), ("platform", message.Platform),
                 ("bot", message.BotId), ("lane", ChatControl.Lane(message)), ("payload", JsonSerializer.Serialize(message)),
-                ("reply", (object?)pauseReply ?? DBNull.Value));
+                ("reply", (object?)replyAtAdmission ?? DBNull.Value));
             insert.Transaction = transaction;
             if (insert.ExecuteNonQuery() == 0)
                 return false;
             if (transaction == null)
                 return true;
+            if (change is { } updated)
+            {
+                // Only a new receipt can toggle a preference. The acknowledgement survives a restart with it.
+                SavePreferences(message.ScopeId, updated, transaction);
+                transaction.Commit();
+                return true;
+            }
 
             using var withdraw = Command("""
                 UPDATE inbox SET state='stopped',lane=NULL,payload=NULL,reply=NULL

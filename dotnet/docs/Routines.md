@@ -24,6 +24,12 @@ hermes-dotnet routines pause ID
 
 Use `hermes-dotnet routines watch` to keep the scheduler running without the desktop. Use `hermes-dotnet routines tick` to scan once and wait for the runs it starts. Neither command installs a background service. A paused or completed job cannot run manually. `routines cancel ID` requests cancellation of an active run, including one owned by another local Hermes process. `routines delete ID` removes the routine and its run history. The resulting chats are separate.
 
+## Templates and suggestions
+
+Open [Templates on desktop](Desktop.md#schedule-a-routine-from-a-template) or use [`/blueprint` in terminal chat](TerminalTemplates.md). Both clients offer the same [16 templates](BlueprintCatalog.md). Seven can run without extra services. The remaining forms explain their requirements. Template schedules use your local time zone, skip missed runs and repeat until paused or deleted. Review the local inbox or exact external address, model, prompt and upcoming times before creating one.
+
+The four [starter suggestions](RoutineSuggestions.md) are separate from the templates. `/suggest catalog` lets you save them for later. The daily greeting uses the catalog’s no-data fallback. Connected mail, calendar and task history are unavailable for the other three starters. `/suggest from-chat` can [evaluate a recent file report](RepeatTask.md) with two separate reviews for sharing and saving. Accepting a proposal is a separate scheduling decision.
+
 ## Routine inbox
 
 Open **Routine inbox** on this device or use `/inbox` in the desktop app. The inbox shows finished results for the current profile in order of completion, newest first. Opening a result in the desktop app marks it read. Choose **Open chat** to continue its conversation when available. Opening the inbox never starts a routine, repeats a delivery or sends a prompt.

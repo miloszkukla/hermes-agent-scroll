@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using System.Threading.Channels;
 using Hermes.Speech;
 
@@ -168,9 +169,11 @@ internal sealed class MessagePump(
     private readonly Dictionary<string, Turn> _active = new(StringComparer.Ordinal);
     private bool Paused => MessagingHost.DispatchPaused(isPaused);
 
-    private string? PauseReply(IncomingMessage message, string? command, MessagingControl? request)
+    private string? PauseReply(IncomingMessage message, string? command, MessagingControl? request, string option)
     {
         if (command is ChatControl.Help or ChatControl.Status or ChatControl.Usage or ChatControl.Invalid or ChatControl.Stop ||
+            command is ChatControl.Start or ChatControl.WhoAmI ||
+            command is ChatControl.Mute or ChatControl.Footer && option is "status" or "?" ||
             request?.CanRunWhenPaused == true || !Paused)
             return null;
         if (request?.Command == MessagingCommand.Resume)
@@ -195,9 +198,9 @@ internal sealed class MessagePump(
             return;
         lock (_gate)
         {
-            var command = ChatControl.Read(message, out var request);
+            var command = ChatControl.Read(message, out var request, out var option);
             _active.TryGetValue(message.ScopeId, out var current);
-            string? reply = PauseReply(message, command, request);
+            string? reply = PauseReply(message, command, request, option);
             bool reset = reply == null && command == ChatControl.Reset && (request == null || control != null) &&
                 current?.Generating == true;
             // A replayed stop or reset must never cancel a replacement turn.
@@ -293,8 +296,14 @@ internal sealed class MessagePump(
         try
         {
             message = message with { Personality = ledger.GetPersonality(message.ScopeId), Model = ledger.GetModel(message.ScopeId) };
-            string? command = ChatControl.Read(message, out var request);
-            if (PauseReply(message, command, request) is { } paused)
+            string? command = ChatControl.Read(message, out var request, out var option);
+            if (command == ChatControl.Start)
+            {
+                // A queued platform ping from an older journal must not become a prompt.
+                ledger.Finish(item.Id, "start");
+                return;
+            }
+            if (PauseReply(message, command, request, option) is { } paused)
                 answer = new(paused);
             else if (request != null)
             {
@@ -349,7 +358,10 @@ internal sealed class MessagePump(
             request = request with { Argument = target! };
         }
         if (control == null) return new("This command is unavailable for this chat.");
+        long started = Stopwatch.GetTimestamp();
         var result = await control(current, message, request, token).ConfigureAwait(false);
+        if (request.Command == MessagingCommand.Retry && result.SessionId != null)
+            return result with { Reply = ChatControl.WithFooter(message, result.Reply, started) };
         if (request.Command == MessagingCommand.Resume && result.SessionId != null && result.SessionId != request.Argument)
             return new("Unable to confirm that conversation. The current chat is unchanged.");
         return result;
@@ -378,6 +390,12 @@ internal sealed class MessagePump(
         {
             case ChatControl.Help:
                 return ChatControl.HelpText;
+            case ChatControl.WhoAmI:
+                return ChatControl.Identity(message, Paused, usage != null, control != null);
+            case ChatControl.Mute:
+            case ChatControl.Footer:
+                // Only freshly admitted commands may change preferences.
+                return "Please send the command again to change your preferences.";
             case ChatControl.Status:
                 if (Paused) return "Connected. Hermes is paused.";
                 return ledger.GetRoute(message.ScopeId) == null ? "Connected. Send a message to start a chat." : "Connected to your current chat.";
@@ -418,6 +436,8 @@ internal sealed class MessagePump(
         }
         token.ThrowIfCancellationRequested();
         if (Paused) return MessagingHost.PausedReply;
-        return await respond(session, message, token).ConfigureAwait(false);
+        long started = Stopwatch.GetTimestamp();
+        string reply = await respond(session, message, token).ConfigureAwait(false);
+        return ChatControl.WithFooter(message, reply, started);
     }
 }

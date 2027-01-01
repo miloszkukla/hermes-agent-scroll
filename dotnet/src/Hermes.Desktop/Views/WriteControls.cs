@@ -17,6 +17,8 @@ public sealed partial class MainWindow
 
     private static void CheckQueuedWriteControl(string text)
     {
+        if (TemplateControl(text.AsSpan().TrimStart()))
+            throw new InvalidOperationException("Review automations directly in a private chat. Nothing was queued or sent.");
         if (WriteControl(text.AsSpan().TrimStart()))
             throw new InvalidOperationException("Review memory and skill proposals directly in a private chat. Nothing was queued or sent.");
     }
@@ -65,7 +67,7 @@ public sealed partial class MainWindow
             {
                 var mode = host.GetWriteMode(command.Area);
                 if (mode.Enabled != command.Enabled && !await ConfirmWriteModeAsync(host, mode, Current, token)) return;
-                if (Current()) chat.Warning = ModeMessage(host.GetWriteMode(command.Area));
+                if (Current()) chat.ShowNotice(ModeMessage(host.GetWriteMode(command.Area)));
             }
             else
             {
@@ -83,8 +85,12 @@ public sealed partial class MainWindow
                     if (result == null && command.Action != WriteAction.Diff) return;
                     if (result != null)
                     {
-                        chat.Warning = DecisionMessage(result.Value);
-                        if (result is WriteStatus.Conflict or WriteStatus.Interrupted) break;
+                        if (result is WriteStatus.Conflict or WriteStatus.Interrupted)
+                        {
+                            chat.Warning = DecisionMessage(result.Value);
+                            break;
+                        }
+                        chat.ShowNotice(DecisionMessage(result.Value));
                     }
                 }
             }

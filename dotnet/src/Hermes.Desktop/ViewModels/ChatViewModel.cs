@@ -160,6 +160,7 @@ public sealed partial class ChatViewModel : ObservableObject
     [ObservableProperty] public partial string? Workspace { get; set; }
     [ObservableProperty] public partial string? Model { get; set; }
     [ObservableProperty] public partial string? Warning { get; set; }
+    [ObservableProperty] public partial bool IsNotice { get; private set; }
 
     public bool HasWarning => !string.IsNullOrEmpty(Warning);
     public bool HasGoal => Goal != null;
@@ -186,7 +187,17 @@ public sealed partial class ChatViewModel : ObservableObject
         OnPropertyChanged(nameof(HasComposer));
         OnPropertyChanged(nameof(DraftAction));
     }
-    partial void OnWarningChanged(string? value) => OnPropertyChanged(nameof(HasWarning));
+    partial void OnWarningChanged(string? value)
+    {
+        IsNotice = false;
+        OnPropertyChanged(nameof(HasWarning));
+    }
+
+    internal void ShowNotice(string? message)
+    {
+        Warning = message;
+        IsNotice = HasWarning;
+    }
     partial void OnModelChanged(string? value) => OnPropertyChanged(nameof(ModelLabel));
     partial void OnNeedsProviderReviewChanged(bool value) => OnPropertyChanged(nameof(ModelLabel));
     partial void OnGoalChanged(SessionGoal? value)

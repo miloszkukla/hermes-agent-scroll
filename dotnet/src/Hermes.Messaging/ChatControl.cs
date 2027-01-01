@@ -50,9 +50,13 @@ public sealed record MessagingControlResult(string Reply, string? SessionId = nu
 public delegate Task<MessagingControlResult> MessagingControlHandler(string? sessionId, IncomingMessage message,
     MessagingControl request, CancellationToken cancellationToken);
 
-internal static class ChatControl
+internal static partial class ChatControl
 {
     internal const string Stop = "stop";
+    internal const string Start = "start";
+    internal const string WhoAmI = "whoami";
+    internal const string Mute = "mute";
+    internal const string Footer = "footer";
     internal const string Help = "help";
     internal const string Status = "status";
     internal const string Reset = "reset";
@@ -76,16 +80,22 @@ internal static class ChatControl
         /title [name] — show or set the current conversation name
         /resume — list named chats here. Use /resume full for unnamed chats, /resume search WORD or /resume NAME
         /branch [name] or /fork — continue on an independent copy in this chat
+        /whoami — check your access and sender identity
+        /mute [on|off|30m|status] or /unmute — silence your ordinary messages here
+        /footer [on|off|status] — show the selected model alias and reply time
         /status — check this chat
-        /help or /start — show this list
+        /help — show this list
         You can also use ! instead of /.
         """;
 
     internal static string? Read(IncomingMessage message) => Read(message, out _);
 
-    internal static string? Read(IncomingMessage message, out MessagingControl? request)
+    internal static string? Read(IncomingMessage message, out MessagingControl? request) => Read(message, out request, out _);
+
+    internal static string? Read(IncomingMessage message, out MessagingControl? request, out string option)
     {
         request = null;
+        option = "";
         if (message.Voice != null)
             return null;
         string text = message.Text.Trim();
@@ -93,8 +103,21 @@ internal static class ChatControl
             return null;
         int split = text.IndexOfAny([' ', '\n', '\r', '\t']);
         string name = text[1..(split < 0 ? text.Length : split)].ToLowerInvariant();
-        if (name is "help" or "start" or "commands" or "?")
+        if (name is "help" or "commands" or "?")
             return Help;
+        if (name == Start) return Start;
+        if (name is Mute or "unmute" or Footer)
+        {
+            if (split >= 0)
+            {
+                var argument = text[(split + 1)..];
+                if (name == "unmute" || argument.Length > 64 || text[split] is '\n' or '\r' || argument.Any(char.IsControl))
+                    return Invalid;
+                option = argument.Trim().ToLowerInvariant();
+            }
+            if (name == "unmute") option = "off";
+            return name == Footer ? Footer : Mute;
+        }
         if (name is "new" or "reset" or "title" or "resume" or "sessions" or "session" or "switch" or "branch" or "fork")
         {
             if (split >= 0 && text.AsSpan(split).IndexOfAny('\n', '\r') >= 0) return Invalid;
@@ -159,6 +182,7 @@ internal static class ChatControl
             "stop" or "cancel" => Stop,
             "status" => Status,
             "usage" => Usage,
+            WhoAmI => WhoAmI,
             _ => null
         };
         return command != null && split >= 0 ? Invalid : command;

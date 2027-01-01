@@ -161,6 +161,24 @@ Choose **Memory → Proposals** or **Skills → Proposals**. You can also use **
 
 Switching back to live approval leaves pending suggestions available for review. Your direct edits in **Memory** and **Skills** still save normally. Ask mode and the matching toolset are required to apply agent edits. See [terminal commands](TerminalWrites.md), [storage and recovery](WriteInboxStorage.md) and [skill restrictions](SkillProposals.md).
 
+## Schedule a routine from a template
+
+Open **Routines → Templates** or type `/blueprint` in an idle private chat. Search the catalog, select **Set up** and change the fields. Each unavailable template explains the connection or history it requires. A command such as `/bp custom-reminder what="Review the release notes" time=17:30 recurrence=weekdays` opens the same editable form.
+
+![Searching the routine template catalog](images/blueprint-catalog.png)
+
+Choose **Review schedule**. Check the time zone, next three runs, prompt, model and recipient. **Create routine** stores the routine locally. To send a report elsewhere, enter an exact [report alias](Routines.md#deliver-a-report) and verify the address before choosing **Schedule delivery**. A private chat has no messaging origin. Keep `local` for inbox-only results.
+
+### Review suggested routines
+
+Open **Routines → Suggestions** or enter `/suggestions`. **Starter catalog** offers four proposals without calling the model. The daily greeting can use its local fallback. The other starters show which connected sources are missing. Review and approve a suggestion separately to schedule it.
+
+![Reviewing the starter suggestions and their availability](images/automation-suggestions.png)
+
+After a private file report, **From this chat** asks to send a [limited excerpt](RepeatTask.md) for a one-time evaluation. Check the request, filenames and answer excerpt for private information. The answer can quote file contents. Review the proposed schedule separately before saving it. Saving a suggestion leaves it pending until you decide to schedule it.
+
+Use `/suggest dismiss 2` to dismiss the second displayed proposal or choose **Dismiss** on the row. A stale selection never switches to a different proposal. [Clearing accepted records](RoutineSuggestions.md) leaves scheduled jobs intact.
+
 ## Save a transcript
 
 Enter `/save` to choose a format and a new filename. Use `/save html "release notes.html" redact` for an offline HTML file or `/save md` for a Markdown file in the profile's `sessions/saved` folder. A relative filename uses the selected local project. Existing files are protected.
@@ -243,6 +261,8 @@ Use **Agents** to create or switch profiles or [import a profile](Migration.md).
 | `/backup` and `/restore` | Preview an [unencrypted local archive](Backup.md) or restore it as a new profile. Saved gateway drafts are excluded. |
 | `/kanban` | Create and link [tasks](Board.md). Choose whether to run a ready task and review its result. |
 | `/cron` | Review [routines](Routines.md). Enabled routines run while the desktop scheduler is open. Check the missed-run preference before switching profiles. |
+| `/blueprint`, `/bp` | [Choose a template](#schedule-a-routine-from-a-template), fill the fields and review the schedule. |
+| `/suggestions`, `/suggest` | [Review pending proposals](#review-suggested-routines), load starters or suggest a repeat from a completed file task. |
 | `/inbox` | Filter routine reports, mark them read or unread, and open the linked conversation when available. |
 | `/api` or `/webhooks` | Configure the authenticated [loopback API](Server.md) and [incoming webhooks](Webhooks.md). Preview events locally before enabling a route. |
 | `/messaging` | Start or stop configured [messaging adapters](Messaging.md). Each sender and thread has an isolated chat route. |

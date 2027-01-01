@@ -134,9 +134,9 @@ public sealed partial class CliApplication
                 bool pasted = _editor?.LiteralInput == true;
                 if (text == null || !pasted && text.Trim() is "/quit" or "/exit")
                     break;
-                if (IsWriteControl(text))
+                if (WriteControlReason(text) is { } refusal)
                 {
-                    diagnostics.WriteLine(WriteControlRefusal);
+                    diagnostics.WriteLine(refusal);
                     text = null;
                     continue;
                 }

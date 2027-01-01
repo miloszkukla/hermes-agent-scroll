@@ -82,6 +82,17 @@ internal sealed partial class RoutineStore
                 run_count INTEGER NOT NULL
             );
             CREATE INDEX IF NOT EXISTS due_routines ON routines(next_at);
+            CREATE TABLE IF NOT EXISTS routine_suggestions (
+                ordinal INTEGER PRIMARY KEY,
+                id TEXT NOT NULL UNIQUE,
+                key_hash TEXT NOT NULL UNIQUE,
+                stamp TEXT NOT NULL,
+                body TEXT,
+                resolved INTEGER UNIQUE,
+                routine_id TEXT,
+                CHECK ((body IS NOT NULL AND resolved IS NULL AND routine_id IS NULL)
+                    OR (body IS NULL AND resolved IS NOT NULL))
+            );
             CREATE TABLE IF NOT EXISTS routine_runs (
                 ordinal INTEGER PRIMARY KEY,
                 id TEXT NOT NULL UNIQUE,

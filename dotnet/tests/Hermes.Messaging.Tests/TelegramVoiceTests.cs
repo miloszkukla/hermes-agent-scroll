@@ -159,6 +159,38 @@ public sealed class TelegramVoiceTests : IDisposable
     }
 
     [Fact]
+    public async Task Muted_voice_never_starts_download_transcription_or_chat_even_with_an_unmute_caption()
+    {
+        using var platform = new TelegramHttp();
+        using var provider = new SpeechHttp();
+        using var client = new HttpClient(platform);
+        using var speech = new SpeechClient(provider, _ => Secret);
+        var adapter = new TelegramAdapter(Settings(), client, speech);
+        await adapter.IdentifyAsync(Token);
+        var voice = adapter.Parse(Update(caption: "/unmute"))!;
+        IncomingMessage Command(string id, string text) => voice with { EventId = id, Text = text, Voice = null };
+        using (var ledger = new MessageLedger(Database))
+        {
+            var pump = NoModel(ledger, adapter);
+            pump.Offer(Command("1", "/mute on"));
+            pump.Offer(voice);
+            pump.Offer(adapter.Parse(Update(id: 43))!);
+        }
+        using var reopened = new MessageLedger(Database);
+        var resumed = NoModel(reopened, adapter);
+        resumed.Offer(Command("2", "/unmute"));
+        resumed.Offer(voice);
+        await resumed.DrainAsync(Token);
+        Assert.Equal(0, platform.Lookups);
+        Assert.Equal(0, platform.Downloads);
+        Assert.Equal(0, provider.Calls);
+        Assert.Null(reopened.GetRoute(voice.ScopeId));
+        Assert.Collection(platform.Replies,
+            reply => Assert.StartsWith("Muted", reply.Text("text")),
+            reply => Assert.StartsWith("Unmuted", reply.Text("text")));
+    }
+
+    [Fact]
     public async Task Unauthorized_unaddressed_disabled_and_nonvoice_media_do_not_trigger_getFile()
     {
         using var ledger = new MessageLedger(Database);

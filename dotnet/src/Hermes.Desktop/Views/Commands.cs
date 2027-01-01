@@ -108,6 +108,8 @@ public sealed partial class MainWindow
         ("Recurring checks", () => ManageLoopAsync(_current)),
         ("Undo latest file edit", () => CheckpointsAsync(true)),
         ("Routines", RoutinesAsync),
+        ("Routine templates", () => TemplateControlAsync(_current, null)),
+        ("Review automation suggestions", () => TemplateControlAsync(_current, null, true)),
         ("Routine inbox", InboxAsync),
         ("Task board", BoardAsync),
         ("Artifacts", ArtifactsAsync),

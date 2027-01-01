@@ -124,6 +124,26 @@ The [desktop](Subagents.md) and [terminal](TerminalWorkers.md) now distinguish t
 
 **Check** · Stage notes and a skill without applying them. Change the original files from another client, race approval and rejection, rotate a credential, and kill a publisher while it holds an active claim. Inspect [the surviving journal](WriteInboxStorage.md) without reapplying a change. See `Desktop/WriteInboxTests.cs`, `Application/WriteInboxIsolationTests.cs`, `Tools/MemoryPlanTests.cs` and `Tools/SkillProposalTests.cs`.
 
+### Ownership across local processes
+
+A Linux reproduction with the same profile and different `XDG_RUNTIME_DIR` values exposed a false interruption. A second client could not see the owner's named mutex. It reported live workers, side jobs and library edits as abandoned. The native session database now records physical identities for private lock files. A client must find the original file and prove that the owner released it. An absent, inaccessible or replaced marker keeps the operation held.
+
+[Upgrading existing profiles](OperationRecovery.md) requires closing every older native client. Unknown pre-upgrade work stays held until the operator explicitly reviews it. The [Linux lifetime check](ClientLifetimes.md) verifies a live owner, cancellation with a slow provider, voluntary exit and forced termination across runtime directories. This test has not run on Windows or macOS.
+
+## Automation templates and suggestions
+
+[Main's blueprint catalog](https://github.com/miloszkukla/hermes-agent-scroll/blob/3adeaf6889d7de273a430f43b72c1df0ed474d2e/cron/blueprint_catalog.py) supplies 16 definitions. The native [forms and renderer](BlueprintCatalog.md) preserve fields, recurrence choices, prompts and the original invalid competitor-watch default. A direct differential check covered 4,526 input and rendering cases, including 613 rejected cases. Private local scheduling defaults to the routine inbox. An external report requires a configured alias and review of its resolved address.
+
+Seven templates are usable without extra services. Nine remain unavailable until the relevant mail, calendar, web or history requirements are met. The four [starter suggestions](https://github.com/miloszkukla/hermes-agent-scroll/blob/3adeaf6889d7de273a430f43b72c1df0ed474d2e/cron/suggestion_catalog.py) have a separate review flow. The daily greeting can use its explicit fallback. The other three stay marked unavailable. [Suggestions from chat](RepeatTask.md) require a request from the operator, a reviewed excerpt and an eligible completed local file report. They do not run automatically during ordinary conversation.
+
+**Check** · Approve a suggestion concurrently from two clients and verify that both receive the same routine ID. Terminate a client during acceptance and inspect the preserved proposal or the committed receipt. Change the model, credential, pause state, project files or recipient during a preview. An expired decision must leave the schedule unchanged.
+
+## Messaging controls
+
+[Main's gateway commands](https://github.com/miloszkukla/hermes-agent-scroll/blob/3adeaf6889d7de273a430f43b72c1df0ed474d2e/gateway/slash_commands.py) distinguish silent startup, sender identification, muted ordinary messages and optional reply metadata. The [native adapters](MessagingControls.md) apply identity and room authorization first. A muted message gets a terminal receipt before audio, model or conversation work. An acknowledged mute or footer change cannot toggle twice when the event is delivered again.
+
+Native preferences are per platform, bot, sender, chat and thread. One group member cannot silence other senders or change their footers. The native footer limits output to the public model selection and wall time. It omits paths, credentials, deployment identity and token counts.
+
 ## Independent tasks and reviews
 
 Main’s [background prompt](https://github.com/miloszkukla/hermes-agent-scroll/blob/3adeaf6889d7de273a430f43b72c1df0ed474d2e/tui_gateway/methods_prompt.py#L1392) starts an agent with its own conversation. Its [review command](https://github.com/miloszkukla/hermes-agent-scroll/blob/3adeaf6889d7de273a430f43b72c1df0ed474d2e/hermes_cli/cli_commands_mixin.py#L1481) hands a conversation snapshot and optional focus to a reviewer. Main can integrate a completion into the parent session.

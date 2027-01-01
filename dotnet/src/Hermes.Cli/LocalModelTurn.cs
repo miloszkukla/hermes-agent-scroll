@@ -78,9 +78,9 @@ public sealed partial class CliApplication
                     var line = await editor.ReadAsync(token, "local", "/");
                     if (string.IsNullOrWhiteSpace(line)) continue;
                     string command = SplitCommand(line).Command;
-                    if (IsWriteControl(line))
+                    if (WriteControlReason(line) is { } refusal)
                     {
-                        diagnostics.WriteLine(WriteControlRefusal);
+                        diagnostics.WriteLine(refusal);
                         continue;
                     }
                     if (BackgroundCommand.IsCommand(command))

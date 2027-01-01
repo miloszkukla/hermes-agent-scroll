@@ -303,6 +303,16 @@ public sealed partial class MainWindow
         if (_gateway != null) { await GatewayCommandAsync("/cron list"); return; }
         var sheet = new Sheet("Routines", null, 760, 640);
         sheet.Form.Children.Add(Ui.Label("Run prompts on a schedule while this agent is open or its CLI scheduler is running. Each run starts a new read-only chat.", "muted"));
+        if (!_current.ApiManaged && !_current.RunsLocalModel && !_current.IsGroup)
+        {
+            void Open(bool suggestions)
+            {
+                sheet.Close();
+                Run(() => TemplateControlAsync(_current, null, suggestions));
+            }
+            sheet.Form.Children.Add(Ui.Row(Ui.Button("Templates", (_, _) => Open(false), "outline"),
+                Ui.Button("Suggestions", (_, _) => Open(true), "outline")));
+        }
         var scheduler = _host.Routines;
         var list = new StackPanel { Spacing = 18 };
         sheet.Form.Children.Add(list);

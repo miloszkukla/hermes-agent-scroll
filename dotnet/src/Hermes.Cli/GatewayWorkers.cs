@@ -54,7 +54,7 @@ public sealed partial class CliApplication
                 var line = await editor.ReadAsync(token, "command", "/");
                 if (string.IsNullOrWhiteSpace(line)) continue;
                 var (verb, argument) = SplitCommand(line);
-                if (IsWriteControl(line)) diagnostics.WriteLine(WriteControlRefusal);
+                if (WriteControlReason(line) is { } refusal) diagnostics.WriteLine(refusal);
                 else if (verb is "/agents" or "/tasks") await GatewayWorkersSlashAsync(client, id, argument, token);
                 else if (BackgroundCommand.IsCommand(verb) && editor.Questions is { } jobs)
                     await GatewayJobAsync(client, jobs, id, verb, argument, token, active: true);

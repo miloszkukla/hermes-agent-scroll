@@ -4,19 +4,19 @@ The source target was [Hermes Agent on main at 3adeaf6](https://github.com/milos
 
 ## Release results
 
-The clean Linux x64 build used .NET SDK 11.0.101, runtime 11.0.1 and Avalonia 12.1.6. Restore and compilation ran with warnings treated as errors. All **6,381 tests** passed in **28 test projects**, including both optional gateway checks. There were no skipped tests or build warnings. Counts come from the individual Release TRX reports. Each data-driven case counts as one test.
+The clean Linux x64 build used .NET SDK 11.0.101, runtime 11.0.1 and Avalonia 12.1.6. Restore and compilation ran with warnings treated as errors. All **6,720 tests** passed in **28 test projects**, including both optional gateway checks. There were no skipped tests or build warnings. Counts come from the individual Release TRX reports. Each data-driven case counts as one test.
 
 | Test area | Passed | Test area | Passed | Test area | Passed |
 | --- | ---: | --- | ---: | --- | ---: |
 | A2A | 54 | History | 94 | Server | 210 |
-| Application | 1109 | Images | 67 | SessionServer | 154 |
+| Application | 1243 | Images | 67 | SessionServer | 154 |
 | Audio | 19 | Learning | 119 | SkillHub | 65 |
-| Backup | 68 | LocalModels | 139 | Speech | 77 |
+| Backup | 69 | LocalModels | 139 | Speech | 77 |
 | Board | 25 | Mcp | 54 | Starmap | 31 |
-| Cli | 610 | Messaging | 355 | Storage | 367 |
+| Cli | 653 | Messaging | 381 | Storage | 367 |
 | Code | 55 | Migration | 123 | Tools | 879 |
 | Context | 149 | Portal | 81 | Web | 118 |
-| Desktop | 221 | Routines | 181 |  |  |
+| Desktop | 239 | Routines | 298 |  |  |
 | Gateway | 539 | Runtime | 418 |  |  |
 
 ## Reproduce from source
@@ -96,6 +96,12 @@ XAML_MCP=1 dotnet run --project src/Hermes.Desktop -- --home /path/to/disposable
 - **Client lifetimes** — The same Linux harness reproduced premature interruption on the older build with separate `XDG_RUNTIME_DIR` values. The corrected build passed five consecutive orderly-shutdown and crash pairs. A second process could stop work while two uncooperative providers retained their slots. Recovery after exit required no replay. [Reproduce the check](ClientLifetimes.md).
 
 - **Desktop and terminal** — A Linux desktop started `/bg measure startup` against a held local fixture. A separate CLI with a different Linux runtime directory stopped the exact job. The desktop displayed Cancelled. The resulting row had no summary and no retained execution slot. Legacy CLI tests confirmed that status omits transcript data, redirected input cannot approve interruption and existing conversation text survives an approved interruption.
+
+- **Blueprints and routine suggestions** — Compared the packaged catalog and schedule expansion against 4,526 deterministic Python cases including 613 invalid inputs. On a real Linux desktop, scheduling a weekday report for 17:30 and accepting a Daily briefing starter for 08:00 created exactly two jobs with no runs or provider traffic. The CLI and desktop distinguish seven supported templates from the nine that require unavailable services. Daily briefing has a no-data greeting and does not fetch calendar or inbox data.
+
+- **Acceptance and recovery** — Two scheduler processes accepting the same proposal observed the same job ID. Stopping a process before commit preserved the pending proposal. Stopping it after commit left exactly one job. Tests exercise stale reviews, five pending items, bounded receipts and explicit acceptance. A local provider fixture exercised the separate request, storage and scheduling decisions for `/suggestions from-chat`.
+
+- **Messaging** — Adapter tests exercised sender and thread isolation, masked identity, mute and unmute, expiry, retry deduplication, footer settings and quiet startup. These runs used local fixtures without live messaging credentials.
 
 ## Package checks and limits
 

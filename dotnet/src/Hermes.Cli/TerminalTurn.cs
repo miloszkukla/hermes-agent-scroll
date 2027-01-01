@@ -90,9 +90,9 @@ public sealed partial class CliApplication
             if (string.IsNullOrWhiteSpace(line))
                 return;
             var (command, argument) = SplitCommand(line);
-            if (IsWriteControl(line))
+            if (WriteControlReason(line) is { } refusal)
             {
-                diagnostics.WriteLine(WriteControlRefusal);
+                diagnostics.WriteLine(refusal);
                 return;
             }
             if (BackgroundCommand.IsCommand(command))

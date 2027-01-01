@@ -205,13 +205,19 @@ Senders can still use `!help`, `!status`, `!usage`, `!insights`, `!context` and 
 
 The pause reason stays with the operator. Messaging commands cannot change the pause. In a bot conversation, `!resume` lists conversations.
 
+`!whoami`, `!mute status` and `!footer status` remain available during a pause. Already muted ordinary messages stay silent. A sender can change those preferences again after the operator lifts the pause.
+
 ## Commands and persistence
 
 Send one command per message. Each command accepts `/` in place of `!` when the messaging client passes slash commands through. **`!retry` and `!compress` can make billable model requests.** A compression preview runs locally. In shared rooms, include the required bot mention and use the same thread or forum topic as the original request.
 
 | Commands | Effect |
 | --- | --- |
-| `!help`, `!start`, `!commands`, `!?` | List the available chat commands. |
+| `!help`, `!commands`, `!?` | List the available chat commands. |
+| `!start` | Acknowledge a platform launch silently. No conversation starts. |
+| `!whoami` | Check your scope and chat commands. Sender IDs are hidden in rooms. |
+| `!mute`, `!mute 30m`, `!mute status`, `!unmute` | Silence your ordinary messages here. [Commands still work](MessagingControls.md#mute-your-messages). |
+| `!footer`, `!footer on`, `!footer off`, `!footer status` | Show or hide the [public model alias and reply time](MessagingControls.md#reply-footer) on your replies. |
 | `!status` | Check whether this conversation has started or the host is paused. |
 | `!usage` | Show recorded input and output tokens for the current conversation, including cached input and request counts when available. |
 | `!insights`, `!insights 7` | Show this sender's activity across conversations in this chat and thread. The default is 30 UTC days. `!insights --days 7` is equivalent to `!insights 7`. |

@@ -91,9 +91,9 @@ public sealed partial class MainWindow
             redact.IsChecked == true);
     }
 
-    private static void ShowReviewText(Sheet sheet, string content, string label)
+    private static void ShowReviewText(Sheet sheet, string content, string label, int lines = 12)
     {
-        var text = Ui.Input(null, label, 12);
+        var text = Ui.Input(null, label, lines);
         text.IsReadOnly = true;
         text.FontFamily = Ui.Font("MonoFont");
         var offsets = new List<int> { 0 };

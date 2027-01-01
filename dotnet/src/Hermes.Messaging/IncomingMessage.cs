@@ -23,6 +23,10 @@ public sealed record IncomingMessage(
     [JsonInclude, JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     internal string? EmailSubject { get; init; }
 
+    // Capture the preference at admission. A later toggle must not change a waiting reply.
+    [JsonInclude, JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    internal bool ShowFooter { get; init; }
+
     // Loaded at dispatch so earlier queued style changes have taken effect.
     [JsonIgnore]
     public string? Personality { get; init; }

@@ -95,6 +95,7 @@ For a private `chat` session with a selected workspace, type `Review @file:READM
 | `/file-history [PATH]`, `/checkpoint-diff ID PATH`, `/save-version ID PATH --as NEW_PATH` | Review a file change locally or request a new copy of its earlier contents. |
 | `/learn [FOCUS]` | Ask the model to review the current conversation and propose reusable lessons. |
 | `/memory pending`, `/skills pending` | [Review proposed library changes](TerminalWrites.md) one at a time. Use `approval on` after either command name to hold future proposals. |
+| `/blueprint`, `/bp`, `/suggestions`, `/suggest` | [Fill a template or review a suggested routine](TerminalTemplates.md) before scheduling it. |
 | `/journey [--include-memory]` | Show this profile's local learning timeline. |
 | `/inbox [RUN_ID]` | Inspect routine results without changing read flags. |
 | `/workspace [DIR]` | Display the workspace or begin a new conversation in another directory. |

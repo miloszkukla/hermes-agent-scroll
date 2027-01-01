@@ -44,6 +44,7 @@ public sealed partial class WindowTests
         public TaskCompletionSource Streaming { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
         public TaskCompletionSource Finish { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
         public bool SuggestMemory { get; set; }
+        public string? RepeatProposal { get; set; }
         public bool FailNextRequest { get; set; }
         public bool WaitForGoalCheck { get; set; }
         public bool WaitForSide { get; set; }
@@ -106,6 +107,12 @@ public sealed partial class WindowTests
             {
                 NextAction = null;
                 return new("assistant", "", [call]);
+            }
+            if (RepeatProposal is { } proposal)
+            {
+                Assert.Empty(tools);
+                Assert.Equal(["system", "user"], messages.Select(m => m.Role));
+                return new("assistant", proposal);
             }
             if (SuggestMemory)
             {

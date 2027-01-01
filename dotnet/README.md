@@ -82,7 +82,7 @@ To hold new work while inspecting the agent, use the [desktop pause control](doc
 | Work with long-running conversations | [Goals and loops](docs/Goals.md) · [Parallel work](docs/Subagents.md) · [Independent reviews](docs/TerminalBackground.md) · [Recall](docs/History.md) · [Memory and skill review](docs/Learning.md) · [Star Map](docs/Starmap.md) · [Trajectories](docs/Trajectories.md) |
 | Check a project | [Instructions](docs/TerminalInit.md) · [Plans](docs/TerminalPlan.md) · [Git changes](docs/GitChanges.md) |
 | Use agent tools | [Workspace references](docs/WorkspaceReferences.md) · [Files, shell and skills](src/Hermes.Tools/README.md) · [Skills Hub](docs/SkillHub.md) · [Python tool calls](docs/Code.md) · [MCP](docs/MCP.md) · [Web](docs/Web.md) · [Images](docs/Images.md) · [Voice](docs/Speech.md) |
-| Organize and schedule work | [Projects](docs/Projects.md) · [Board](docs/Board.md) · [Routines](docs/Routines.md) · [Messaging](docs/Messaging.md) |
+| Organize and schedule work | [Projects](docs/Projects.md) · [Board](docs/Board.md) · [Routines](docs/Routines.md) · [Templates and suggestions](docs/Routines.md#templates-and-suggestions) · [Messaging](docs/Messaging.md) |
 | Integrate another client | [HTTP API](docs/Server.md) · [Webhooks](docs/Webhooks.md) · [Peer agents](docs/A2A.md) · [Gateway client](src/Hermes.Gateway/README.md) · [WebSocket owner and groups](src/Hermes.SessionServer/README.md) |
 
 This project targets the main-branch agent. The separate Scroll branch is excluded. See the [license](LICENSE) and [third-party notices](NOTICE.md).

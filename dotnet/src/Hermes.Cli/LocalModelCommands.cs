@@ -138,9 +138,9 @@ public sealed partial class CliApplication
             if (!local.IsRunning || local.Completion.IsCompleted) break;
             if (line == null) return 0;
             if (string.IsNullOrWhiteSpace(line)) continue;
-            if (IsWriteControl(line))
+            if (WriteControlReason(line) is { } refusal)
             {
-                diagnostics.WriteLine(WriteControlRefusal);
+                diagnostics.WriteLine(refusal);
                 continue;
             }
             bool controls = _editor?.LiteralInput != true;

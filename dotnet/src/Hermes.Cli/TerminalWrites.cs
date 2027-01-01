@@ -9,22 +9,25 @@ public sealed partial class CliApplication
 
     // Recognize malformed commands too. Optional prefixes such as /q and /s cannot turn
     // review controls into ordinary model input or route them to a connected owner.
-    internal static bool IsWriteControl(string? line)
+    internal static bool IsWriteControl(string? line) => WriteControlReason(line) != null;
+
+    private static string? WriteControlReason(string? line)
     {
-        if (line == null || !line.AsSpan().TrimStart().StartsWith("/")) return false;
+        if (line == null || !line.AsSpan().TrimStart().StartsWith("/")) return null;
         if (QueueCommand.IsCommand(line))
         {
             try { line = QueueCommand.Parse(line).Text; }
-            catch (ArgumentException) { return false; }
+            catch (ArgumentException) { return null; }
         }
         var (action, argument) = SplitCommand(line);
-        try { return WriteCommand.Parse(action, argument) != null; }
-        catch (ArgumentException) { return true; }
+        if (IsTemplateCommand(action)) return TemplateControlRefusal;
+        try { return WriteCommand.Parse(action, argument) != null ? WriteControlRefusal : null; }
+        catch (ArgumentException) { return WriteControlRefusal; }
     }
 
     private static void GuardWriteControl(string? line)
     {
-        if (IsWriteControl(line)) throw new ArgumentException(WriteControlRefusal);
+        if (WriteControlReason(line) is { } refusal) throw new ArgumentException(refusal);
     }
 
     private bool PrivateWriteTerminal => CanReviewLocalInput && LocalTerminal && !_args.Has("gateway") &&

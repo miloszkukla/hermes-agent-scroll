@@ -1,5 +1,6 @@
 using Hermes.Application;
 using Hermes.Core;
+using Hermes.Routines;
 using Hermes.Storage;
 
 namespace Hermes.Cli;
@@ -35,6 +36,7 @@ public sealed partial class CliApplication
         public HeldInput? Held;
         public QueuePermit? Permit;
         public string[]? SeenQueue;
+        public IReadOnlyList<RoutineSuggestion>? DisplayedSuggestions;
         public bool QueueHeld;
         public RewindEdit? Rewind;
         public string? Model;
@@ -54,6 +56,7 @@ public sealed partial class CliApplication
             Held = null;
             Permit = null;
             SeenQueue = null;
+            DisplayedSuggestions = null;
             QueueHeld = false;
             WatchWorkers = false;
             Rewind = null;
@@ -285,6 +288,11 @@ public sealed partial class CliApplication
         if (WriteCommand.Parse(action, argument) is { } write)
         {
             await ReviewWritesAsync(write, token);
+            return true;
+        }
+        if (IsTemplateCommand(action))
+        {
+            await TemplateCommandAsync(chat, action, argument, token);
             return true;
         }
 
@@ -547,6 +555,8 @@ public sealed partial class CliApplication
         /projects   /project ID [DIR]    /workspace [DIR]
         /export [FILE]   /model [ID|pick]   /models   /status
         /settings   /skills   /skill NAME   /tools   /memory [user]   /cron
+        /blueprint [NAME [key=value ...]]   /bp   /suggestions   /suggest
+        Use /suggestions catalog, from-chat, accept NUMBER, dismiss NUMBER or clear.
         /memory or /skills followed by pending, approval [on|off|status], diff ID, approve ID or reject ID.
         Use approve all or reject all for individual reviews. Decline to stop the list.
         /journey [--include-memory]   /inbox [RUN_ID]
