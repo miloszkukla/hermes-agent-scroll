@@ -10,6 +10,22 @@ public sealed class SessionStoreTests : IDisposable
     public void Dispose() => _home.Delete(true);
 
     [Fact]
+    public void ChangeMarkerDistinguishesForeignAndSameHandleWritesWithoutObservingReads()
+    {
+        using var owner = new SessionStore(Database);
+        using var peer = new SessionStore(Database);
+        var id = owner.Create().Id;
+        var first = owner.ChangeMarker();
+        _ = owner.Observe(id);
+        Assert.Equal(first, owner.ChangeMarker());
+        owner.SaveDraft(id, "my edit");
+        var second = owner.ChangeMarker();
+        Assert.NotEqual(first.Local, second.Local);
+        peer.Rename(id, "Another editor");
+        Assert.NotEqual(second.External, owner.ChangeMarker().External);
+    }
+
+    [Fact]
     public void Api_marker_survives_restart_and_search_but_private_forks_are_writable()
     {
         string id;

@@ -10,7 +10,8 @@ internal static class CompactionSummary
     private const string End = "--- END OF CONTEXT SUMMARY — respond to the message below, not the summary above ---";
     private const string Omitted = "\n⟪HERMES-CONTEXT-COMPRESSION: middle omitted⟫\n";
     private static readonly Regex Identifiers = new(
-        """(?<!\w)(?:#[1-9]\d{0,8}\b|[0-9a-f]{7,40}\b|(?:[A-Za-z]:[\\/]|(?:\.{0,2}|~)/)[^\s"'<>]{1,160}|\b[A-Z]{2,12}-\d{1,8}\b)""",
+        """(?<!\w)(?:#[1-9]\d{0,8}\b|[0-9a-f]{7,40}\b|(?:[A-Za-z]:[\\/]|(?:\.{0,2}|~)/)[^\s"'<>]{1,160}|\b[A-Z]{2,12}-\d{1,8}\b""" +
+        @"|\b[A-Z]{1,8}\d{2,7}\b|\b[A-Z][A-Za-z0-9_]{1,56}(?:Exception|Error)\b)",
         RegexOptions.CultureInvariant, TimeSpan.FromMilliseconds(500));
     private static readonly Regex Refusal = new(
         @"^\s*(?:(?:sorry|i(?:['’]m| am)\s+sorry|i\s+apologi[sz]e|as\s+an\s+ai)\s*[,;:]?\s*(?:but\s+)?)?" +
@@ -30,7 +31,7 @@ internal static class CompactionSummary
     public static async Task<(string? Content, bool Fallback)> CreateAsync(
         IReadOnlyList<ChatMessage> middle, int budget, int inputWindow, string? focus,
         Func<string, CancellationToken, Task<string>>? summarize, bool abortOnFailure,
-        IReadOnlyList<string> secrets, CancellationToken cancellationToken)
+        IReadOnlyList<string> secrets, int recoveryRoom, CancellationToken cancellationToken)
     {
         if (budget <= FrameTokens + 8)
             return (null, false);
@@ -67,7 +68,7 @@ internal static class CompactionSummary
                         // A refusal is a completed provider response, but cannot replace conversation history.
                         if (IsRefusal(answer))
                             return (null, false);
-                        body = SecretRedactor.Redact(answer.Trim(), secrets);
+                        body = CompactionRecovery.WithoutGuideList(SecretRedactor.Redact(answer.Trim(), secrets));
                     }
                 }
                 catch (InvalidDataException)
@@ -89,7 +90,11 @@ internal static class CompactionSummary
         if (fallback && abortOnFailure && summarize != null)
             return (null, false);
 
-        var anchors = Anchors(records, bodyTokens / 5);
+        var reserve = Math.Min(1_600, Math.Min(bodyTokens / 3, Math.Max(0, recoveryRoom - TokenCounter.Text(body))));
+        var skills = CompactionRecovery.Skills(middle, Math.Min(256, reserve / 2), secrets, cancellationToken);
+        var references = Anchors(records, Math.Min(bodyTokens / 5, reserve - TokenCounter.Text(skills)));
+        var excerpts = CompactionRecovery.UserExcerpts(middle, reserve - TokenCounter.Text(skills + references), secrets);
+        var anchors = references + excerpts + skills;
         var room = bodyTokens - TokenCounter.Text(anchors);
         if (fallback)
         {
@@ -106,9 +111,14 @@ internal static class CompactionSummary
 
     private static string Render(ChatMessage message, IReadOnlyList<string> secrets)
     {
+        if (message.Role == "user" && StandingGoalPrompt.IsAutomatic(message.Content))
+            return "[Automatic standing goal prompt omitted]";
         var summary = IsSummary(message);
         var role = summary ? "Previous handoff" : message.Role;
         var text = summary ? message.Content[Marker.Length..^End.Length].Trim() : message.Content;
+        if (summary) text = CompactionRecovery.WithoutGuideList(text);
+        if (message.Role == "tool" && message.ToolName is "memory" or "skill_view" or "skill_manage")
+            text = "[Private profile content omitted]";
         if (!string.IsNullOrEmpty(message.ToolName))
             role += " " + message.ToolName + (message.IsError ? " (error)" : "");
         var record = new StringBuilder(role).Append(": ").Append(text);
@@ -116,7 +126,8 @@ internal static class CompactionSummary
         if (message.ToolCalls != null)
         {
             foreach (var call in message.ToolCalls)
-                record.Append("\nCalled ").Append(call.Name).Append(' ').Append(call.Arguments);
+                record.Append("\nCalled ").Append(call.Name).Append(' ')
+                    .Append(call.Name is "memory" or "skill_view" or "skill_manage" ? "[Private arguments omitted]" : call.Arguments);
         }
         if (message.Attachments != null)
         {

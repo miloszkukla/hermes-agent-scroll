@@ -12,14 +12,26 @@ public sealed partial class AgentHost
     /// <summary>Inspect active context without starting MCP, contacting a model or modifying the conversation.</summary>
     public ContextBreakdown ContextBreakdown(string sessionId, CancellationToken token = default,
         AccessMode? accessOverride = null, bool workspaceOnly = false, string? expectedWorkspace = null,
-        bool canUseDesktop = false)
+        bool canUseDesktop = false, bool allowDelegation = false)
     {
         token.ThrowIfCancellationRequested();
         var snapshot = Store.ReadContext(sessionId, workspaceOnly, expectedWorkspace, token);
+        LocalModelSession? local;
+        lock (_settingsLock) local = _localChat;
+        if (!workspaceOnly && local?.SessionId == sessionId)
+        {
+            var history = snapshot.Active.Count == 0 ? [new ChatMessage("system", LocalModelSession.Prompt)] : snapshot.Active;
+            return ContextEstimator.Measure(ContextCompressor.Resume(history), [], local.ContextLength, local.OutputTokens,
+                snapshot.Summaries, token) with
+            {
+                ActiveMessages = snapshot.Active.Count, VisibleMessages = snapshot.Session.MessageCount,
+                CompactedMessages = snapshot.CompactedMessages, Compressions = snapshot.Summaries.Count
+            };
+        }
         if (snapshot.Session.ApiManaged && !workspaceOnly)
             return EstimateContext(snapshot.Session.Workspace, snapshot, token,
                 snapshot.Session.Workspace == null ? AccessMode.Chat : AccessMode.Ask, true, false);
-        return EstimateContext(snapshot.Session.Workspace, snapshot, token, accessOverride, workspaceOnly, canUseDesktop);
+        return EstimateContext(snapshot.Session.Workspace, snapshot, token, accessOverride, workspaceOnly, canUseDesktop, allowDelegation);
     }
 
     /// <summary>Estimate an unsent chat without creating a session or loading project instructions.</summary>
@@ -27,7 +39,7 @@ public sealed partial class AgentHost
         bool canUseDesktop = false) => EstimateContext(workspace, null, token, null, false, canUseDesktop);
 
     private ContextBreakdown EstimateContext(string? workspace, ContextSnapshot? snapshot, CancellationToken token,
-        AccessMode? accessOverride, bool workspaceOnly, bool canUseDesktop)
+        AccessMode? accessOverride, bool workspaceOnly, bool canUseDesktop, bool allowDelegation = false)
     {
         token.ThrowIfCancellationRequested();
         Preferences settings;
@@ -37,25 +49,20 @@ public sealed partial class AgentHost
         {
             settings = _settings;
             mode = accessOverride ?? settings.Access;
-            secrets = !workspaceOnly && mode == AccessMode.Ask && settings.Allows(Toolset.A2A) &&
-                File.Exists(Path.Combine(Profile.Home, "a2a.json")) ? KnownSecrets(settings, _temporaryKey) : [];
+            secrets = !workspaceOnly && mode != AccessMode.Chat && (settings.Allows(Toolset.Memory) ||
+                mode == AccessMode.Ask && settings.Allows(Toolset.A2A) && File.Exists(Path.Combine(Profile.Home, "a2a.json")))
+                ? KnownSecrets(settings, _temporaryKey) : [];
         }
 
         // Match SendAsync's initial prompt, but never open project files or persist this provisional prefix.
+        var tools = DescribeForContextAsync(workspace, settings, mode, secrets, workspaceOnly, canUseDesktop, token, allowDelegation)
+            .GetAwaiter().GetResult();
         var history = snapshot?.Active ?? [];
         var provisional = history.FirstOrDefault()?.Role is not ("system" or "developer");
-        if (provisional)
-        {
-            var prompt = SystemPromptBuilder.Build(mode == AccessMode.Chat ? null : workspace,
-                systemPrompt: workspaceOnly || string.IsNullOrWhiteSpace(settings.Instructions) ? null : settings.Instructions,
-                skills: workspaceOnly || mode == AccessMode.Chat ? null :
-                    Library.BuildSystemPrompt(settings.Allows(Toolset.Memory), settings.Allows(Toolset.Skills)),
-                home: workspaceOnly ? null : Profile.Home, contextWindow: settings.ContextWindow, includeProjectFiles: false);
-            history = [new ChatMessage("system", prompt), .. history];
-        }
-
-        var tools = DescribeForContextAsync(workspace, settings, mode, secrets, workspaceOnly, canUseDesktop, token)
-            .GetAwaiter().GetResult();
+        var prompt = PrepareConversationPrompt(snapshot, workspace, settings, mode, tools, secrets, workspaceOnly, preview: true);
+        if (prompt != null)
+            history = provisional ? [new ChatMessage("system", prompt.Effective), .. history] :
+                [history[0] with { Content = prompt.Effective }, .. history.Skip(1)];
         var report = ContextEstimator.Measure(ContextCompressor.Resume(history), tools, settings.ContextWindow,
             settings.OutputTokens, snapshot?.Summaries, token);
         return report with
@@ -64,7 +71,7 @@ public sealed partial class AgentHost
             VisibleMessages = snapshot?.Session.MessageCount ?? 0,
             CompactedMessages = snapshot?.CompactedMessages ?? 0,
             Compressions = snapshot?.Summaries.Count ?? 0,
-            PromptEstimated = provisional,
+            PromptEstimated = provisional || snapshot?.Prompt?.RefreshDue == true,
             DynamicToolsExcluded = !workspaceOnly && mode == AccessMode.Ask && settings.Allows(Toolset.Mcp) &&
                 File.Exists(Path.Combine(Profile.Home, "mcp.json")),
             Toolsets = tools.GroupBy(tool => ToolBridge.HasTool(tool.Name) ? "Tool search" : Toolsets.Group(tool.Name).ToString())
@@ -75,7 +82,7 @@ public sealed partial class AgentHost
     }
 
     private async Task<IReadOnlyList<ToolDefinition>> DescribeForContextAsync(string? workspace, Preferences settings,
-        AccessMode mode, string[] secrets, bool workspaceOnly, bool canUseDesktop, CancellationToken token)
+        AccessMode mode, string[] secrets, bool workspaceOnly, bool canUseDesktop, CancellationToken token, bool allowDelegation = false)
     {
         token.ThrowIfCancellationRequested();
         if (mode == AccessMode.Chat) return [];
@@ -87,6 +94,6 @@ public sealed partial class AgentHost
         using var peers = A2aTools.Open(Profile.Home, "preview",
             !workspaceOnly && settings.Allows(Toolset.A2A) ? deny : null, secrets);
         return TurnTools.Describe(settings, local, web, peers, [], mode, workspaceOnly,
-            canAsk: true, canApprove: deny != null, canUseDesktop: canUseDesktop).Definitions;
+            canAsk: true, canApprove: deny != null, canUseDesktop: canUseDesktop, allowDelegation: allowDelegation).Definitions;
     }
 }

@@ -54,6 +54,9 @@ public sealed class CompressionCommandTests
         using var f = new CliFixture();
         string id = Seed(f);
         f.Answer = (_, _) => Task.FromResult(new ChatMessage("assistant", "## Earlier work\nSaved prior findings."));
+        Assert.NotEqual(0, (await f.Run("sessions", "compress", id)).Code);
+        Assert.Empty(f.Requests);
+        await f.Ok("sessions", "model", id, "--model", f.Profile.Load().Model, "--yes");
         var compact = await f.Ok("sessions", "compress", id, "--keep", "2", "--json");
         Assert.True(compact.Json.GetProperty("changed").GetBoolean());
         Assert.False(compact.Json.GetProperty("preview").GetBoolean());

@@ -7,15 +7,38 @@ namespace Hermes.Storage;
 public sealed partial class SessionStore
 {
     /// <summary>
-    /// Copy the selected Hermes state.db snapshot into fresh local chats. Read-only
-    /// SQLite mode sees committed WAL rows without migrating or repairing the source.
+    /// Copy the selected Hermes state.db snapshot into fresh local chats. Open only
+    /// a private copy so even WAL readers cannot create a sidecar in the source.
     /// No source config, credentials, approvals or system prompts are copied.
     /// </summary>
-    public IReadOnlyList<SessionInfo> ImportHermes(string path, string? sessionId = null, bool restoreWorkspace = false) =>
-        ReadHermes(path, sessionId, entries => Import(entries, restoreWorkspace, streamed: true));
+    public IReadOnlyList<SessionInfo> ImportHermes(string path, string? sessionId = null, bool restoreWorkspace = false)
+    {
+        if (_databasePath != null && DatabaseIdentity.Read(Path.GetFullPath(path)) == _identity)
+            throw new InvalidDataException("Choose the original Hermes state.db, separate from the native database.");
+        using var snapshot = HermesSnapshot.Capture(path);
+        return ReadHermes(snapshot.Database, sessionId, entries => Import(entries, restoreWorkspace, streamed: true));
+    }
 
-    internal static int CountForMigration(string path, CancellationToken token) =>
-        ReadHermes(path, null, entries => entries.Count(), token);
+    internal static int CountForMigration(string path, Func<string, string> redact, CancellationToken token) =>
+        ReadHermes(path, null, entries =>
+        {
+            // Validate the same projection Apply will consume, without creating
+            // a native database, storing unredacted content or executing tools.
+            var ids = new HashSet<string>(StringComparer.Ordinal);
+            foreach (var entry in entries)
+            {
+                if (!ids.Add(String(entry.Session, "id")!))
+                    throw new InvalidDataException("Duplicate session ID.");
+                Time(entry.Session, "started_at");
+                Time(entry.Session, "last_activity_at");
+                foreach (var row in entry.Messages)
+                {
+                    token.ThrowIfCancellationRequested();
+                    ParseMessage(row, redact);
+                }
+            }
+            return ids.Count;
+        }, token);
 
     internal IReadOnlyList<SessionInfo> ImportForMigration(string path, Func<string, string> redact, CancellationToken token) =>
         ReadHermes(path, null, entries => Import(entries, restoreWorkspace: false, streamed: true,
@@ -45,11 +68,14 @@ public sealed partial class SessionStore
         ]);
         var messages = Columns(tx, "messages", ["id", "session_id", "role", "content"], [
             "timestamp", "tool_calls", "tool_call_id", "tool_name", "reasoning", "reasoning_content",
-            "active", "compacted", "display_kind", "_compressed_summary", "message_uid"
+            "active", "compacted", "display_kind", "_compressed_summary", "message_uid",
+            "display_metadata", "display_order", "absorbed_message_uids"
         ]);
         if (!sessions.Contains("started_at"))
             throw new InvalidDataException("This is not a Hermes Agent state database.");
 
+        int ordinal = 0;
+        long? message = null;
         IEnumerable<Incoming> Stream()
         {
             using var select = Command(tx, $"""
@@ -63,12 +89,20 @@ public sealed partial class SessionStore
                 var session = SourceRecord(rows);
                 if (Flag(session, "hidden"))
                     continue;
-                string id = String(session, "id") ?? throw new InvalidDataException("Missing source session ID.");
-                yield return new Incoming(session, SourceMessages(tx, messages, id));
+                ordinal++;
+                message = null;
+                if (String(session, "id") is not { Length: > 0 } id)
+                    throw new InvalidDataException("Missing source session ID.");
+                yield return new Incoming(session, SourceMessages(tx, messages, id, key => message = key, token));
             }
         }
 
-        return read(Stream());
+        try { return read(Stream()); }
+        catch (Exception ex) when (ordinal > 0 && ex is InvalidDataException or JsonException or FormatException or OverflowException)
+        {
+            string where = message == null ? "" : $", message row {message}";
+            throw new InvalidDataException($"Invalid conversation {ordinal}{where} in state.db. Check the source or exclude sessions.");
+        }
     }
 
     private static string[] Columns(SqliteTransaction tx, string table, string[] required, string[] optional)
@@ -87,25 +121,47 @@ public sealed partial class SessionStore
         return [.. required, .. optional.Where(available.Contains)];
     }
 
-    private static IEnumerable<JsonElement> SourceMessages(SqliteTransaction tx, string[] columns, string id)
+    private static IEnumerable<ImportMessage> SourceMessages(SqliteTransaction tx, string[] columns, string id,
+        Action<long> current, CancellationToken token)
     {
-        // A pre-compaction turn can have a carried copy in the live tail.
-        // On current databases the UID identifies these copies without dropping
-        // repeated user prompts that happen to have identical content.
-        string copies = columns.Contains("message_uid") && columns.Contains("active") && columns.Contains("compacted")
-            ? """
-              AND NOT (m.active=0 AND m.compacted=1 AND m.message_uid IS NOT NULL AND m.message_uid<>''
-                       AND EXISTS (SELECT 1 FROM messages live
-                                   WHERE live.session_id=m.session_id AND live.message_uid=m.message_uid AND live.active=1))
-              """
-            : "";
+        var metadata = columns.Where(c => c is "id" or "role" or "timestamp" or "active" or "compacted" or "display_kind"
+            or "_compressed_summary" or "message_uid" or "display_metadata" or "display_order" or "absorbed_message_uids");
+        var projection = new ImportProjection();
+        using (var scan = Command(tx, $"SELECT {string.Join(',', metadata)} FROM messages WHERE session_id=$id ORDER BY id", ("id", id)))
+        using (var rows = scan.ExecuteReader())
+        {
+            while (rows.Read())
+            {
+                token.ThrowIfCancellationRequested();
+                long key = rows.GetInt64(0);
+                current(key);
+                projection.Add(key, SourceRecord(rows));
+            }
+        }
+
+        // Fetch selected bodies in small pages. In particular, never decode a
+        // withdrawn, private or superseded row's JSON or media payload.
+        string fields = string.Join(',', columns.Where(c => c is not ("display_metadata" or "absorbed_message_uids" or "display_order"))
+            .Select(c => "m." + c));
         using var select = Command(tx, $"""
-            SELECT {string.Join(',', columns)} FROM messages m
-            WHERE session_id=$id {copies} ORDER BY id
-            """, ("id", id));
-        using var rows = select.ExecuteReader();
-        while (rows.Read())
-            yield return SourceRecord(rows);
+            SELECT {fields} FROM json_each($keys) slot JOIN messages m ON m.id=slot.value
+            WHERE m.session_id=$id ORDER BY slot.key
+            """, ("id", id), ("keys", ""));
+        foreach (var page in projection.Keys().Chunk(128))
+        {
+            token.ThrowIfCancellationRequested();
+            select.Parameters["$keys"].Value = JsonSerializer.Serialize(page.Select(row => row.Key));
+            using var rows = select.ExecuteReader();
+            int count = 0;
+            while (rows.Read())
+            {
+                current(rows.GetInt64(0));
+                if (count >= page.Length || page[count].Key != rows.GetInt64(0))
+                    throw new InvalidDataException("Inconsistent source message identities.");
+                yield return new(SourceRecord(rows), page[count++].Earliest);
+            }
+            if (count != page.Length) throw new InvalidDataException("Missing source message.");
+        }
     }
 
     private static JsonElement SourceRecord(SqliteDataReader row)

@@ -41,7 +41,10 @@ public sealed partial class CliApplication
         }
         string? webhookConfig = _args.Get("webhooks") is { } config ? Path.GetFullPath(config) : null;
         string? a2aConfig = _args.Get("a2a") is { } file ? Path.GetFullPath(file) : null;
-        await HermesApi.RunAsync(_host, ApiKey(), Port(), token, workspace, members, webhookConfig, a2aConfig);
+        bool allowDelegation = _args.Has("allow-delegation");
+        if (allowDelegation)
+            diagnostics.WriteLine("WebSocket clients can approve read-only subagents in the shared workspace. Additional model calls may incur charges.");
+        await HermesApi.RunAsync(_host, ApiKey(), Port(), token, workspace, members, webhookConfig, a2aConfig, allowDelegation);
         return 0;
     }
 
@@ -76,10 +79,11 @@ public sealed partial class CliApplication
         }
         if (_args.Action != "run")
             throw new ArgumentException("Use messaging status or messaging run. See docs/Messaging.md.");
-        var route = new MessagingConversations(_host.Profile.Home, _host.Settings, createProvider);
+        bool IsPaused() => _host.Pause.IsPaused;
+        var route = new MessagingConversations(_host.Profile.Home, _host.Settings, createProvider, isPaused: IsPaused);
         await MessagingHost.RunAsync(Path.Combine(_host.Profile.Home, "messaging.db"), route.CreateAsync,
             route.RespondAsync, token, log: text => diagnostics.WriteLine(Clean(SecretRedactor.Redact(text))),
-            transcription: _host.Settings.Transcription, usage: route.UsageAsync, control: route.ControlAsync);
+            transcription: _host.Settings.Transcription, usage: route.UsageAsync, control: route.ControlAsync, isPaused: IsPaused);
         return 0;
     }
 }

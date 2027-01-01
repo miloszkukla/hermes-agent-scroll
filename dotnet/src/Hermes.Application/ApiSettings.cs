@@ -29,6 +29,8 @@ public sealed partial class AgentHost
 
     private void CheckApiSettings(Preferences settings, string? temporaryKey)
     {
+        if (_runningAutomations != 0 && (temporaryKey != null || _settings with { LastSession = settings.LastSession } != settings))
+            throw new InvalidOperationException("Pause active goals and loops before changing this agent’s settings.");
         if (_apiPin != null && (temporaryKey != null || _settings with { LastSession = settings.LastSession } != settings))
             throw new InvalidOperationException("Stop the local API before changing this agent’s settings.");
     }

@@ -21,7 +21,7 @@ public sealed partial class CliApplication
     }
 
     private async Task<int> RunTurnAsync(string id, string model,
-        Func<TurnCallbacks, CancellationToken, Task<string>> execute, bool first, CancellationToken token)
+        Func<TurnCallbacks, CancellationToken, Task<string>> execute, bool first, CancellationToken token, Action? onPaused = null)
     {
         var clock = Stopwatch.StartNew();
         var times = new Dictionary<string, long>();
@@ -117,6 +117,12 @@ public sealed partial class CliApplication
             code = 130;
             error = "Turn interrupted.";
         }
+        catch (DispatchPausedException)
+        {
+            code = 1;
+            error = PausedError;
+            onPaused?.Invoke();
+        }
         catch (Exception ex) when (ex is not OutOfMemoryException)
         {
             code = 1;
@@ -126,12 +132,7 @@ public sealed partial class CliApplication
 
         if (_args.StreamJson || _args.Json)
         {
-            Emit(new
-            {
-                type = "result", session_id = id, model, exit_code = code, text = error == null ? text : partial.ToString(),
-                tokens = new { input = sent, output = received, total = sent + received, cache_read = cached, cache_write = 0 },
-                duration_ms = clock.ElapsedMilliseconds, timestamp = Timestamp(), error
-            });
+            TurnResult(id, model, code, error == null ? text : partial.ToString(), error, sent, received, cached, clock.ElapsedMilliseconds);
         }
         else
         {
@@ -146,4 +147,13 @@ public sealed partial class CliApplication
         }
         return code;
     }
+
+    private void TurnResult(string? id, string model, int code, string text, string? error,
+        long sent = 0, long received = 0, long cached = 0, long elapsed = 0) =>
+        Emit(new
+        {
+            type = "result", session_id = id, model, exit_code = code, text,
+            tokens = new { input = sent, output = received, total = sent + received, cache_read = cached, cache_write = 0 },
+            duration_ms = elapsed, timestamp = Timestamp(), error
+        });
 }

@@ -15,6 +15,7 @@ public sealed class HttpChatProvider : IChatProvider
     private readonly Uri _endpoint;
     private readonly Uri _models;
     private volatile bool _omitStreamOptions;
+    internal bool AllowsRequestRetries => _options.AllowRequestRetries;
 
     public HttpChatProvider(HttpClient client, ProviderOptions options)
     {
@@ -71,19 +72,22 @@ public sealed class HttpChatProvider : IChatProvider
         Action<string> onText,
         Action<TokenUsage>? onUsage,
         CancellationToken cancellationToken,
-        Action? responseStarted)
+        Action? responseStarted,
+        ToolReplay? replay = null)
     {
         cancellationToken.ThrowIfCancellationRequested();
         ArgumentException.ThrowIfNullOrWhiteSpace(_options.Model);
-        var body = ProviderRequest.Create(_options, messages, tools);
+        var rows = Hermes.Context.ContextCompressor.Normalize(messages);
+        var capture = replay?.Prepare(this, _options, rows, tools);
+        var body = ProviderRequest.Create(_options, rows, tools, replay);
         if (_omitStreamOptions)
             body.Remove("stream_options");
-        var decoder = new ProviderResponse(_options.Kind, onText);
+        var decoder = new ProviderResponse(_options.Kind, onText, capture);
         using var idle = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
         idle.CancelAfter(IdleTimeout);
         try
         {
-            using var response = await SendAsync(_endpoint, body, idle.Token).ConfigureAwait(false);
+            using var response = await SendAsync(_endpoint, body, idle.Token, responseStarted).ConfigureAwait(false);
             // Once accepted, even a response with no visible text can contain usage, reasoning or a tool call.
             responseStarted?.Invoke();
             if (response.Content.Headers.ContentType?.MediaType?.Contains("json", StringComparison.OrdinalIgnoreCase) == true)
@@ -112,7 +116,10 @@ public sealed class HttpChatProvider : IChatProvider
                 }
             }
             cancellationToken.ThrowIfCancellationRequested();
-            return decoder.Finish(onUsage);
+            var reply = decoder.Finish(onUsage);
+            if (capture != null)
+                replay!.Remember(rows, tools, reply, capture, decoder.OutputOrder);
+            return reply;
         }
         catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested)
         {
@@ -156,11 +163,12 @@ public sealed class HttpChatProvider : IChatProvider
         return models.Order(StringComparer.OrdinalIgnoreCase).ToArray();
     }
 
-    private async Task<HttpResponseMessage> SendAsync(Uri url, Dictionary<string, object>? payload, CancellationToken cancellationToken)
+    private async Task<HttpResponseMessage> SendAsync(Uri url, Dictionary<string, object>? payload, CancellationToken cancellationToken, Action? responseStarted = null)
     {
         byte[]? body = payload == null ? null : JsonSerializer.SerializeToUtf8Bytes(payload);
         for (int attempt = 0; ; attempt++)
         {
+            cancellationToken.ThrowIfCancellationRequested();
             using var request = new HttpRequestMessage(body == null ? HttpMethod.Get : HttpMethod.Post, url);
             if (body != null)
             {
@@ -183,9 +191,22 @@ public sealed class HttpChatProvider : IChatProvider
             if (response.IsSuccessStatusCode)
                 return response;
             var status = response.StatusCode;
-            var retryAfter = response.Headers.RetryAfter;
+            ProviderCooldown? cooldown = null;
             using (response)
             {
+                if (status is HttpStatusCode.TooManyRequests or HttpStatusCode.ServiceUnavailable)
+                    cooldown = await ProviderCooldown.ReadAsync(response, cancellationToken).ConfigureAwait(false);
+                var media = response.Content.Headers.ContentType?.MediaType?.ToLowerInvariant();
+                // A gateway can report an error after accepting queued work. A positive flag
+                // leaves the normal limits intact. A veto or conflicting flags also stop fallback.
+                bool veto = response.Headers.NonValidated.TryGetValues("x-should-retry", out var flags) &&
+                    (flags.Count != 1 || !flags.First().Trim().Equals("true", StringComparison.OrdinalIgnoreCase));
+                if (veto || media is "text/event-stream" or "application/x-ndjson" or "application/json-seq" || cooldown?.ReplayBlocked == true)
+                {
+                    responseStarted?.Invoke();
+                    throw StatusError(status, cooldown, review: true);
+                }
+                if (!AllowsRequestRetries) throw StatusError(status, cooldown);
                 if (status is HttpStatusCode.BadRequest or HttpStatusCode.UnprocessableEntity &&
                     payload?.ContainsKey("stream_options") == true &&
                     await RejectsStreamOptionsAsync(response.Content, cancellationToken).ConfigureAwait(false))
@@ -197,17 +218,13 @@ public sealed class HttpChatProvider : IChatProvider
                 }
             }
             // Never replay a request once the provider has started a successful response.
-            if (attempt == 0 && status is HttpStatusCode.TooManyRequests or HttpStatusCode.ServiceUnavailable)
+            if (attempt == 0 && cooldown?.RetryDelay is { } delay)
             {
-                var delay = retryAfter?.Delta ?? retryAfter?.Date - DateTimeOffset.UtcNow ?? TimeSpan.FromSeconds(1);
-                if (delay <= TimeSpan.FromSeconds(5))
-                {
-                    if (delay > TimeSpan.Zero)
-                        await Task.Delay(delay, cancellationToken).ConfigureAwait(false);
-                    continue;
-                }
+                await Task.Delay(delay, cancellationToken).ConfigureAwait(false);
+                continue;
             }
-            throw StatusError(status);
+            cancellationToken.ThrowIfCancellationRequested();
+            throw StatusError(status, cooldown);
         }
     }
 
@@ -229,7 +246,7 @@ public sealed class HttpChatProvider : IChatProvider
         }
     }
 
-    private static HttpRequestException StatusError(HttpStatusCode status)
+    private static HttpRequestException StatusError(HttpStatusCode status, ProviderCooldown? cooldown, bool review = false)
     {
         // Provider bodies can echo request text or API keys. Only show known, safe diagnostics.
         string hint = status switch
@@ -240,9 +257,10 @@ public sealed class HttpChatProvider : IChatProvider
             HttpStatusCode.RequestEntityTooLarge => "Compress the conversation or reduce the size of attachments.",
             HttpStatusCode.BadRequest or HttpStatusCode.UnprocessableEntity => "Check the model, context length, tool and attachment support.",
             >= HttpStatusCode.MultipleChoices and < HttpStatusCode.BadRequest => "Enter the final endpoint URL. Redirects are disabled.",
-            _ => "Try again or check the provider status."
+            _ => "Check the provider status."
         };
-        return new($"Model provider returned HTTP {(int)status}. {hint}", null, status);
+        string advice = review ? " Automatic replay stopped. Check for queued work or completed actions before retrying." : "";
+        return new($"Model provider returned HTTP {(int)status}. {hint}{cooldown?.Hint}{advice}", null, status);
     }
 
     private static async Task<JsonDocument> ReadJsonAsync(HttpContent content, CancellationToken cancellationToken)

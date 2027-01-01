@@ -100,21 +100,36 @@ internal sealed partial class FileAccessPolicy
                 ? DarwinStat64(path, out var info) : DarwinStat(path, out info);
             return result == 0 && (info.Mode & 0xF000) == 0x8000 && info.Links == 1;
         }
+        if (OperatingSystem.IsWindows())
+        {
+            using var handle = WindowsFile(path, metadataOnly: true);
+            return IsRegularWindowsFile(handle);
+        }
         return File.Exists(path) && (File.GetAttributes(path) & (FileAttributes.ReparsePoint | FileAttributes.Device)) == 0;
     }
 
     [StructLayout(LayoutKind.Explicit, Size = 256)]
     private struct StatX
     {
+        [FieldOffset(0)] internal uint Mask;
         [FieldOffset(16)] internal uint Links;
         [FieldOffset(28)] internal ushort Mode;
+        [FieldOffset(32)] internal ulong Inode;
+        [FieldOffset(112)] internal long Modified;
+        [FieldOffset(120)] internal uint ModifiedNanos;
+        [FieldOffset(136)] internal uint Major;
+        [FieldOffset(140)] internal uint Minor;
     }
 
     [StructLayout(LayoutKind.Explicit, Size = 144)]
     private struct MacStat
     {
+        [FieldOffset(0)] internal uint Device;
         [FieldOffset(4)] internal ushort Mode;
         [FieldOffset(6)] internal ushort Links;
+        [FieldOffset(8)] internal ulong Inode;
+        [FieldOffset(48)] internal long Modified;
+        [FieldOffset(56)] internal long ModifiedNanos;
     }
 
     [DllImport("libc", EntryPoint = "statx")]
@@ -131,10 +146,20 @@ internal sealed partial class FileAccessPolicy
         var full = Resolve(path);
         if (!IsRegular(full))
             throw new IOException("A regular file without additional links is required. Check that the file exists.");
+        if (SqlitePreview.IsDatabase(full))
+            return ReadDatabase(full, maxBytes);
+        if (SqlitePreview.IsSidecar(full))
+            throw new InvalidDataException("SQLite sidecars cannot be read as standalone files.");
         using var file = new FileStream(full, FileMode.Open, FileAccess.Read, FileShare.Read | FileShare.Delete);
-        if (!file.CanSeek || file.Length > maxBytes)
+        return ReadContents(file, maxBytes);
+    }
+
+    private static byte[] ReadContents(FileStream file, int maxBytes)
+    {
+        var length = file.CanSeek ? file.Length : -1;
+        if (length < 0 || length > maxBytes)
             throw new IOException($"File exceeds the {maxBytes:N0}-byte limit or cannot be read as a regular file.");
-        var data = new byte[checked((int)file.Length)];
+        var data = new byte[checked((int)length)];
         file.ReadExactly(data);
         if (file.ReadByte() != -1)
             throw new IOException("File changed during the read. Try again.");
@@ -145,37 +170,83 @@ internal sealed partial class FileAccessPolicy
 
     internal static string Decode(ReadOnlySpan<byte> data) => Documents.PlainText.Decode(data);
 
-    internal void WriteAtomic(string path, ReadOnlySpan<byte> content, bool replace, UnixFileMode? mode = null)
+    internal void WriteAtomic(string path, ReadOnlySpan<byte> content, bool replace, UnixFileMode? mode = null) =>
+        WriteAtomic(path, content, replace, mode, null);
+
+    internal FileStamp? WriteAtomic(string path, ReadOnlySpan<byte> content, bool replace, UnixFileMode? mode,
+        Action? beforePublish)
     {
+        if (beforePublish != null)
+        {
+            RejectLinkedAncestors(Root);
+            _ = Stamp(Root, directory: true);
+        }
         var full = Resolve(path);
         var parent = Path.GetDirectoryName(full)!;
         Directory.CreateDirectory(parent);
+        var folder = beforePublish == null ? default : Stamp(Resolve(parent), directory: true);
+        var target = beforePublish == null || !replace ? default : Stamp(full);
+        if (beforePublish != null && replace && !OperatingSystem.IsWindows())
+            mode ??= File.GetUnixFileMode(full);
         var temp = Path.Join(parent, ".hermes-tmp-" + Guid.NewGuid().ToString("N"));
         var options = new FileStreamOptions { Mode = FileMode.CreateNew, Access = FileAccess.Write, Share = FileShare.None };
         if (!OperatingSystem.IsWindows())
             options.UnixCreateMode = UnixFileMode.UserRead | UnixFileMode.UserWrite;
+        FileStamp? created = null, published = null;
+        bool staged = false;
         try
         {
             using (var stream = new FileStream(temp, options))
             {
+                staged = true;
+                if (beforePublish != null)
+                    created = Stamp(temp);
                 stream.Write(content);
                 stream.Flush(flushToDisk: true);
+                if (!OperatingSystem.IsWindows() && mode.HasValue)
+                    File.SetUnixFileMode(stream.SafeFileHandle, mode.Value & (UnixFileMode)0x1FF);
             }
             Resolve(full);
             if (replace)
             {
                 if (!IsRegular(full))
                     throw new IOException("Refusing to overwrite a missing file, special file or link.");
-                if (!OperatingSystem.IsWindows())
-                    mode ??= File.GetUnixFileMode(full);
+                if (!OperatingSystem.IsWindows() && mode == null)
+                    File.SetUnixFileMode(temp, File.GetUnixFileMode(full) & (UnixFileMode)0x1FF);
             }
-            if (!OperatingSystem.IsWindows() && mode.HasValue)
-                File.SetUnixFileMode(temp, mode.Value & (UnixFileMode)0x1FF);
+            if (beforePublish != null)
+            {
+                published = Stamp(temp);
+                beforePublish();
+                if (!OwnStage())
+                    throw new IOException("The staged file changed before publication.");
+                if (replace && Stamp(Resolve(full)) != target)
+                    throw new IOException("The destination changed before publication.");
+            }
             File.Move(temp, full, overwrite: replace);
+            staged = false;
+            return published;
         }
         finally
         {
-            File.Delete(temp);
+            if (staged && (beforePublish == null || OwnStage()))
+                File.Delete(temp);
+        }
+
+        bool OwnStage()
+        {
+            try
+            {
+                RejectLinkedAncestors(Root);
+                if (Stamp(Resolve(parent), directory: true) != folder || created == null) return false;
+                var current = Stamp(temp);
+                return current.Device == created.Value.Device && current.Number == created.Value.Number &&
+                       (published == null || current == published);
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+            {
+                return false;
+            }
         }
     }
 }

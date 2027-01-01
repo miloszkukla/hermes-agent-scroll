@@ -15,6 +15,9 @@ internal sealed class TerminalEditor(TextWriter terminal, IReadOnlyList<string> 
         !string.Equals(Environment.GetEnvironmentVariable("TERM"), "dumb", StringComparison.OrdinalIgnoreCase);
 
     private string _draft = "";
+    private bool _steeringDraft;
+    internal TerminalSideQuestions? Questions { get; init; }
+    internal bool RestoredSteering { get; private set; }
     internal Task<ConsoleKeyInfo> PendingKey => _pending ??= Task.Run(() => Console.ReadKey(intercept: true));
 
     internal async Task<ConsoleKeyInfo> NextKeyAsync(CancellationToken token)
@@ -32,27 +35,49 @@ internal sealed class TerminalEditor(TextWriter terminal, IReadOnlyList<string> 
             Console.ReadKey(intercept: true);
     }
 
-    internal void SaveDraft(string text) => _draft = text;
+    internal void SaveDraft(string text, bool steering = false)
+    {
+        _draft = text;
+        _steeringDraft = steering;
+    }
 
-    internal async Task<string?> ReadAsync(CancellationToken token, string purpose = "you", string? seed = null)
+    internal async Task<string?> ReadAsync(CancellationToken token, string purpose = "you", string? seed = null,
+        ReferenceCompletion? suggest = null, bool rewind = false)
     {
         token.ThrowIfCancellationRequested();
         var buffer = new PromptBuffer(purpose == "you" ? _history : [],
-            purpose == "you" ? commands : purpose == "add" ? ["/steer"] : []);
+            purpose == "you" ? commands : purpose == "add"
+                ? ["/steer", "/s", "/queue", "/q", "/stop", "/pause", "/agents", "/tasks", "/btw"] :
+            purpose == "command" ? ["/agents", "/tasks", "/btw", "/steer", "/s", "/queue", "/q", "/stop"] :
+            purpose == "local" ? ["/stop"] : []);
         if (purpose == "you")
         {
             seed = _draft;
+            RestoredSteering = _steeringDraft;
+            if (RestoredSteering) rewind = false;
+            if (RestoredSteering) suggest = null;
+            _steeringDraft = false;
             _draft = "";
         }
         if (!string.IsNullOrEmpty(seed))
             buffer.Load(seed);
         _ = PendingKey;
         Frame? previous = null;
+        bool primed = false;
         while (true)
         {
             var frame = Layout(buffer.Text, buffer.Cursor, Console.WindowWidth, Console.WindowHeight, purpose);
             Draw(previous, frame, false);
             previous = frame;
+            if (purpose == "you" && Questions?.Pending is { } side &&
+                await Task.WhenAny(side, PendingKey).WaitAsync(token) == side)
+            {
+                // Clear the visible lines only. The draft, selection and pending key remain in the editor.
+                Draw(previous, new Frame([""], 0, 0), true);
+                previous = null;
+                Questions.Publish();
+                continue;
+            }
             var action = EditorAction.Continue;
             for (int batch = 0; batch < 256; batch++)
             {
@@ -64,6 +89,13 @@ internal sealed class TerminalEditor(TextWriter terminal, IReadOnlyList<string> 
                     key = Console.ReadKey(intercept: true);
                 else
                     break;
+                if (key.Key == ConsoleKey.Escape && purpose is "edit" or "pick" or "command" or "local")
+                {
+                    DiscardTypeahead();
+                    buffer.Load("");
+                    action = EditorAction.Submit;
+                    break;
+                }
                 // Some Unix terminals encode Alt+Enter as two adjacent keys, ESC then CR.
                 if (key.Key == ConsoleKey.Escape && Console.KeyAvailable)
                 {
@@ -72,10 +104,26 @@ internal sealed class TerminalEditor(TextWriter terminal, IReadOnlyList<string> 
                         key = new ConsoleKeyInfo('\r', ConsoleKey.Enter, false, true, false);
                     else
                     {
+                        primed = rewind && buffer.Text.Length == 0;
                         buffer.Handle(key);
                         key = following;
                     }
                 }
+                if (rewind && key.Key == ConsoleKey.Escape && buffer.Text.Length == 0)
+                {
+                    if (primed || key.Modifiers.HasFlag(ConsoleModifiers.Alt))
+                    {
+                        buffer.Load("/rewind");
+                        action = EditorAction.Submit;
+                        break;
+                    }
+                    primed = true;
+                    continue;
+                }
+                primed = false;
+                if (purpose is "you" or "edit" && key.Key == ConsoleKey.Tab && suggest != null &&
+                    await buffer.CompleteReferenceAsync(suggest, key.Modifiers.HasFlag(ConsoleModifiers.Shift), token))
+                    continue;
                 action = buffer.Handle(key);
                 if (action != EditorAction.Continue)
                     break;
@@ -85,7 +133,8 @@ internal sealed class TerminalEditor(TextWriter terminal, IReadOnlyList<string> 
             Draw(previous, Layout(buffer.Text, buffer.Text.Length, Console.WindowWidth, Console.WindowHeight, purpose), true);
             if (action == EditorAction.End)
                 return null;
-            if (purpose == "you" && !string.IsNullOrWhiteSpace(buffer.Text) && _history.LastOrDefault() != buffer.Text)
+            if (purpose == "you" && !string.IsNullOrWhiteSpace(buffer.Text) && _history.LastOrDefault() != buffer.Text &&
+                !IsSideQuestion(buffer.Text))
             {
                 if (_history.Count >= 100)
                     _history.RemoveAt(0);
@@ -93,6 +142,12 @@ internal sealed class TerminalEditor(TextWriter terminal, IReadOnlyList<string> 
             }
             return buffer.Text;
         }
+    }
+
+    internal static bool IsSideQuestion(string line)
+    {
+        var text = line.AsSpan().TrimStart();
+        return text.StartsWith("/btw", StringComparison.OrdinalIgnoreCase) && (text.Length == 4 || char.IsWhiteSpace(text[4]));
     }
 
     private void Draw(Frame? previous, Frame current, bool submit)
@@ -127,7 +182,7 @@ internal sealed class TerminalEditor(TextWriter terminal, IReadOnlyList<string> 
         int available = Math.Max(1, (height > 0 ? height : 24) - 1);
         var lines = new List<string>();
         var line = new StringBuilder(purpose).Append(" › ");
-        int position = 6, row = 0, column = 6;
+        int position = line.Length, row = 0, column = position;
         void Break(bool explicitLine)
         {
             lines.Add(line.ToString());
@@ -140,7 +195,7 @@ internal sealed class TerminalEditor(TextWriter terminal, IReadOnlyList<string> 
         {
             string item = elements.GetTextElement();
             bool newline = item == "\n";
-            int size = newline ? 0 : Cells(item);
+            int size = newline ? 0 : item == "\t" ? 4 : Cells(item);
             if (position + size > columns)
                 Break(false);
             if (elements.ElementIndex == cursor)
@@ -152,7 +207,7 @@ internal sealed class TerminalEditor(TextWriter terminal, IReadOnlyList<string> 
                 Break(true);
             else
             {
-                line.Append(item);
+                line.Append(item == "\t" ? "    " : item);
                 position += size;
             }
         }

@@ -16,15 +16,12 @@ internal sealed class TurnStream(HttpContext context, LiveTurn turn, bool asRun 
     internal async Task SendAsync(string? prompt = null)
     {
         int resume = 0;
+        int header = 1;
         if (_initial.Kind == TurnKind.Run && context.Header("Last-Event-ID") is { } cursor)
         {
-            var state = turn.Snapshot();
-            var text = state.Text;
-            if (!int.TryParse(cursor, NumberStyles.None, CultureInfo.InvariantCulture, out resume) ||
-                resume > text.Length + (state.Status == "in_progress" ? 1 : 2) ||
-                (resume > 1 && resume <= text.Length && char.IsHighSurrogate(text[resume - 2])))
+            if (!int.TryParse(cursor, NumberStyles.None, CultureInfo.InvariantCulture, out resume))
                 throw new ApiError("Invalid Last-Event-ID.");
-            if (resume == text.Length + 2)
+            if (turn.AtEnd(resume))
             {
                 context.Response.StatusCode = 204;
                 return;
@@ -60,18 +57,42 @@ internal sealed class TurnStream(HttpContext context, LiveTurn turn, bool asRun 
                 });
                 break;
             case TurnKind.Run:
-                if (resume == 0) await EventAsync("run.started", new(), 1);
+                if (resume == 0)
+                {
+                    if (!_initial.WasQueued) await EventAsync("run.started", new(), 1);
+                    else if (_initial.Delivery == "steered") await EventAsync("run.steered", new() { ["accepted"] = true }, 1);
+                    else await EventAsync("run.queued", new(), 1);
+                }
                 else await WriteAsync(": resumed\n\n");
+                if (turn.Promotion is { } promotion)
+                {
+                    while (!promotion.IsCompleted)
+                    {
+                        try { await promotion.WaitAsync(TimeSpan.FromSeconds(10), Token); }
+                        catch (TimeoutException) { await WriteAsync(": keepalive\n\n"); }
+                    }
+                    if (await promotion)
+                    {
+                        header++;
+                        if (resume < header) await EventAsync("run.started", new(), header);
+                    }
+                }
                 break;
         }
 
-        // Run event IDs encode the offset in the shared text, so reconnecting readers
-        // resume at exactly the same character even if a different set of deltas coalesced.
-        int offset = Math.Max(0, resume - 1);
+        // Run event IDs encode text offsets and steering acknowledgements, so
+        // reconnecting readers resume even if a different set of deltas coalesced.
+        int offset = Math.Max(0, resume - header);
         while (true)
         {
             Token.ThrowIfCancellationRequested();
-            var (chunk, changed, final) = turn.Read(offset);
+            var (chunk, changed, final, steered) = turn.Read(offset);
+            if (steered)
+            {
+                offset++;
+                await EventAsync("run.steered", new() { ["accepted"] = true }, _initial.Kind == TurnKind.Run ? offset + header : null);
+                continue;
+            }
             if (chunk.Length > 0)
             {
                 offset += chunk.Length;
@@ -90,13 +111,13 @@ internal sealed class TurnStream(HttpContext context, LiveTurn turn, bool asRun 
                         await EventAsync("assistant.delta", new() { ["delta"] = chunk });
                         break;
                     case TurnKind.Run:
-                        await EventAsync("message.delta", new() { ["delta"] = chunk }, offset + 1);
+                        await EventAsync("message.delta", new() { ["delta"] = chunk }, offset + header);
                         break;
                 }
             }
             if (final != null)
             {
-                if (resume < offset + 2) await FinishAsync(final with { Kind = _initial.Kind }, offset);
+                if (resume < offset + header + 1) await FinishAsync(final with { Kind = _initial.Kind }, offset + header + 1);
                 return;
             }
             try { await changed.WaitAsync(TimeSpan.FromSeconds(10), Token); }
@@ -104,7 +125,7 @@ internal sealed class TurnStream(HttpContext context, LiveTurn turn, bool asRun 
         }
     }
 
-    private async Task FinishAsync(TurnState state, int offset)
+    private async Task FinishAsync(TurnState state, int end)
     {
         bool success = state.Status == "completed";
         switch (state.Kind)
@@ -133,11 +154,13 @@ internal sealed class TurnStream(HttpContext context, LiveTurn turn, bool asRun 
             case TurnKind.Session:
                 if (state.Kind == TurnKind.Session && success)
                     await EventAsync("assistant.completed", new() { ["content"] = state.Text, ["runtime"] = TurnRoutes.Runtime(state) });
-                await EventAsync("run." + state.Status, new()
+                var fields = new Dictionary<string, object?>
                 {
                     ["output"] = state.Text, ["usage"] = state.Usage, ["runtime"] = TurnRoutes.Runtime(state),
                     ["error"] = state.Error, ["messages"] = new[] { TurnRoutes.Message(state) }
-                }, state.Kind == TurnKind.Run ? offset + 2 : null);
+                };
+                TurnRoutes.AddDisposition(fields, state);
+                await EventAsync("run." + state.Status, fields, state.Kind == TurnKind.Run ? end : null);
                 if (state.Kind == TurnKind.Session) await EventAsync("done", new());
                 break;
         }

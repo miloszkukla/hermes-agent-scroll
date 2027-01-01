@@ -22,9 +22,11 @@ public sealed class AgentLoop(IChatProvider provider)
         int maxIterations = 25,
         CancellationToken cancellationToken = default,
         Func<ChatMessage, Task<ChatMessage>>? commit = null,
-        TurnSteering? steering = null)
+        TurnSteering? steering = null,
+        Action? onWrapUp = null)
     {
         using var inbox = steering;
+        using var replay = new ToolReplay();
         ArgumentOutOfRangeException.ThrowIfNegativeOrZero(maxIterations);
         var transcript = history.ToList();
         var availableTools = tools.ToArray();
@@ -59,6 +61,7 @@ public sealed class AgentLoop(IChatProvider provider)
         {
             cancellationToken.ThrowIfCancellationRequested();
             bool wrapUp = round == maxIterations || invalidBatches >= 3;
+            if (wrapUp) onWrapUp?.Invoke();
             if (inbox != null)
                 await inbox.DrainAsync(CommitInputAsync, cancellationToken, finalRound: wrapUp).ConfigureAwait(false);
             IReadOnlyList<ChatMessage> request = transcript.ToArray();
@@ -69,7 +72,7 @@ public sealed class AgentLoop(IChatProvider provider)
             if (wrapUp)
                 request = [.. request, new("user", "Tool use has ended for this turn. Summarize progress and any remaining work without calling another tool.")];
 
-            var reply = await CompleteAsync(request, wrapUp ? [] : availableTools, onText, onUsage, CommitAsync, cancellationToken).ConfigureAwait(false);
+            var reply = await CompleteAsync(request, wrapUp ? [] : availableTools, onText, onUsage, CommitAsync, replay, cancellationToken).ConfigureAwait(false);
             if (reply.Role != "assistant")
                 throw new InvalidDataException("A provider reply must have the assistant role.");
             if (reply.ToolCalls is not { Count: > 0 } emitted)
@@ -111,6 +114,7 @@ public sealed class AgentLoop(IChatProvider provider)
         Action<string> onText,
         Action<TokenUsage>? onUsage,
         Func<ChatMessage, Task> publish,
+        ToolReplay replay,
         CancellationToken cancellationToken)
     {
         var visible = new StringBuilder();
@@ -122,7 +126,13 @@ public sealed class AgentLoop(IChatProvider provider)
 
         try
         {
-            return await provider.CompleteAsync(request, tools, Append, onUsage, cancellationToken).ConfigureAwait(false);
+            var generation = provider switch
+            {
+                HttpChatProvider http => http.CompleteObservedAsync(request, tools, Append, onUsage, cancellationToken, null, replay),
+                FallbackChatProvider chain => chain.CompleteWithReplayAsync(request, tools, Append, onUsage, cancellationToken, replay),
+                _ => provider.CompleteAsync(request, tools, Append, onUsage, cancellationToken)
+            };
+            return await generation.ConfigureAwait(false);
         }
         catch when (visible.Length > 0)
         {

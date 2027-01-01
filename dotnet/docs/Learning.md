@@ -11,6 +11,8 @@ Automatic review is off by default. In desktop **Settings → Behavior**, enable
 Hermes checks for an opportunity after an interactive reply. The check runs locally. If a review is due, Hermes shows the proposed excerpts and asks permission to send them. Declining sends nothing and marks that opportunity as reviewed. You can still use `/learn` at any time after a completed turn.
 
 - A memory review normally follows ten user turns. Direct use of the memory tool resets the counter.
+- Automatic standing-goal turns do not advance the review counters. Hermes skips their prompts and answers when selecting review excerpts. Send an ordinary chat message before asking for a review after a goal run.
+- When a request uses [local workspace references](WorkspaceReferences.md), the reviewer can see the typed request. Hermes strips the attached file text or folder listing before selecting excerpts.
 - In a chat of up to 80 messages, a skill review can follow ten tool rounds, five rounds with a follow-up, or evidence of useful rework. Examples include revisiting a file written on a previous turn, recovering from two failed attempts, or hitting a problem while using a guide. Parallel tool calls in a single model reply count as one round.
 - In longer conversations, a skill review normally requires ten rounds and evidence of rework, or forty rounds without that signal. Direct use of the skill management tool resets the counter.
 - An early skill review can also look for memory suggestions. That combined review leaves the normal memory interval in place.
@@ -38,7 +40,9 @@ The review request offers the model no tools. Hermes accepts a structured respon
 | Reusable procedure | `skills/<name>/SKILL.md` | One new guide, up to 2,400 body characters |
 | Missing check or correction | The existing guide's `SKILL.md` | One plain-text paragraph, up to 800 characters on one line |
 
-The reviewer leaves existing notes and guide text in place. Duplicates, unsafe drafts, overlong suggestions and conflicting edits are skipped. Stopping a review leaves previously approved writes in place. Start a new chat to use the updated profile context.
+The reviewer leaves existing notes and guide text in place. Duplicates, unsafe drafts, overlong suggestions and conflicting edits are skipped. Stopping a review leaves previously approved writes in place.
+
+Approved notes appear on the next eligible turn in local chats opened with Memory enabled in **Ask** or **Read only** mode. An imported or branched history does not qualify for live updates. Open a new local chat to use those notes there. A newly saved guide is available through `skills_list` and `skill_view` immediately. The automatic index refreshes after a successful [context compaction](Context.md#what-changes-in-an-open-chat) or when a new chat starts.
 
 ## Review a guide improvement
 

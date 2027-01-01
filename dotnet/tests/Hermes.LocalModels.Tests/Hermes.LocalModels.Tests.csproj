@@ -1,0 +1,7 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <ItemGroup>
+    <Compile Remove="Fixture/**/*.cs" />
+    <ProjectReference Include="Fixture/Hermes.LocalModels.Fixture.csproj" />
+    <ProjectReference Include="../../src/Hermes.LocalModels/Hermes.LocalModels.csproj" />
+  </ItemGroup>
+</Project>

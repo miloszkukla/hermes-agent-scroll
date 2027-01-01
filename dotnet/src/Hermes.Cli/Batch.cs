@@ -52,6 +52,7 @@ public sealed partial class CliApplication
             {
                 (id, string prompt) = ParseBatchItem(line);
                 ArgumentException.ThrowIfNullOrWhiteSpace(prompt);
+                _host.Pause.EnsureRunning();
                 session = _host.CreateChat(workspace: workspace).Id;
                 var reply = await _host.SendAsync(session, prompt, cancellationToken: cancel.Token,
                     unattended: true, accessOverride: mode, workspaceOnly: true, expectedWorkspace: workspace);

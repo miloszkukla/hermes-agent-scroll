@@ -76,6 +76,26 @@ public sealed class FallbackProviderTests
     }
 
     [Fact]
+    public async Task CustomFallbackGetsPublicHistoryWithoutPriorProviderReasoning()
+    {
+        var primary = new Script(Fail(Status(502)));
+        var fallback = new Script(Reply("ready"), Reply("still ready"));
+        var provider = new FallbackChatProvider(primary, "main", [Option("backup")], _ => fallback, Approve);
+        ChatMessage[] history = [.. Prompt, new("assistant", "visible", Reasoning: "private"), new("user", "continue")];
+        await provider.CompleteAsync(history, Tools, _ => { }, cancellationToken: Token);
+        await provider.CompleteAsync(history, Tools, _ => { }, cancellationToken: Token);
+        Assert.Equal("private", Assert.Single(primary.Requests)[2].Reasoning);
+        Assert.Equal("private", history[2].Reasoning);
+        Assert.Equal(2, fallback.Requests.Count);
+        Assert.All(fallback.Requests, rows =>
+        {
+            Assert.Null(rows[2].Reasoning);
+            Assert.Equal("visible", rows[2].Content);
+            Assert.Equal(history[3], rows[3]);
+        });
+    }
+
+    [Fact]
     public async Task OnlyConfirmedPreConnectionErrorsAreEligible()
     {
         Exception[] errors =

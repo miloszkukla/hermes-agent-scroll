@@ -7,10 +7,12 @@ namespace Hermes.Desktop.Views;
 
 public sealed partial class ChatView
 {
-    private sealed record Choice(string Name, string Description);
+    private sealed record Choice(string Name, string Description, WorkspaceReferenceSuggestion? Reference = null);
     private IReadOnlyList<Choice>? _options;
     private Choice[] _matches = [];
     private int _choice;
+    private CancellationTokenSource? _referenceSearch;
+    private bool _moved;
 
     private IReadOnlyList<Choice> Options()
     {
@@ -25,22 +27,45 @@ public sealed partial class ChatView
             new("context", "Inspect this chat’s context and remaining space"),
             new("compress", "Summarize earlier context"),
             new("branch", "Continue in a copy of this chat"),
+            new("undo", "Return to the latest human prompt, or count back N turns"),
+            new("rewind", "Choose an earlier prompt to edit"),
             new("cron", "View scheduled routines"),
+            new("inbox", "View routine results and continue their chats"),
+            new("agents", "Inspect, steer or stop a subagent in this chat"),
+            new("btw", "Ask a side question without adding a chat turn"),
+            new("queue", "List, edit, move or add follow-ups"),
+            new("steer", "Send an instruction to this active turn"),
+            new("stop", "Interrupt only this active turn"),
+            new("goal", "Set an objective and review the turn limit"),
+            new("subgoal", "Add, remove or list success criteria"),
             new("kanban", "Open the task board"),
             new("title", "Rename this conversation"),
             new("settings", "Change local preferences"),
             new("sources", "Read web results saved in this chat"),
             new("help", "Commands and keyboard shortcuts")
         ];
-        if (_chat!.Remote) return result;
+        if (_chat!.Remote)
+        {
+            result.Add(new("retry", "Review the last prompt before rewinding and resending"));
+            result.Add(new("activity", "Follow the connected chat’s plan"));
+            result.Add(new("controls", "Review goals, loops and heartbeats on the gateway"));
+            result.Add(new("loop", "Review recurring checks on the gateway"));
+            return result;
+        }
+        result.Add(new("local", "Inspect a GGUF file or return to your local model"));
+        result.Add(new("diff", "Review working, staged or session changes"));
+        result.Add(new("pause", "Pause new work for this agent, or use /pause status or /pause off"));
+        if (_chat.RunsLocalModel)
+            return result.Where(choice => choice.Name is "new" or "local" or "help" or "status" or "pause").ToList();
         result.AddRange([
+            new("plan", "Draft a project plan and review the Markdown before saving"),
+            new("loop", "Schedule recurring checks in this conversation"),
             new("projects", "Organize folders and browse project chats"),
             new("skin", "Customize appearance, background and chat font"),
             new("backup", "Preview a portable backup of this agent"),
             new("restore", "Restore a backup to a new agent"),
             new("hub", "Search the official Skills Hub catalog"),
             new("journey", "Explore learned skills and memories on the Star Map"),
-            new("inbox", "View routine results and continue their chats"),
             new("learn", "Review this conversation for useful notes or skills"),
             new("soul", "Edit the agent’s identity for new chats"),
             new("activity", "Follow the plan and manage background commands"),
@@ -48,7 +73,7 @@ public sealed partial class ChatView
             new("webhooks", "Manage the local API and incoming webhooks"),
             new("checkpoints", "Review recent file edits"),
             new("file-history", "Compare earlier versions and save a copy"),
-            new("undo", "Review undoing the latest file edit"),
+            new("rollback", "Review restoring a file checkpoint"),
             new("usage", "Show token usage by day and model"),
             new("insights", "Review usage trends, tools and skills"),
             new("recall", "Search earlier chats by topic, date and speaker"),
@@ -77,12 +102,15 @@ public sealed partial class ChatView
     private void UpdateCompletions()
     {
         DismissCompletions();
-        if (_chat is not { IsGroup: false, Archived: false, Busy: false } ||
+        if (_chat is not { IsGroup: false, HasComposer: true, Busy: false, Submitting: false } ||
             !Composer.IsFocused || TopLevel.GetTopLevel(this) is not MainWindow) return;
         var text = _chat.Draft;
         if (text.Length is 0 or > 100 || text[0] != '/' || text.Any(char.IsWhiteSpace))
         {
             _options = null;
+            if (!_chat.Remote && !string.IsNullOrWhiteSpace(_chat.Workspace) &&
+                text.Contains('@') && !text.TrimStart().StartsWith('/'))
+                FindReferences(text, Composer.CaretIndex);
             return;
         }
         _options ??= Options();
@@ -91,7 +119,42 @@ public sealed partial class ChatView
         _matches = _options.Where(option => option.Name.StartsWith(prefix, StringComparison.OrdinalIgnoreCase))
             .OrderByDescending(option => option.Name.Equals(prefix, StringComparison.OrdinalIgnoreCase))
             .Take(limit).ToArray();
+        ShowChoices();
+    }
+
+    private void FindReferences(string text, int caret)
+    {
+        var host = Owner.Host;
+        var chat = _chat!;
+        var id = chat.Id;
+        var workspace = chat.Workspace;
+        var search = _referenceSearch = new CancellationTokenSource();
+        Owner.Run(async () =>
+        {
+            try
+            {
+                await Task.Delay(130, search.Token);
+                var results = await host.SuggestWorkspaceReferencesAsync(id, text, caret, workspace, search.Token);
+                if (search != _referenceSearch || chat != _chat || id != chat.Id || workspace != chat.Workspace ||
+                    chat.Draft != text || Composer.CaretIndex != caret || !Composer.IsFocused ||
+                    TopLevel.GetTopLevel(this) is not MainWindow window || host != window.Host) return;
+                _matches = results.Where(item => !text.AsSpan(item.Start, item.Length).SequenceEqual(item.Text))
+                    .Take(Bounds.Height < 600 ? 3 : 6)
+                    .Select(item => new Choice(item.Display, item.Kind == "file" ? "File" : "Folder", item)).ToArray();
+                ShowChoices();
+            }
+            finally
+            {
+                if (_referenceSearch == search) _referenceSearch = null;
+                search.Dispose();
+            }
+        });
+    }
+
+    private void ShowChoices()
+    {
         if (_matches.Length == 0) return;
+        _moved = false;
         Choices.Children.Clear();
         foreach (var match in _matches)
         {
@@ -100,11 +163,11 @@ public sealed partial class ChatView
             var description = Ui.Label(match.Description, "muted");
             description.MaxLines = 1;
             description.TextTrimming = TextTrimming.CharacterEllipsis;
-            var name = Ui.Label("/" + match.Name, "section");
+            var name = Ui.Label(match.Reference == null ? "/" + match.Name : match.Name, "section");
             name.MaxLines = 1;
             name.TextTrimming = TextTrimming.CharacterEllipsis;
-            button.Content = Ui.Columns(name, description, "2*,3*");
-            ToolTip.SetTip(button, match.Description);
+            button.Content = Ui.Columns(name, description, match.Reference == null ? "2*,3*" : "4*,1*");
+            ToolTip.SetTip(button, match.Reference?.Text ?? match.Description);
             Choices.Children.Add(button);
         }
         SelectChoice(0);
@@ -122,6 +185,15 @@ public sealed partial class ChatView
     private void Complete(Choice item)
     {
         if (_chat == null) return;
+        if (item.Reference is { } entry)
+        {
+            var draft = _chat.Draft;
+            _chat.Draft = draft[..entry.Start] + entry.Text + draft[(entry.Start + entry.Length)..];
+            Composer.Focus();
+            Composer.CaretIndex = entry.Start + entry.Text.Length;
+            DismissCompletions();
+            return;
+        }
         _chat.Draft = "/" + item.Name + " ";
         Composer.Focus();
         Composer.CaretIndex = _chat.Draft.Length;
@@ -129,6 +201,8 @@ public sealed partial class ChatView
 
     internal bool DismissCompletions()
     {
+        _referenceSearch?.Cancel();
+        _referenceSearch = null;
         bool open = Completions.IsOpen;
         Completions.IsOpen = false;
         return open;
@@ -140,8 +214,9 @@ public sealed partial class ChatView
         switch (e.Key)
         {
             case Key.Tab: Complete(_matches[_choice]); break;
-            case Key.Up: SelectChoice(_choice - 1); break;
-            case Key.Down: SelectChoice(_choice + 1); break;
+            case Key.Up: _moved = true; SelectChoice(_choice - 1); break;
+            case Key.Down: _moved = true; SelectChoice(_choice + 1); break;
+            case Key.Enter when _matches[_choice].Reference != null && !_moved: return false;
             case Key.Enter when _chat?.Draft != "/" + _matches[_choice].Name: Complete(_matches[_choice]); break;
             default: return false;
         }

@@ -1,6 +1,7 @@
 using System.Net;
 using System.Security.Cryptography;
 using Hermes.Application;
+using Hermes.Routines;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Http;
 
@@ -15,11 +16,15 @@ public static class SessionServerEndpoints
     /// The socket verifies its own one-use subprotocol grant. Dispose the returned owner before the host.
     /// Groups are disabled unless an operator names two to six member profiles. Shared room text is
     /// routed to each selected member's configured provider and can incur charges.
+    /// Optional inbox access accepts only the API scheduler for this profile, outside workspace mode.
+    /// Read-only delegation also requires an approved workspace and separate approval for every batch.
     /// </summary>
     public static IAsyncDisposable MapSessionServer(WebApplication app, AgentHost host, ApiSessionRegistry registry,
-        string? approvedWorkspace = null, IReadOnlyList<string>? groupProfiles = null)
+        string? approvedWorkspace = null, IReadOnlyList<string>? groupProfiles = null, RoutineScheduler? apiJobs = null,
+        bool allowDelegation = false)
     {
-        var owner = new SessionAuthority(host, registry, approvedWorkspace, groupProfiles, app.Lifetime.ApplicationStopping);
+        var owner = new SessionAuthority(host, registry, approvedWorkspace, groupProfiles, app.Lifetime.ApplicationStopping, apiJobs,
+            allowDelegation);
         var tickets = new Tickets();
         app.UseWebSockets();
         app.MapPost("/api/gateway/attach", (HttpContext context) =>

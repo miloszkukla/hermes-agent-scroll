@@ -7,7 +7,7 @@ namespace Hermes.Messaging;
 /// A single gateway owns this private journal. Queue before acknowledging an
 /// event. After a crash never replay an uncertain model call or network send.
 /// </summary>
-internal sealed class MessageLedger : IDisposable
+internal sealed partial class MessageLedger : IDisposable
 {
     private const int ApplicationId = 0x484D4731;
     internal sealed record Work(long Id, IncomingMessage Message, string? Reply);
@@ -58,6 +58,12 @@ internal sealed class MessageLedger : IDisposable
                 PRAGMA application_id={ApplicationId};
                 PRAGMA user_version=1;
                 CREATE TABLE IF NOT EXISTS routes(scope TEXT PRIMARY KEY, session TEXT NOT NULL);
+                CREATE TABLE IF NOT EXISTS route_history(
+                    scope TEXT NOT NULL, session TEXT NOT NULL, title TEXT, title_key TEXT, selected INTEGER NOT NULL,
+                    PRIMARY KEY(scope, session)
+                );
+                CREATE INDEX IF NOT EXISTS route_recent ON route_history(scope, selected DESC);
+                INSERT OR IGNORE INTO route_history(scope,session,selected) SELECT scope,session,1 FROM routes;
                 CREATE TABLE IF NOT EXISTS personalities(scope TEXT PRIMARY KEY, name TEXT NOT NULL);
                 CREATE TABLE IF NOT EXISTS model_choices(scope TEXT PRIMARY KEY, alias TEXT NOT NULL, fingerprint TEXT NOT NULL);
                 CREATE TABLE IF NOT EXISTS cursors(source TEXT PRIMARY KEY, position TEXT NOT NULL);
@@ -114,18 +120,29 @@ internal sealed class MessageLedger : IDisposable
         }
     }
 
-    internal bool Enqueue(IncomingMessage message)
+    internal bool Enqueue(IncomingMessage message, bool interruptReset = false, string? pauseReply = null)
     {
         lock (_gate)
         {
-            bool stop = ChatControl.Read(message) == ChatControl.Stop;
-            using var transaction = stop ? _db.BeginTransaction() : null;
+            string? control = ChatControl.Read(message);
+            bool stop = pauseReply == null && control == ChatControl.Stop;
+            interruptReset &= pauseReply == null && control == ChatControl.Reset;
+            // Record the decision with the receipt. A restart or operator resume before this
+            // lane drains must never dispatch the withheld prompt or download the voice note.
+            if (pauseReply != null)
+                message = message with
+                {
+                    Text = "[paused]",
+                    Voice = message.Voice is { } note ? new TelegramVoice("", "", null, note.RouteId) : null
+                };
+            using var transaction = stop || interruptReset ? _db.BeginTransaction() : null;
             using var insert = Command("""
-                INSERT INTO inbox(receipt, platform, bot, lane, state, payload)
-                VALUES($receipt, $platform, $bot, $lane, 'queued', $payload)
+                INSERT INTO inbox(receipt, platform, bot, lane, state, payload, reply)
+                VALUES($receipt, $platform, $bot, $lane, CASE WHEN $reply IS NULL THEN 'queued' ELSE 'ready' END, $payload, $reply)
                 ON CONFLICT(receipt) DO NOTHING
                 """, ("receipt", message.Receipt), ("platform", message.Platform),
-                ("bot", message.BotId), ("lane", ChatControl.Lane(message)), ("payload", JsonSerializer.Serialize(message)));
+                ("bot", message.BotId), ("lane", ChatControl.Lane(message)), ("payload", JsonSerializer.Serialize(message)),
+                ("reply", (object?)pauseReply ?? DBNull.Value));
             insert.Transaction = transaction;
             if (insert.ExecuteNonQuery() == 0)
                 return false;
@@ -135,9 +152,17 @@ internal sealed class MessageLedger : IDisposable
             using var withdraw = Command("""
                 UPDATE inbox SET state='stopped',lane=NULL,payload=NULL,reply=NULL
                 WHERE platform=$platform AND bot=$bot AND lane=$lane AND state IN ('queued','ready','running','sending')
-                """, ("platform", message.Platform), ("bot", message.BotId), ("lane", message.ScopeId));
+                      AND receipt<>$receipt
+                """, ("platform", message.Platform), ("bot", message.BotId), ("lane", message.ScopeId), ("receipt", message.Receipt));
             withdraw.Transaction = transaction;
             string reply = withdraw.ExecuteNonQuery() == 0 ? ChatControl.Idle : ChatControl.Stopped;
+            if (!stop)
+            {
+                // The reset stays queued on its original route. Only an authorized, successful
+                // creation may bind the replacement and reset the model at Ready.
+                transaction.Commit();
+                return true;
+            }
             using var acknowledge = Command("UPDATE inbox SET state='ready',reply=$reply WHERE receipt=$receipt",
                 ("receipt", message.Receipt), ("reply", reply));
             acknowledge.Transaction = transaction;
@@ -172,7 +197,7 @@ internal sealed class MessageLedger : IDisposable
     }
 
     internal void Ready(long id, string reply, string? session = null, string? personality = null,
-        MessagingModelSelection? model = null)
+        MessagingModelSelection? model = null, string? title = null)
     {
         lock (_gate)
         {
@@ -184,7 +209,7 @@ internal sealed class MessageLedger : IDisposable
             command.Transaction = transaction;
             if (command.ExecuteScalar() is not string scope || transaction == null)
                 return;
-            if (session != null) Bind(scope, session, transaction);
+            if (session != null) Bind(scope, session, transaction, title);
             if (personality != null)
             {
                 using var change = Command("""
@@ -247,16 +272,27 @@ internal sealed class MessageLedger : IDisposable
         }
     }
 
-    internal void Bind(string scope, string session, SqliteTransaction? transaction = null)
+    internal void Bind(string scope, string session, SqliteTransaction? transaction = null, string? title = null)
     {
         lock (_gate)
         {
+            using var local = transaction == null ? _db.BeginTransaction() : null;
             using var upsert = Command("""
                 INSERT INTO routes(scope,session) VALUES($scope,$session)
                 ON CONFLICT(scope) DO UPDATE SET session=excluded.session
                 """, ("scope", scope), ("session", session));
-            upsert.Transaction = transaction;
+            upsert.Transaction = local ?? transaction;
             upsert.ExecuteNonQuery();
+            using var history = Command("""
+                INSERT INTO route_history(scope,session,title,title_key,selected)
+                VALUES($scope,$session,$title,$key,(SELECT COALESCE(MAX(selected),0)+1 FROM route_history WHERE scope=$scope))
+                ON CONFLICT(scope,session) DO UPDATE SET selected=excluded.selected,
+                    title=COALESCE(excluded.title,title), title_key=COALESCE(excluded.title_key,title_key)
+                """, ("scope", scope), ("session", session), ("title", (object?)title ?? DBNull.Value),
+                ("key", (object?)title?.ToUpperInvariant() ?? DBNull.Value));
+            history.Transaction = local ?? transaction;
+            history.ExecuteNonQuery();
+            local?.Commit();
         }
     }
 

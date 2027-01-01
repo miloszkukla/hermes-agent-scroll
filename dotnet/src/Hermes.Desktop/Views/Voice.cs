@@ -144,6 +144,7 @@ public sealed partial class MainWindow
 
     private async Task<T> RunSpeechAsync<T>(string title, SpeechOptions route, Func<CancellationToken, Task<T>> action)
     {
+        _host.Pause.EnsureRunning();
         using var stop = CancellationTokenSource.CreateLinkedTokenSource(_lifetime.Token);
         var progress = new Sheet(title, null, 520, 265);
         progress.Form.Children.Add(Ui.Label(route.BaseUrl, "muted"));

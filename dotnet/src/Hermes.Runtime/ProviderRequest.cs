@@ -7,25 +7,30 @@ namespace Hermes.Runtime;
 
 internal static class ProviderRequest
 {
-    internal static Payload Create(ProviderOptions options, IReadOnlyList<ChatMessage> history, IReadOnlyList<ToolDefinition> tools)
+    internal static Payload Create(ProviderOptions options, IReadOnlyList<ChatMessage> rows, IReadOnlyList<ToolDefinition> tools,
+        ToolReplay? replay = null)
     {
         var request = new Payload { ["model"] = options.Model, ["stream"] = true };
-        if (history.Any(row => row.Role is not ("user" or "assistant" or "system" or "developer" or "tool")))
+        if (rows.Any(row => row.Role is not ("user" or "assistant" or "system" or "developer" or "tool")))
             throw new InvalidDataException("The conversation contains an unsupported message role.");
-        var rows = Hermes.Context.ContextCompressor.Normalize(history);
+        if (rows.Any(row => row.Role != "assistant" && row.ToolCalls is { Count: > 0 }))
+            throw new InvalidDataException("Only assistant messages may contain tool calls.");
         if (tools.Count > 0)
             request["tools"] = tools.Select(t => Schema(options.Kind, t)).ToArray();
 
         switch (options.Kind)
         {
             case ProviderKind.ChatCompletions:
-                request["messages"] = ChatRows(rows, options);
+                request["messages"] = ChatRows(rows, options, replay);
                 request[UsesCompletionLimit(options.Model) ? "max_completion_tokens" : "max_tokens"] = options.MaxOutputTokens;
                 request["stream_options"] = new { include_usage = true };
                 ApplyChatEffort(request, options);
                 break;
             case ProviderKind.Responses:
-                request["input"] = ResponseItems(rows);
+                request["input"] = ResponseItems(rows, replay);
+                if (replay != null && tools.Count > 0 &&
+                    new Uri(options.BaseUrl) is { Scheme: "https", IsDefaultPort: true, IdnHost: "api.openai.com" })
+                    request["include"] = new[] { "reasoning.encrypted_content" };
                 request["max_output_tokens"] = options.MaxOutputTokens;
                 request["store"] = false;
                 if (options.ReasoningEffort is { Length: > 0 } level)
@@ -35,7 +40,7 @@ internal static class ProviderRequest
                 string system = string.Join("\n\n", rows.TakeWhile(r => r.Role is "system" or "developer").Select(r => r.Content));
                 if (!string.IsNullOrEmpty(system))
                     request["system"] = system;
-                request["messages"] = AnthropicRows(rows, tools.Count > 0);
+                request["messages"] = AnthropicRows(rows, tools.Count > 0, replay);
                 request["max_tokens"] = options.MaxOutputTokens;
                 ApplyThinking(request, options);
                 break;
@@ -105,12 +110,15 @@ internal static class ProviderRequest
         };
     }
 
-    private static List<Payload> ChatRows(IReadOnlyList<ChatMessage> rows, ProviderOptions options)
+    private static List<Payload> ChatRows(IReadOnlyList<ChatMessage> rows, ProviderOptions options, ToolReplay? replay)
     {
         var result = new List<Payload>();
         var pendingImages = new List<ChatAttachment>();
-        foreach (var row in rows)
+        bool pad = ChatReasoning.RequiresPadding(options);
+        var toolId = MistralWire.ToolIds(options, rows);
+        for (int i = 0; i < rows.Count; i++)
         {
+            var row = rows[i];
             if (row.Role != "tool" && pendingImages.Count > 0)
             {
                 if (row.Role != "user")
@@ -127,7 +135,7 @@ internal static class ProviderRequest
             var wire = new Payload { ["role"] = row.Role };
             if (row.Role == "tool")
             {
-                wire["tool_call_id"] = row.ToolCallId!;
+                wire["tool_call_id"] = toolId(row.ToolCallId!);
                 wire["content"] = Text(row);
                 pendingImages.AddRange(Images(row));
             }
@@ -136,14 +144,15 @@ internal static class ProviderRequest
 
             if (row.ToolCalls is { Count: > 0 } calls)
             {
-                wire["tool_calls"] = calls.Select(c => new
+                var items = calls.Select(c => new Payload
                 {
-                    id = c.Id,
-                    type = "function",
-                    function = new { name = c.Name, arguments = c.Arguments }
+                    ["id"] = toolId(c.Id),
+                    ["type"] = "function",
+                    ["function"] = new { name = c.Name, arguments = c.Arguments }
                 }).ToArray();
-                if (row.Reasoning != null && options.Model.Contains("deepseek", StringComparison.OrdinalIgnoreCase))
-                    wire["reasoning_content"] = row.Reasoning;
+                wire["tool_calls"] = items;
+                if (pad) wire["reasoning_content"] = " ";
+                replay?.Chat(i)?.Apply(wire, items);
             }
             result.Add(wire);
         }
@@ -160,11 +169,17 @@ internal static class ProviderRequest
             Attachments: images), ProviderKind.ChatCompletions)
     };
 
-    private static List<object> ResponseItems(IReadOnlyList<ChatMessage> rows)
+    private static object ResponseCall(ToolCall call) =>
+        new { type = "function_call", call_id = call.Id, name = call.Name, arguments = call.Arguments };
+
+    private static List<object> ResponseItems(IReadOnlyList<ChatMessage> rows, ToolReplay? replay)
     {
         var result = new List<object>();
-        foreach (var row in rows)
+        for (int i = 0; i < rows.Count; i++)
         {
+            var row = rows[i];
+            if (replay?.Project(i, row, result, ResponseCall) == true)
+                continue;
             if (row.Role == "tool")
             {
                 result.Add(new
@@ -179,18 +194,23 @@ internal static class ProviderRequest
             if (row.ToolCalls is not { Count: > 0 } || row.Content.Length > 0)
                 result.Add(new { role = row.Role, content = Content(row, ProviderKind.Responses) });
             foreach (var call in row.ToolCalls ?? [])
-                result.Add(new { type = "function_call", call_id = call.Id, name = call.Name, arguments = call.Arguments });
+                result.Add(ResponseCall(call));
         }
         return result;
     }
 
-    private static List<object> AnthropicRows(IReadOnlyList<ChatMessage> rows, bool toolsEnabled)
+    private static object AnthropicCall(ToolCall call) =>
+        new { type = "tool_use", id = call.Id, name = call.Name, input = Arguments(call.Arguments) };
+
+    private static List<object> AnthropicRows(IReadOnlyList<ChatMessage> rows, bool toolsEnabled, ToolReplay? replay)
     {
         var result = new List<object>();
         var blocks = new List<object>();
         string? currentRole = null;
-        foreach (var row in rows.SkipWhile(r => r.Role is "system" or "developer"))
+        int start = rows.TakeWhile(r => r.Role is "system" or "developer").Count();
+        for (int i = start; i < rows.Count; i++)
         {
+            var row = rows[i];
             string role = row.Role == "assistant" ? "assistant" : "user";
             if (role != currentRole)
             {
@@ -199,6 +219,8 @@ internal static class ProviderRequest
                 currentRole = role;
             }
 
+            if (toolsEnabled && replay?.Project(i, row, blocks, AnthropicCall) == true)
+                continue;
             if (row.Role == "tool" && toolsEnabled)
             {
                 blocks.Add(new
@@ -219,7 +241,7 @@ internal static class ProviderRequest
             foreach (var call in row.ToolCalls ?? [])
             {
                 if (toolsEnabled)
-                    blocks.Add(new { type = "tool_use", id = call.Id, name = call.Name, input = Arguments(call.Arguments) });
+                    blocks.Add(AnthropicCall(call));
                 else
                     blocks.Add(new { type = "text", text = $"[Called {call.Name} with {call.Arguments}]" });
             }

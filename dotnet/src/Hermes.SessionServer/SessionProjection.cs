@@ -57,7 +57,7 @@ internal sealed partial class SessionAuthority
         Authorize();
         var report = _host.ContextBreakdown(id, token,
             accessOverride: _workspace == null ? AccessMode.Chat : AccessMode.Ask, workspaceOnly: true,
-            expectedWorkspace: _workspace);
+            expectedWorkspace: _workspace, allowDelegation: _allowDelegation);
         Authorize();
         var occupied = Math.Min(report.ContextUsed, report.ContextMax);
         var result = new Dictionary<string, object>
@@ -85,7 +85,7 @@ internal sealed partial class SessionAuthority
         return result;
     }
 
-    static object Row(ChatMessage message, Dictionary<long, string> inputs)
+    static object Row(ChatMessage message, Dictionary<long, string> inputs, long? rewindBoundary = null)
     {
         var text = message.Content;
         if (message.Attachments is { Count: > 0 } attachments)
@@ -93,6 +93,8 @@ internal sealed partial class SessionAuthority
         return new
         {
             row_kind = "message", row_id = message.Sequence, role = message.Role, text,
+            attachment_count = message.Attachments?.Count ?? 0,
+            compacted = message.Role == "user" && rewindBoundary is long boundary ? message.Sequence <= boundary : (bool?)null,
             display_metadata = message.Role == "user" && inputs.TryGetValue(message.Sequence, out var submission)
                 ? new { submission_id = submission } : null,
             timestamp = message.Timestamp is { } stamp ? Wire.Seconds(stamp) : (double?)null,
@@ -103,22 +105,40 @@ internal sealed partial class SessionAuthority
     }
 
     ChatMessage[] Visible(string id) =>
-        _host.Store.Messages(id).Where(item => item.Role is not ("system" or "developer")).ToArray();
+        _host.Store.Messages(id).Where(item => item.Role is "user" or "assistant" or "tool").ToArray();
+
+    object? TodoState(string id) => _host.SavedPlan(id) is { } plan ? new
+    {
+        revision = plan.Revision,
+        todos = plan.Items.Select(item => new { id = item.Id, content = item.Content, status = item.Status, parent = item.Parent })
+    } : null;
 
     object Mount(Viewer viewer, SessionInfo chat, bool omit)
     {
         var state = GetOrCreate(chat.Id);
-        var subscription = state.Subscriptions[viewer] = Wire.Id();
-        var rows = Visible(chat.Id);
         var current = state.Current;
         var messages = new List<object>();
-        if (!omit)
+        var plan = TodoState(chat.Id);
+        ChatMessage? last;
+        int count;
+        if (omit)
         {
+            // Read the count and the durable end in one snapshot, even for an empty chat.
+            var end = ReadTranscript(chat, limit: 1, maxBytes: 128, token: _stopping.Token);
+            count = end.Session.MessageCount;
+            last = end.Messages.LastOrDefault();
+        }
+        else
+        {
+            var rows = Visible(chat.Id);
+            count = rows.Length;
+            last = rows.LastOrDefault();
             var inputs = _registry.InputRows(chat.Id);
-            var bytes = 0;
+            var rewindBoundary = _host.Store.ApiRewindBoundary(chat.Id, chat.Workspace);
+            var bytes = plan == null ? 0 : JsonSerializer.SerializeToUtf8Bytes(plan).Length;
             foreach (var row in rows)
             {
-                var item = Row(row, inputs);
+                var item = Row(row, inputs, rewindBoundary);
                 bytes += JsonSerializer.SerializeToUtf8Bytes(item).Length;
                 if (bytes > 5 * 1024 * 1024)
                 {
@@ -128,19 +148,32 @@ internal sealed partial class SessionAuthority
                 }
                 messages.Add(item);
             }
-            if (!omit && current is { StoredResponse: null, Partial.Length: > 0 })
-                messages.Add(new { role = "assistant", text = current.Partial.ToString(), streaming = true });
         }
-        var pending = Pending(state, _registry.State(chat.Id).Source);
-        return new
+        // The store commit can win the race with its Committed callback at the registry lock.
+        var partial = current is { StoredResponse: null, Partial.Length: > 0 } && last?.Role != "assistant"
+            ? current.Partial.ToString() : null;
+        if (!omit && partial != null)
+            messages.Add(new { role = "assistant", text = partial, streaming = true });
+        var meta = _registry.State(chat.Id);
+        StopSide(chat.Id, viewer);
+        var subscription = state.Subscriptions[viewer] = Wire.Id();
+        var snapshot = new Dictionary<string, object?>
         {
-            session_id = chat.Id, stored_session_id = chat.Id, messages, messages_omitted = omit, message_count = rows.Length,
-            running = Running(chat.Id), turn_started_at = current == null ? (double?)null : Wire.Seconds(current.Started),
-            authority_epoch = Epoch, replay_epoch = state.ReplayEpoch, last_sequence = state.Sequence,
-            subscription_id = subscription, revision = _registry.State(chat.Id).Revision, execution_generation = state.Generation,
-            pending, queue_held = state.Held, prompts = state.Question == null ? Array.Empty<object>() : [state.Question.Payload],
-            info = Info(chat)
+            ["session_id"] = chat.Id, ["stored_session_id"] = chat.Id, ["messages"] = messages,
+            ["messages_omitted"] = omit, ["message_count"] = count, ["running"] = Running(chat.Id),
+            ["turn_started_at"] = current == null ? null : Wire.Seconds(current.Started),
+            ["authority_epoch"] = Epoch, ["replay_epoch"] = state.ReplayEpoch, ["last_sequence"] = state.Sequence,
+            ["subscription_id"] = subscription, ["revision"] = meta.Revision, ["execution_generation"] = state.Generation,
+            ["pending"] = Pending(state, meta.Source), ["queue_held"] = state.Held,
+            ["prompts"] = state.Question == null ? Array.Empty<object>() : [state.Question.Payload],
+            ["info"] = Info(chat), ["todo_state"] = plan
         };
+        if (omit)
+        {
+            snapshot["transcript_cursor"] = TranscriptCursor(chat.Id, "latest", last?.Sequence ?? 0, anchor: true);
+            if (Running(chat.Id)) snapshot["partial_assistant"] = partial ?? "";
+        }
+        return snapshot;
     }
 
     static string Cursor(int offset, string key) =>
@@ -167,56 +200,15 @@ internal sealed partial class SessionAuthority
                 (_sessions.TryGetValue(s.Id, out var state) && state.Subscriptions.Count > 0)))
             .Where(s => s.Title.Contains(query, StringComparison.OrdinalIgnoreCase) || s.Id.Contains(query, StringComparison.OrdinalIgnoreCase))
             .Skip(offset).Take((int)limit + 1).ToArray();
+        var unread = page.Length > 0 ? PickerUnread() : null;
         var sessions = page.Take((int)limit).Select(s => new
         {
             session_id = s.Id, id = s.Id, title = s.Title, model = _host.Settings.Model, source = _registry.State(s.Id).Source,
             started_at = Wire.Seconds(s.CreatedAt), last_active_at = Wire.Seconds(s.UpdatedAt),
-            message_count = Math.Max(0, s.MessageCount - 1), running = Running(s.Id), pinned = s.Pinned, cwd = s.Workspace
+            message_count = Math.Max(0, s.MessageCount - 1), running = Running(s.Id), pinned = s.Pinned, cwd = s.Workspace,
+            unread = unread != null && unread.TryGetValue(s.Id, out var run) && _registry.JobRunId(s.Id) == run
         }).ToArray();
         return new { scope, sessions, next_cursor = page.Length > limit ? Cursor(offset + (int)limit, key) : null };
-    }
-
-    object Transcript(JsonElement p)
-    {
-        p.Allow("profile", "session_id", "cursor", "order", "limit");
-        var session = Find(p.Require("session_id"));
-        var order = p.Text("order") ?? "oldest";
-        var limit = p.Number("limit", 100);
-        if (order is not ("latest" or "oldest") || limit is 0 or > 500) throw new RpcFault("invalid_params");
-        var key = Wire.Digest(new { ProfileId, session.Id, order });
-        var cursor = p.Text("cursor");
-        var all = Visible(session.Id);
-        var inputs = _registry.InputRows(session.Id);
-        var latest = order == "latest";
-        var start = latest && cursor == null ? all.Length : ReadCursor(cursor, key);
-        if (start > all.Length) throw new RpcFault("invalid_cursor");
-        var rows = new List<object>();
-        var bytes = 0;
-        while (rows.Count < limit && (latest ? start > 0 : start < all.Length))
-        {
-            var message = all[latest ? start - 1 : start];
-            var row = Row(message, inputs);
-            var count = JsonSerializer.SerializeToUtf8Bytes(row).Length;
-            if (count > 2 * 1024 * 1024)
-            {
-                row = new
-                {
-                    row_kind = "message", role = message.Role, row_id = message.Sequence, truncated = true,
-                    text = message.Content[..Math.Min(message.Content.Length, 65_536)]
-                };
-                count = JsonSerializer.SerializeToUtf8Bytes(row).Length;
-            }
-            if (bytes + count > 2 * 1024 * 1024) break;
-            bytes += count;
-            rows.Add(row);
-            start += latest ? -1 : 1;
-        }
-        if (latest) rows.Reverse();
-        return new
-        {
-            session_id = session.Id, rows, reset = cursor == null,
-            next_cursor = latest && start == 0 ? null : Cursor(start, key)
-        };
     }
 
     void Emit(LiveSession state, string type, object payload, string? settledAdmissionId = null)

@@ -5,9 +5,10 @@ namespace Hermes.Portal;
 
 public sealed partial class NousPortal
 {
-    private sealed class InferenceHandler(NousPortal portal, HttpMessageHandler transport) : HttpMessageHandler
+    private sealed class InferenceHandler(NousPortal portal, HttpMessageHandler transport, Session? pinned = null) : HttpMessageHandler
     {
-        private readonly HttpMessageInvoker _transport = new(transport);
+        private readonly HttpMessageInvoker _transport = new(transport, disposeHandler: pinned == null);
+        private int _used;
 
         protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
         {
@@ -20,7 +21,9 @@ public sealed partial class NousPortal
                 request.Headers.Contains("x-api-key") || request.Headers.Contains("x-nous-refresh-token"))
                 throw new PortalException("invalid_endpoint", "Use the Nous inference model list or chat endpoint without another key.");
 
-            var session = portal.ActiveSession();
+            if (pinned != null && (request.Method != HttpMethod.Post || Interlocked.Exchange(ref _used, 1) != 0))
+                throw new PortalException("invalid_endpoint", "A side question allows one chat request.");
+            var session = pinned ?? portal.ActiveSession();
             using var linked = CancellationTokenSource.CreateLinkedTokenSource(session.Lifetime, cancellationToken);
             var token = linked.Token;
             var body = request.Content == null ? null : await request.Content.ReadAsByteArrayAsync(token).ConfigureAwait(false);
@@ -67,6 +70,8 @@ public sealed partial class NousPortal
                 }
                 if (response.StatusCode != HttpStatusCode.Unauthorized) return response;
                 response.Dispose();
+                if (pinned != null)
+                    throw new PortalException("authorization_failed", "The side question was rejected and was not retried.");
                 if (attempt != 0) portal.Reject(session, grant);
                 // One explicit authentication rejection may be retried. Never repeat
                 // a successful stream, a timeout or a disconnected model request.

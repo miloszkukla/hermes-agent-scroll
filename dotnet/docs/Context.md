@@ -4,7 +4,9 @@ Hermes keeps the original transcript in the profile database and builds a shorte
 
 ## Start a conversation
 
-The first turn stores the session's system prompt. You can put a personal identity in `SOUL.md` beside the profile's `settings.json`. An empty or missing file selects the bundled Hermes identity. Hermes then adds its standard tool guidance, profile instructions, project rules, workspace path, available skills and memory, and the conversation start date. A resumed conversation reuses its stored prompt. Start a new chat to pick up changed instructions.
+The first turn saves the opening instructions and the conversation start date. You can put a personal identity in `SOUL.md` beside the profile's `settings.json`. An empty or missing file selects the bundled Hermes identity. Hermes skips the obsolete Bot Mode section titled `## Messaging other agents` when reading an identity. The file stays unchanged.
+
+The prompt combines that identity with profile instructions, project rules, the workspace path, an index of available skills and guidance for the tools offered on the turn. The skill index reserves space for names before shortening descriptions. Local guides come first, and category headings appear when space permits. If the names alone exceed 6,000 characters, the index reports how many guides were omitted. Use `skills_list` to see the rest. Listing a guide does not load or run it.
 
 Project files are optional and are skipped in chat-only mode. When enabled, the lookup begins in the selected workspace and follows its Git worktree up to the repository root. Outside a Git worktree only the selected directory is considered.
 
@@ -13,7 +15,19 @@ Project files are optional and are skipped in chat-only mode. When enabled, the 
 3. If there are no agent files, Hermes tries `CLAUDE.md` or `claude.md` in the workspace.
 4. The last fallback is `.cursorrules` followed by `.cursor/rules/*.mdc` in filename order.
 
-The reader skips symbolic link files and limits the combined project text. It flags some hidden or suspicious instructions and masks recognized credentials. These checks are heuristic. Review instructions from unfamiliar repositories and disable project files when a workspace should stay out of the prompt.
+The reader skips symbolic link files and limits the combined project text. For long files, Hermes keeps both ends and identifies up to 15 omitted Markdown headings outside fenced code blocks. It flags some hidden or suspicious instructions and masks recognized credentials. These checks are heuristic. Review instructions from unfamiliar repositories and disable project files when a workspace should stay out of the prompt.
+
+## What changes in an open chat
+
+For a new local conversation opened in **Ask** or **Read only** mode with Memory enabled, Hermes adds the current profile notes to each eligible model request. This includes approved [learning suggestions](Learning.md). Replacing or removing a note changes the next request, including after a restart. Disabling Memory or using chat-only mode suppresses the live block. The conversation's system row and user messages never store this block. Anything you or the model explicitly wrote in a message, or that a tool returned, can still appear in the transcript.
+
+The profile database records which original conversations are eligible when the first two messages are saved. A pasted system prompt cannot grant access. Branches, imported histories, portable restores, older chats without that record, unattended turns and workspace-only API chats receive no automatic note updates. Older transcripts can still contain previously saved instructions or notes. Start a new local conversation to use the current profile in those cases.
+
+A [portable backup](Backup.md) preserves saved notes separately from chat history. Review and confirm the provider before resuming a restored conversation. That choice allows the selected provider to receive the history and leaves automatic note updates off for that conversation.
+
+The normal limits are 2,200 characters for `memories/MEMORY.md` and 1,375 for `memories/USER.md`. A manually edited file can still contribute up to twice its usual allowance with a warning. A turn skips a note file if it is unreadable, linked, invalid UTF-8, larger than 32 KiB or contains more than twice the normal allowance of usable text. The other file is checked independently. Warnings omit the file path and note contents. This safeguard never rewrites the files.
+
+Identity, profile instructions and the skill index normally stay fixed between turns. After a successful compaction, the next eligible interactive turn refreshes the instructions once and retains the original start date. Project files and skills are reloaded only when allowed both at the opening turn and at refresh time. A preview never triggers that refresh. Start a new conversation if you need changed instructions immediately.
 
 ## Fit a request into the model window
 
@@ -25,7 +39,10 @@ With a 64,000-token window and 4,096 tokens reserved for the reply, Hermes has a
 
 - Hermes first removes repeated tool output and shortens older results. It can replace stale screenshots with text markers. Unread image results from the current tool batch are kept together.
 - If the request still needs space, Hermes summarizes a middle range. It keeps the system prefix, the active user request and complete tool-call groups. It normally protects the opening messages and a recent tail. During overflow, it can release older protected rows to make room.
-- The selected HTTP provider may receive an extra request to produce a summary. The summary input contains excerpts, tool names and arguments, attachment names and references. Binary attachment data and private reasoning are omitted from this auxiliary request. Recognized credentials and the configured model key are masked. The provider may charge for this additional request.
+- The selected HTTP provider may receive an extra request to produce a summary. The summary input contains excerpts, tool names and arguments, attachment names and references. Hermes excludes the protected system prefix, binary attachment data, private reasoning and the arguments and results of native `memory`, `skill_view` and `skill_manage` calls. Recognized credentials and the configured model key are masked. The provider may charge for this additional request.
+- When space permits, the handoff preserves selected user excerpts, diagnostic codes, paths and issue references. It can carry up to eight guide names from successful reads of `SKILL.md`. These names help locate the latest instructions. A failed read or a request for a supporting file adds no such reminder.
+- Automatic standing-goal prompts remain visible in the original transcript. When summarizing those rows, Hermes substitutes a short marker and excludes the prompt from quoted user requests.
+- Quoted user requests exclude the attached payload from [local workspace references](WorkspaceReferences.md). The general summary can still incorporate the attached content.
 - A failed summary route can fall back to a deterministic excerpt. A rejected or incomplete summary leaves the existing context intact. Cancelling a turn prevents publication of a pending summary.
 - If the remaining task is too large, Hermes reports the approximate input size. Shorten the request, use fewer tools or choose a model with a larger context window.
 
@@ -33,7 +50,7 @@ To request compaction explicitly in the CLI, enter `/compact` or `/compress`. Yo
 
 ## Inspect context
 
-Use `/context` during a CLI conversation or `hermes-dotnet context SESSION_ID --json` for a stored chat. The desktop uses the same local estimate. Inspecting context leaves the transcript unchanged and makes no provider request. A new chat gets a provisional prompt without creating a session or opening project instructions. Its estimate can change on the first turn.
+Use `/context` during a CLI conversation or `hermes-dotnet context SESSION_ID --json` for a stored chat. The desktop uses the same local estimate. Inspecting context counts eligible live notes, leaves the transcript unchanged and makes no provider request. A new chat gets a provisional prompt without creating a session or opening project instructions. A pending refresh also makes the estimate provisional until the next eligible turn.
 
 - **Used** includes the replayable history and the enabled tools for this surface. It excludes unsent drafts, future tool results and the output reserve. An oversized history can exceed 100% of the configured window.
 - **Headroom** is the remaining input space after reserving the reply. It stops at zero. The **threshold** marks when the next request may need compaction. Crossing it does not change the stored chat during inspection.

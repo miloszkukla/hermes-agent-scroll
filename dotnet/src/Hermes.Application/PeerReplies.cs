@@ -9,6 +9,13 @@ public sealed partial class AgentHost
     public async Task<string> ReplyToPeerAsync(IReadOnlyList<ChatMessage> messages, CancellationToken cancellationToken,
         Preferences? expectedSettings = null)
     {
+        Pause.EnsureRunning();
+        return await ReplyToAdmittedPeerAsync(messages, cancellationToken, expectedSettings).ConfigureAwait(false);
+    }
+
+    internal async Task<string> ReplyToAdmittedPeerAsync(IReadOnlyList<ChatMessage> messages, CancellationToken cancellationToken,
+        Preferences? expectedSettings = null)
+    {
         cancellationToken.ThrowIfCancellationRequested();
         if (messages.Count is 0 or > 256 || messages[^1].Role != "user")
             throw new ArgumentException("Supply a bounded conversation ending in a user message.");

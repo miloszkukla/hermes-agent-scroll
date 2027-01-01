@@ -86,6 +86,12 @@ public sealed partial class ApiSessionRegistry : IDisposable
                     request_id TEXT NOT NULL, signature TEXT NOT NULL, result TEXT,
                     PRIMARY KEY(session_id,request_id)
                 );
+                CREATE TABLE IF NOT EXISTS rewind_edits(
+                    operation_id TEXT PRIMARY KEY, session_id TEXT NOT NULL, request_id TEXT NOT NULL,
+                    target_id INTEGER NOT NULL, revision INTEGER NOT NULL, generation INTEGER NOT NULL,
+                    UNIQUE(session_id,request_id),
+                    FOREIGN KEY(session_id,request_id) REFERENCES edits(session_id,request_id) ON DELETE CASCADE
+                );
                 INSERT INTO authority SELECT $id,0 WHERE NOT EXISTS(SELECT 1 FROM authority);
                 UPDATE authority SET epoch=epoch+1;
                 UPDATE admissions SET status='unknown' WHERE status='started'
@@ -97,6 +103,8 @@ public sealed partial class ApiSessionRegistry : IDisposable
             if (!result.Read()) throw new InvalidDataException("Missing session authority.");
             ProfileId = result.GetString(0);
             Epoch = result.GetInt64(1);
+            result.Close();
+            RecoverRewinds();
         }
         catch
         {
@@ -116,6 +124,31 @@ public sealed partial class ApiSessionRegistry : IDisposable
 
     public SessionInfo Create(string? title = null, string? model = null) =>
         Create(title, model, null, "api", null, null);
+
+    /// <summary>Bind the new API chat to this scheduled attempt. Branches never inherit the binding.</summary>
+    public SessionInfo CreateJob(string title, string runId)
+    {
+        if (!Guid.TryParseExact(runId, "N", out var id) || id == Guid.Empty || id.ToString("N") != runId)
+            throw new ArgumentException("Expected a native job run ID.", nameof(runId));
+        lock (Gate)
+        {
+            using var check = Command("SELECT 1 FROM api_sessions WHERE source='cron' AND signature=$run", ("run", runId));
+            if (check.ExecuteScalar() != null) throw new InvalidOperationException("The job run already has a chat.");
+            return Create(title, null, null, "cron", null, runId);
+        }
+    }
+
+    public string? JobRunId(string sessionId)
+    {
+        lock (Gate)
+        {
+            using var select = Command("""
+                SELECT signature FROM api_sessions
+                WHERE id=$id AND source='cron' AND workspace IS NULL AND request_id IS NULL
+                """, ("id", sessionId));
+            return select.ExecuteScalar() is string run && Get(sessionId) is { Workspace: null } ? run : null;
+        }
+    }
 
     internal SessionInfo Create(string? title, string? model, string? workspace, string source,
         string? requestId, string? signature)
@@ -152,6 +185,7 @@ public sealed partial class ApiSessionRegistry : IDisposable
     {
         lock (Gate)
         {
+            if (_blockedRewinds.Contains(id)) return null;
             using var check = Command("SELECT workspace FROM api_sessions WHERE id=$id", ("id", id));
             var scope = check.ExecuteScalar();
             if (scope == null) return null;
@@ -171,7 +205,9 @@ public sealed partial class ApiSessionRegistry : IDisposable
             using var query = Command("SELECT id,workspace FROM api_sessions");
             using var rows = query.ExecuteReader();
             var owned = new Dictionary<string, string?>();
-            while (rows.Read()) owned.Add(rows.GetString(0), rows.IsDBNull(1) ? null : rows.GetString(1));
+            while (rows.Read())
+                if (!_blockedRewinds.Contains(rows.GetString(0)))
+                    owned.Add(rows.GetString(0), rows.IsDBNull(1) ? null : rows.GetString(1));
             var selected = new List<SessionInfo>();
             for (var start = 0; owned.Count != 0 && selected.Count < limit; start += 250)
             {
@@ -225,17 +261,36 @@ public sealed partial class ApiSessionRegistry : IDisposable
         lock (Gate)
         {
             CheckIdle(id);
-            using var next = Command("UPDATE api_sessions SET generation=generation+1 WHERE id=$id", ("id", id));
-            next.ExecuteNonQuery();
+            NextGeneration(id);
             _external.Add(id);
             Changed?.Invoke(id);
             return new TurnLease(this, id);
         }
     }
 
+    /// <summary>Hand the same HTTP reservation to its next run without an intervening idle window.</summary>
+    public void AdvanceTurn(string id, IDisposable lease)
+    {
+        lock (Gate)
+        {
+            if (lease is not TurnLease active || !active.Owns(this, id) || Get(id) is not { Archived: false, Workspace: null })
+                throw new InvalidOperationException("The HTTP session is no longer available.");
+            NextGeneration(id);
+            Changed?.Invoke(id);
+        }
+    }
+
+    void NextGeneration(string id)
+    {
+        using var next = Command("UPDATE api_sessions SET generation=generation+1 WHERE id=$id", ("id", id));
+        if (next.ExecuteNonQuery() != 1) throw new KeyNotFoundException();
+    }
+
     sealed class TurnLease(ApiSessionRegistry registry, string id) : IDisposable
     {
         bool _disposed;
+
+        internal bool Owns(ApiSessionRegistry owner, string session) => !_disposed && registry == owner && id == session;
 
         public void Dispose()
         {

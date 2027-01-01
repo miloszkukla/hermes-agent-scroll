@@ -195,6 +195,16 @@ Send `!model` to see the aliases, then `!model fast` to choose one. The selectio
 
 The journal stores only the alias and a fingerprint that binds it to the profile, model, protocol, provider URL and credential variable name. After removing an alias or changing its destination, restart the host. A stale selection blocks model requests until the sender chooses a current alias or resets it. Unset `HERMES_MESSAGING_MODELS` and restart to disable model selection. The sender can still reset an old selection. The menu displays public aliases only. Aliases can appear in a shared room.
 
+## Operator pause
+
+A pause on the bot's operator profile or on the shared data root applies to every sender served by that host. Already running model turns can finish. The host still delivers completed replies and checks the sender and channel permissions before delivery.
+
+During a pause the host answers an authorized new prompt with a generic pause notice. It records the message receipt so a restart, a duplicate delivery or lifting the pause cannot turn that prompt into a model request. The sender must send a fresh message after service resumes. The same check applies when previously queued input reaches the front of its conversation. A voice note received during the pause skips file lookup, download and transcription. If a pause starts partway through voice processing, the host skips the remaining provider calls.
+
+Senders can still use `!help`, `!status`, `!usage`, `!insights`, `!context` and `!compress --preview`. They can inspect the conversation title, model and style and list or search earlier conversations. `!stop` still cancels their own active turn. Retry, compression, undo, reset, branching, switching conversations and changing settings wait for a fresh request after the operator resumes service.
+
+The pause reason stays with the operator. Messaging commands cannot change the pause. In a bot conversation, `!resume` lists conversations.
+
 ## Commands and persistence
 
 Send one command per message. Each command accepts `/` in place of `!` when the messaging client passes slash commands through. **`!retry` and `!compress` can make billable model requests.** A compression preview runs locally. In shared rooms, include the required bot mention and use the same thread or forum topic as the original request.
@@ -202,7 +212,7 @@ Send one command per message. Each command accepts `/` in place of `!` when the 
 | Commands | Effect |
 | --- | --- |
 | `!help`, `!start`, `!commands`, `!?` | List the available chat commands. |
-| `!status` | Check whether this conversation has started. |
+| `!status` | Check whether this conversation has started or the host is paused. |
 | `!usage` | Show recorded input and output tokens for the current conversation, including cached input and request counts when available. |
 | `!insights`, `!insights 7` | Show this sender's activity across conversations in this chat and thread. The default is 30 UTC days. `!insights --days 7` is equivalent to `!insights 7`. |
 | `!model`, `!model fast` | Inspect the [approved aliases](#model-choices) or choose a model. Use `!model reset` to restore the profile default. |
@@ -214,7 +224,26 @@ Send one command per message. Each command accepts `/` in place of `!` when the 
 | `!undo`, `!undo 3` | Continue from before the last turn or the last three turns. A count larger than the available history returns to the beginning. |
 | `!retry` | Replay the last saved user prompt on a new branch. After a successful reply, the next message follows that branch. |
 | `!stop`, `!cancel` | Cancel this sender's active turn and clear earlier queued messages and unsent replies in this chat and thread. Keep the conversation for the next message. |
-| `!new`, `!reset` | Start a new conversation in this chat and thread with the default model. Earlier history remains on disk. |
+| `!new [name]`, `!reset [name]` | Start a new conversation here with the default model. Earlier history stays on disk. |
+| `!title`, `!title Release notes` | Show or set a conversation name. A name can be set before the first prompt. |
+| `!resume`, `!resume full` | List recent named chats or include untitled chats. The current conversation is marked separately. |
+| `!resume 1`, `!resume Release notes`, `!resume ID` | Switch to a previous conversation in this same chat and thread. Use `!resume full 1` for the first numbered entry from the full list. |
+| `!resume search Release` | Find conversations by name or ID. Select a match by ID. |
+| `!branch [name]`, `!fork [name]` | Copy the current transcript and continue on the copy here. The original conversation is still available. |
+
+### Returning to an earlier conversation
+
+For example, send `!title Release notes` to name this chat, then `!branch Alternate wording` to explore a different draft. Send `!resume Release notes` to return to the original. These commands do not call the model. The next ordinary message uses the selected history and the current model and style. A copy starts its own usage count.
+
+Lists show up to ten entries, most recently selected first. `!session`, `!sessions` and `!switch` are aliases for `!resume`. Use `!resume find WORD` or `!resume search WORD` for an earlier match. Search covers explicit names and IDs only. Quote names beginning with a listing word or consisting entirely of digits, for example `!resume "2027"`. If two conversations have the same name, select by ID. A number always refers to the current list, so check the list again after switching chats.
+
+Names use one line of up to 100 characters. Mention syntax such as `@`, angle brackets and invisible formatting controls are rejected. **Conversation names and IDs in a reply are visible to everyone in the room.** The list omits prompt excerpts and automatic titles. It includes only conversations selected by this sender on this platform, bot, chat and thread. Another sender cannot switch using a copied ID. Cross-room and administrator listings are unavailable.
+
+Branches stay in the same thread on all adapters. The optional leading `--here` flag is accepted. A new chat requested during generation cancels that turn and earlier waiting work on its route. A replayed reset cannot cancel the replacement. When messages arrive together before generation starts, the host processes them in arrival order. Stopping or resetting cannot retract delivered text or guarantee that a provider cancelled a billable request.
+
+The private journal records selected IDs and explicit names with the queued reply. After an upgrade, each previously recorded current chat becomes available in `!resume full`. Earlier versions did not record a complete list of previous selections. Older unlinked transcripts stay on disk and are omitted from this list.
+
+### Stops, usage and context
 
 For example, send `/stop@YourBot` in the same Telegram group topic, or reply `@YourBot !stop` in the same Slack thread. Stop checks authorization and records the cancellation before acknowledging it. Replaying a duplicate stop cannot cancel a later turn. A provider might already have received the request and may still charge for it. Stop suppresses late replies and remaining chunks. It cannot retract text already sent or guarantee cancellation of a network request in flight.
 
@@ -238,7 +267,7 @@ The local SQLite journal at `<profile-home>/messaging.db` holds route mappings, 
 
 ## Offline verification
 
-Run `dotnet test tests/Hermes.Messaging.Tests` from the solution directory. Fixtures exercise all eight configurations, HTTP, WebSocket and Signal event streams, sender and channel rejection, bot loops, restart recovery, reply routing, encrypted-room rejection and CLI host callbacks. The tests use synthetic credentials with in-memory transports. They start no bridges and send no live messages.
+Run `dotnet test tests/Hermes.Messaging.Tests` from the solution directory. Fixtures exercise all eight configurations, HTTP, WebSocket and Signal event streams, sender and channel rejection, bot loops, restart recovery, reply routing, conversation selection, reset races, encrypted-room rejection and CLI host callbacks. Run `dotnet test tests/Hermes.Application.Tests --filter FullyQualifiedName~Messaging` for the native conversation callbacks. The tests use synthetic credentials with in-memory transports. They start no bridges and send no live messages.
 
 Email tests adapt [upstream mail fixtures](https://github.com/miloszkukla/hermes-agent-scroll/blob/3adeaf6889d7de273a430f43b72c1df0ed474d2e/tests/gateway/test_email.py) to an in-memory mailbox. They parse real MIME bytes and exercise header rejection before body reads, authentication alignment, mailbox restarts, thread isolation, recipient revocation, duplicate messages and unconfirmed delivery. They do not authenticate with a provider or test a live TLS connection.
 

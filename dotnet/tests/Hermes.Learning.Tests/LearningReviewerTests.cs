@@ -79,6 +79,62 @@ public sealed partial class LearningReviewerTests : IDisposable
         Assert.Empty(_home.EnumerateFileSystemInfos());
     }
 
+    [Theory]
+    [InlineData(StandingGoalPrompt.Start)]
+    [InlineData(StandingGoalPrompt.Recovery)]
+    [InlineData(StandingGoalPrompt.Continuation)]
+    [InlineData(StandingGoalPrompt.Wakeup + "2]")]
+    public async Task GoalTurnsDoNotCountAsHumanActivityOrGetResentForLaterReviews(string header)
+    {
+        ChatMessage[] automatic =
+        [
+            new("user", header + "\nGoal\nAutomatic project requirement."),
+            new("assistant", "", [new("id", "read_file", "{}")]),
+            new("tool", "Result.", ToolCallId: "id"),
+            new("assistant", "Automatic progress report.")
+        ];
+        var reviewer = Reviewer(1, 1);
+        var skipped = await reviewer.ReviewAsync("run", automatic, _provider, Approve, force: true, cancellationToken: TestToken);
+        Assert.False(skipped.Signals.Completed);
+        Assert.Equal(0, skipped.Signals.UserTurnsSinceMemoryReview);
+        Assert.Equal(0, skipped.Signals.ToolIterationsSinceSkillReview);
+        Assert.Empty(_prompts);
+        Assert.Empty(_provider.Inputs);
+
+        var reviewed = await reviewer.ReviewAsync("run", [.. automatic, .. History], _provider, Approve, cancellationToken: TestToken);
+        Assert.Equal(1, reviewed.Signals.UserTurnsSinceMemoryReview);
+        Assert.False(reviewed.Signals.SkillReviewDue);
+        var request = Assert.Single(_provider.Inputs)[1].Content;
+        var preview = Assert.Single(_prompts).Details;
+        foreach (var text in new[] { request, preview })
+        {
+            Assert.Contains(History[0].Content, text);
+            Assert.DoesNotContain("Automatic project requirement", text);
+            Assert.DoesNotContain("Automatic progress report", text);
+        }
+    }
+
+    [Fact]
+    public async Task WorkspaceAttachmentsNeverBecomeReviewExcerpts()
+    {
+        const string request = "Compare @file:release.md.";
+        ChatMessage[] rows =
+        [
+            new("user", "First topic." + AttachedContext.Marker + "Prior reference text."),
+            new("assistant", "Reviewed the first topic."),
+            new("user", request + AttachedContext.Marker + "Latest reference text."),
+            new("assistant", "Reviewed the release.")
+        ];
+        await Reviewer(1).ReviewAsync("review", rows, _provider, Approve, cancellationToken: TestToken);
+        foreach (var text in new[] { Assert.Single(_prompts).Details, Assert.Single(_provider.Inputs)[1].Content })
+        {
+            Assert.Contains(request, text);
+            Assert.Contains("First topic.", text);
+            Assert.DoesNotContain("reference text", text);
+            Assert.DoesNotContain("Attached Context", text);
+        }
+    }
+
     [Fact]
     public async Task DeniedPreflightNeverSendsChatExcerptsAndDoesNotPromptAgainOnTheSameTurn()
     {

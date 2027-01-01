@@ -1,3 +1,4 @@
+using System.Collections.Frozen;
 using System.Text.Json;
 using Hermes.Core;
 
@@ -5,7 +6,14 @@ namespace Hermes.Gateway;
 
 /// <summary>A picker entry from the connection's profile. Id is the resumable session ID.</summary>
 public sealed record GatewaySession(string Id, string Title, string? Model, string? Cwd,
-    DateTimeOffset LastActiveAt, bool IsRunning, int MessageCount, bool IsPinned, string? Source, string? Preview);
+    DateTimeOffset LastActiveAt, bool IsRunning, int MessageCount, bool IsPinned, string? Source, string? Preview)
+{
+    public bool Unread { get; init; }
+    public DateTimeOffset? LastReadAt { get; init; }
+    public string? LastReply { get; init; }
+    public string? GitBranch { get; init; }
+    public string? Workspace { get; init; }
+}
 
 public sealed record GatewaySnapshot(string Id, string Title, string? Model, string? Cwd,
     IReadOnlyList<ChatMessage> Messages, IReadOnlyList<GatewayPrompt> Prompts, bool IsRunning,
@@ -13,7 +21,12 @@ public sealed record GatewaySnapshot(string Id, string Title, string? Model, str
     IReadOnlyList<GatewayPending> Pending, JsonElement Info)
 {
     public bool QueueHeld { get; init; }
+    public bool Rewound { get; init; }
+    public GatewayTodoState? TodoState { get; init; }
     public IReadOnlyDictionary<long, string> SubmissionIds { get; init; } = new Dictionary<long, string>();
+    public GatewayTranscriptCursor? OlderCursor { get; init; }
+    public IReadOnlySet<long> PreviewSequences { get; init; } = FrozenSet<long>.Empty;
+    public string? PartialAssistant { get; init; }
 }
 
 public sealed record GatewayPending(string AdmissionId, string InputId, string Text, string Status)
@@ -21,6 +34,7 @@ public sealed record GatewayPending(string AdmissionId, string InputId, string T
     public bool Steering { get; init; }
     public IReadOnlyList<string> Controls { get; init; } = [];
     public long? ExecutionGeneration { get; init; }
+    public int? AttachmentCount { get; init; }
 
     public GatewayReceipt AsReceipt(string sessionId) =>
         new(sessionId, InputId, AdmissionId, Status, null, ExecutionGeneration);
@@ -56,6 +70,9 @@ public sealed record GatewayEvent(string Type, string? SessionId, string Text, J
 {
     public IReadOnlyList<GatewayPending>? Pending { get; init; }
     public bool? QueueHeld { get; init; }
+    public GatewayTodoState? TodoState { get; init; }
+    public GatewayControlSnapshot? Control { get; init; }
+    public GatewaySubagentEvent? Subagent { get; init; }
     public bool IsQueueSettlement => Type == "message.complete" &&
         Payload.String("outcome") is "cancelled" or "steered" && ExecutionGeneration == null;
 }
@@ -67,9 +84,11 @@ public sealed class GatewayRpcException : Exception
         : base(Reason(error.String("message")) ?? Reason(error.Get("data").String("reason")) ?? "request_failed")
     {
         Code = error.Long("code");
+        Refusal = Message == "outcome_unknown" ? Message : Reason(error.Get("data").String("reason")) ?? Reason(error.String("message"));
     }
 
     public long? Code { get; }
+    internal string? Refusal { get; }
 
     internal static string? Reason(string? value) =>
         value is { Length: > 0 and <= 80 } && value.All(c => char.IsAsciiLetterOrDigit(c) || c == '_') ? value : null;
@@ -125,7 +144,11 @@ internal static class GatewayJson
             title = string.IsNullOrWhiteSpace(preview) ? "Untitled chat" : preview;
         return new GatewaySession(row.Require("session_id"), title, row.String("model"), row.String("cwd"),
             row.Time("last_active_at") ?? row.Time("started_at") ?? DateTimeOffset.UnixEpoch, row.Flag("running"),
-            checked((int)row.Number("message_count")), row.Flag("pinned"), row.String("source"), preview);
+            checked((int)row.Number("message_count")), row.Flag("pinned"), row.String("source"), preview)
+        {
+            Unread = row.Flag("unread"), LastReadAt = row.Time("last_read_at"), LastReply = row.String("last_reply"),
+            GitBranch = row.String("git_branch"), Workspace = row.String("workspace")
+        };
     }
 
     public static ChatMessage Message(JsonElement row)
@@ -145,12 +168,13 @@ internal static class GatewayJson
     public static bool Visible(JsonElement row) => row.String("display_kind") != "hidden" &&
         row.Get("display_metadata").String("presentation") != "hidden" && !row.Get("display_metadata").Flag("model_only");
 
-    static GatewayPending[] Pending(JsonElement value) =>
+    internal static GatewayPending[] Pending(JsonElement value) =>
         value.Items("pending").Where(Visible).Select(item => new GatewayPending(item.Require("admission_id"),
             item.Require("input_id"), item.String("text") ?? "", item.Require("status"))
         {
             Steering = item.Flag("steering"), Controls = item.Strings("controls"),
-            ExecutionGeneration = item.Long("execution_generation")
+            ExecutionGeneration = item.Long("execution_generation"),
+            AttachmentCount = item.Long("attachment_count") is >= 0 and <= int.MaxValue and { } n ? (int)n : null
         }).ToArray();
 
     public static void ReadSubmissionId(JsonElement row, Dictionary<long, string> ids)
@@ -184,7 +208,8 @@ internal static class GatewayJson
             value.Flag("running"), value.Number("revision"), value.Number("execution_generation"),
             value.Number("last_sequence"), value.Require("replay_epoch"), value.Require("subscription_id"), pending, info)
         {
-            QueueHeld = value.Flag("queue_held"), SubmissionIds = submissionIds
+            QueueHeld = value.Flag("queue_held"), SubmissionIds = submissionIds,
+            TodoState = GatewayTodoState.Parse(value.Get("todo_state"))
         };
     }
 
@@ -220,11 +245,11 @@ internal static class GatewayJson
             requestId is null ? payload.Number("execution_generation") : 0, payload, requestId is not null);
     }
 
-    public static GatewayEvent Event(JsonElement value, bool replayed)
+    public static GatewayEvent Event(JsonElement value, bool replayed, string? profileId = null)
     {
         var type = value.Require("type");
         var id = value.String("session_id");
-        var payload = value.Get("payload");
+        var payload = type == "btw.complete" ? default : value.Get("payload");
         var prompt = id is not null && type is "approval.request" or "clarify.request"
             ? Prompt(id, type.Split('.')[0], payload) : null;
         var text = type switch
@@ -233,6 +258,7 @@ internal static class GatewayJson
             "tool.complete" => payload.String("summary") ?? payload.String("result_text") ?? payload.Get("result").Text(),
             "message.start" => payload.String("user_text"),
             "error" => payload.String("message") ?? payload.String("error"),
+            _ when type.StartsWith("subagent.", StringComparison.Ordinal) => null,
             _ => prompt?.Text ?? payload.String("text") ?? payload.String("content") ?? payload.String("error")
         };
         return new GatewayEvent(type, id, text ?? "", payload, prompt,
@@ -240,7 +266,10 @@ internal static class GatewayJson
             value.Long("execution_generation") ?? payload.Long("execution_generation"), value.String("replay_epoch"), replayed)
         {
             Pending = type == "session.info" && payload.Get("pending").ValueKind == JsonValueKind.Array ? Pending(payload) : null,
-            QueueHeld = payload.Get("queue_held").ValueKind is JsonValueKind.True or JsonValueKind.False ? payload.Flag("queue_held") : null
+            QueueHeld = payload.Get("queue_held").ValueKind is JsonValueKind.True or JsonValueKind.False ? payload.Flag("queue_held") : null,
+            TodoState = type == "todo.updated" && !string.IsNullOrEmpty(id) ? GatewayTodoState.Parse(payload) : null,
+            Subagent = type.StartsWith("subagent.", StringComparison.Ordinal) ? SubagentWire.Event(type, value, id, profileId) : null,
+            Control = type == "session.control.update" ? GatewayControlWire.Event(value, id, profileId) : null
         };
     }
 }

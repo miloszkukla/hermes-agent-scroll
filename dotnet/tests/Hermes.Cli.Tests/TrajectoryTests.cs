@@ -190,6 +190,53 @@ public sealed class TrajectoryTests
     }
 
     [Fact]
+    public async Task PausedResearchKeepsDryRunsOfflineAndStopsBeforeModelRequests()
+    {
+        using var f = new CliFixture();
+        await f.Ok("pause", "--reason", "operator-private");
+        string input = Path.Combine(f.Root, "sample.jsonl");
+        string output = Path.Combine(f.Root, "new.jsonl");
+        File.WriteAllText(input, ResearchRecord());
+        string[] generate = ["trajectory", "generate", "--input", input, "--output", output];
+        string[] compress = ["trajectory", "compress", "--input", input, "--output", output,
+            "--target-max-tokens", "200", "--protect-last-n-turns", "2"];
+        foreach (var command in new[] { generate, compress })
+        {
+            await f.Ok([.. command, "--dry-run"]);
+            var result = await f.Run(command);
+            Assert.Equal(1, result.Code);
+            Assert.Contains("paused", result.Error);
+            Assert.DoesNotContain("operator-private", result.Error);
+            Assert.False(Path.Exists(output));
+        }
+        Assert.Empty(f.Requests);
+    }
+
+    [Fact]
+    public async Task ANewPauseCommitsTheCompletedShardAndResumeUsesTheRemainingPrompts()
+    {
+        using var f = new CliFixture();
+        string input = Path.Combine(f.Root, "source.jsonl");
+        string output = Path.Combine(f.Root, "dataset");
+        File.WriteAllText(input, "First\nSecond\n");
+        f.Answer = (_, _) =>
+        {
+            if (f.Requests.Count == 1) new DispatchPause(f.Profile).Engage();
+            return Task.FromResult(new ChatMessage("assistant", "Done."));
+        };
+        string[] command = ["batch", "generate", "--input", input, "--output", output, "--keep-unreasoned"];
+        var result = await f.Run(command);
+        Assert.Equal(1, result.Code);
+        Assert.Contains("paused", result.Error);
+        Assert.Single(Directory.GetFiles(output, "batch_*.jsonl"));
+        Assert.Single(f.Requests);
+        await f.Ok("resume");
+        await f.Ok([.. command, "--resume"]);
+        Assert.Equal(["First", "Second"], f.Requests.Select(r => r.Messages[^1].Content));
+        Assert.Equal(2, File.ReadAllLines(Path.Combine(output, "trajectories.jsonl")).Length);
+    }
+
+    [Fact]
     public async Task CompressionKeepsCompleteHeadAndTailToolExchangesAndSummarizesOnlyTheSanitizedMiddle()
     {
         using var f = new CliFixture();

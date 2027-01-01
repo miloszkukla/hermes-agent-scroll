@@ -12,6 +12,95 @@ public sealed partial class MainWindow
 
     private string DraftScope => _gateway?.ConnectionScope ?? "local";
 
+    private const string DraftChangedElsewhere =
+        "Another window changed this draft. Compare the two versions before continuing.";
+
+    private bool TrySaveEditor(ChatViewModel chat)
+    {
+        if (!_host.Store.TrySaveDraft(chat.Id!, chat.SavedText ?? "", chat.Draft))
+        {
+            chat.DraftConflict = true;
+            chat.Warning = DraftChangedElsewhere;
+            return false;
+        }
+        chat.SavedText = chat.Draft;
+        chat.DraftConflict = false;
+        if (chat.Warning == DraftChangedElsewhere) chat.Warning = null;
+        return true;
+    }
+
+    internal async Task CompareDraftsAsync(ChatViewModel chat)
+    {
+        if (chat.Remote || chat.ApiManaged || chat.Id is not { } id || !chat.DraftConflict) return;
+        var host = _host;
+        if (host.Store.Get(id)?.Draft is not { } saved)
+        {
+            MarkRemoved(chat);
+            await RecoverDraftAsync(chat, id);
+            return;
+        }
+        var mine = chat.Draft;
+        var sheet = new Sheet("Compare drafts", "Use mine", 620, 560);
+        sheet.Form.Children.Add(Ui.Label("Choose which text to keep for this conversation. Your attachments stay in this window. Nothing will be sent.", "muted"));
+        void Preview(string heading, string text)
+        {
+            sheet.Form.Children.Add(Ui.Label(heading, "section"));
+            sheet.Form.Children.Add(text.Length == 0 ? Ui.Label("Empty draft", "muted") : new SelectableTextBlock
+            {
+                Text = text, TextWrapping = Avalonia.Media.TextWrapping.Wrap
+            });
+        }
+        Preview("This window", mine);
+        sheet.Form.Children.Add(new Separator());
+        Preview("Saved draft", saved);
+        void Apply(string choice)
+        {
+            if (host != _host || chat.Id != id || chat.Draft != mine ||
+                !host.Store.TrySaveDraft(id, saved, choice))
+                throw new InvalidOperationException("The draft changed again. Close this comparison and reopen it to see the latest text.");
+            chat.SavedText = chat.Draft = choice;
+            chat.DraftConflict = false;
+            chat.Warning = null;
+        }
+        var useSaved = Ui.Button("Use saved", (_, _) =>
+        {
+            try { Apply(saved); sheet.Close(true); }
+            catch (Exception ex) { sheet.Fail(ex); }
+        }, "outline");
+        sheet.Actions.Children.Insert(1, useSaved);
+        sheet.Save = () => { Apply(mine); return Task.CompletedTask; };
+        await sheet.OpenAsync(this, sheet.Cancel, _lifetime.Token);
+    }
+
+    private async Task RecoverDraftAsync(ChatViewModel chat, string id)
+    {
+        var host = _host;
+        var review = new Sheet("Recover draft", "Move to new chat", 620, 480);
+        review.Form.Children.Add(Ui.Label("The original chat was deleted. Move just the unsent text and attachments to a new private chat on this device. Nothing will be sent.", "muted"));
+        review.Form.Children.Add(new SelectableTextBlock { Text = chat.Draft, TextWrapping = Avalonia.Media.TextWrapping.Wrap });
+        foreach (var file in chat.Files) review.Form.Children.Add(Ui.Label(file.Name, "section"));
+        string? recovered = null;
+        review.Actions.Children.Insert(0, Ui.Button("Discard", (_, _) => review.Close(true), "danger"));
+        review.Save = () =>
+        {
+            if (host != _host || _current != chat || chat.Id != id) throw new InvalidOperationException("The selected chat changed.");
+            var row = host.CreateChat("Recovered draft");
+            host.Store.SaveDraft(row.Id, chat.Draft);
+            if (chat.Files.Count != 0)
+                SavedInputs.Save(host.Profile, "local", [new("chat", row.Id, "", chat.Files.ToArray(), false)]);
+            recovered = row.Id;
+            return Task.CompletedTask;
+        };
+        if (!await review.OpenAsync(this, review.Cancel, _lifetime.Token) || host != _host || _current != chat) return;
+        chat.SavedText = chat.Draft = "";
+        chat.DraftConflict = false;
+        chat.Files.Clear();
+        _open.Remove(id);
+        ForgetTab(id);
+        if (recovered != null) await OpenAsync(recovered);
+        else if (_current == chat) await FreshAsync();
+    }
+
     private void RestoreInput(ChatViewModel chat)
     {
         if (chat.DraftChecked || chat.ApiManaged) return;
@@ -61,7 +150,7 @@ public sealed partial class MainWindow
         var (kind, id) = DraftKey(chat);
         bool unconfirmed = chat.Submitting || chat.Id != null && _submissions.ContainsKey(chat.Id) ||
             chat.RoomId != null && _rooms.GetValueOrDefault(chat.RoomId)?.PendingId != null;
-        return new SavedInput(kind, id, chat.Remote ? chat.Draft : "", chat.Files.ToArray(), unconfirmed,
+        return new SavedInput(kind, id, chat.Remote && !SideDraft(chat.Draft) ? chat.Draft : "", chat.Files.ToArray(), unconfirmed,
             !chat.Remote && chat.Id == null ? chat.Workspace : null);
     }
 
@@ -71,7 +160,7 @@ public sealed partial class MainWindow
         foreach (var chat in chats)
             if (chat.SavingInput is { } saving) await saving;
         foreach (var chat in chats) await SaveDraftAsync(chat);
-        var pending = chats.Where(c => c.Files.Count != 0 || c.Remote && c.Draft.Length != 0).ToArray();
+        var pending = chats.Where(c => c.Files.Count != 0 || c.Remote && c.Draft.Length != 0 && !SideDraft(c.Draft)).ToArray();
         if (pending.Length == 0)
             return !disconnect || !chats.Any(c => c.Busy) ||
                 await ConfirmAsync("Disconnect", "The gateway will keep running your active turns.", "Disconnect");

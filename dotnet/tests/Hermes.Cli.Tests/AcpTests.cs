@@ -74,6 +74,27 @@ public sealed class AcpTests
     }
 
     [Fact]
+    public async Task EditorInputCannotLiftLocalPauseOrRevealItsReason()
+    {
+        using var f = new CliFixture();
+        await using var editor = new Editor(f);
+        string sessionId = await editor.Start(f.Workspace);
+        await f.Ok("pause", "--reason", "operator-private");
+        var prompt = new { sessionId, prompt = new[] { new { type = "text", text = "/pause off" } } };
+        editor.Request(3, "session/prompt", prompt);
+        var error = (await editor.Reply(3)).GetProperty("error");
+        Assert.Equal(-32000, error.GetProperty("code").GetInt32());
+        Assert.Contains("paused", error.GetProperty("message").GetString());
+        Assert.DoesNotContain("operator-private", error.ToString());
+        Assert.True((await f.Ok("pause", "status", "--json")).Json.GetProperty("paused").GetBoolean());
+        Assert.Empty(f.Requests);
+        await f.Ok("resume");
+        editor.Request(4, "session/prompt", prompt);
+        Assert.Equal("end_turn", (await editor.Reply(4)).GetProperty("result").GetProperty("stopReason").GetString());
+        Assert.Equal("/pause off", Assert.Single(f.Requests).Messages[^1].Content);
+    }
+
+    [Fact]
     public async Task EditorCanOpenPromptResumeAndReplayWithoutPrivateMessages()
     {
         using var f = new CliFixture();

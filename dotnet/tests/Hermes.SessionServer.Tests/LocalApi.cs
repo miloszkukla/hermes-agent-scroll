@@ -4,6 +4,7 @@ using System.Threading.Channels;
 using Hermes.Application;
 using Hermes.Core;
 using Hermes.Gateway;
+using Hermes.Routines;
 using Hermes.Runtime;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Hosting;
@@ -31,7 +32,8 @@ internal sealed class LocalApi : IAsyncDisposable
         Host.Configure(new Preferences { Model = "scripted", Instructions = "private-instructions", Vision = true });
     }
 
-    internal async Task StartAsync(bool enableWorkspace = false, IReadOnlyList<string>? groupProfiles = null)
+    internal async Task StartAsync(bool enableWorkspace = false, IReadOnlyList<string>? groupProfiles = null,
+        RoutineScheduler? apiJobs = null, bool allowDelegation = false, string? workspaceOverride = null)
     {
         await StopAsync();
         Registry = new ApiSessionRegistry(Host);
@@ -45,7 +47,8 @@ internal sealed class LocalApi : IAsyncDisposable
                 context.Items[typeof(SessionServerEndpoints)] = true;
             await next();
         });
-        _owner = SessionServerEndpoints.MapSessionServer(_app, Host, Registry, enableWorkspace ? Workspace : null, groupProfiles);
+        _owner = SessionServerEndpoints.MapSessionServer(_app, Host, Registry,
+            workspaceOverride ?? (enableWorkspace ? Workspace : null), groupProfiles, apiJobs, allowDelegation);
         await _app.StartAsync(TestContext.Current.CancellationToken);
     }
 

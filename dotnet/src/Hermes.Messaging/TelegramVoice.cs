@@ -74,7 +74,7 @@ internal sealed partial class TelegramAdapter
     [GeneratedRegex(@"^voice/[A-Za-z0-9_-]{1,256}\.(?:oga|ogg|opus|mp3|m4a)\z", RegexOptions.CultureInvariant)]
     private static partial Regex VoicePath();
 
-    internal async Task<IncomingMessage> TranscribeAsync(IncomingMessage message, CancellationToken token)
+    internal async Task<IncomingMessage?> TranscribeAsync(IncomingMessage message, CancellationToken token, Func<bool>? isPaused = null)
     {
         // This runs after the inbox receipt is claimed and permissions are rechecked.
         if (message.Voice is not { } note || !Settings.Permits(message, BotId) ||
@@ -83,6 +83,7 @@ internal sealed partial class TelegramAdapter
 
         using var deadline = CancellationTokenSource.CreateLinkedTokenSource(token);
         deadline.CancelAfter(TimeSpan.FromSeconds(60));
+        if (MessagingHost.DispatchPaused(isPaused)) return null;
         var file = await CallAsync("getFile", new { file_id = note.FileId }, deadline.Token).ConfigureAwait(false);
         if (file.Text("file_unique_id") != note.UniqueId || !TelegramVoice.ValidSize(file) ||
             note.Size != null && file.Number("file_size") is long declared && declared != note.Size ||
@@ -91,6 +92,7 @@ internal sealed partial class TelegramAdapter
 
         // Only accept the cloud Bot API's relative voice path. Never follow a
         // user-supplied URL, read a local path, or forward bot authentication.
+        if (MessagingHost.DispatchPaused(isPaused)) return null;
         using var response = await Client.GetAsync($"https://api.telegram.org/file/bot{Settings.Token}/{path}",
             HttpCompletionOption.ResponseHeadersRead, deadline.Token).ConfigureAwait(false);
         long? expected = file.Number("file_size") ?? note.Size;
@@ -103,6 +105,7 @@ internal sealed partial class TelegramAdapter
         await using var stream = await response.Content.ReadAsStreamAsync(deadline.Token).ConfigureAwait(false);
         if (expected != null && expected != stream.Length)
             throw new InvalidDataException("Incomplete Telegram recording.");
+        if (MessagingHost.DispatchPaused(isPaused)) return null;
         string transcript = await speech.TranscribeAsync(route.Options, Path.GetFileName(path), stream, token).ConfigureAwait(false);
         if (string.IsNullOrWhiteSpace(transcript) || transcript.Contains('\0'))
             throw new InvalidDataException("Empty Telegram transcript.");

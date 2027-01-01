@@ -38,26 +38,33 @@ public sealed partial class SessionStore
             InsertMessage(tx, id, new StoredMessage(new("system", prompt), Visible: false, SummaryFor: 0));
     });
 
+    private const string TranscriptColumns = """
+        m.id, m.role, m.content, m.timestamp, m.tool_calls, m.tool_call_id, m.tool_name,
+        m.is_error, m.attachments, m.reasoning, m.active, m.visible, m.summary_for
+        """;
+
+    private static StoredMessage ReadStoredMessage(SqliteDataReader row)
+    {
+        long? summaryFor = row.IsDBNull(12) ? null : row.GetInt64(12);
+        var message = new ChatMessage(
+            row.GetString(1), row.GetString(2),
+            row.IsDBNull(4) ? null : JsonSerializer.Deserialize<ToolCall[]>(row.GetString(4)),
+            Text(row, 5), Text(row, 6), row.GetBoolean(7), summaryFor ?? row.GetInt64(0), Utc(row.GetInt64(3)),
+            row.IsDBNull(8) ? null : JsonSerializer.Deserialize<ChatAttachment[]>(row.GetString(8)), Text(row, 9));
+        return new StoredMessage(message, row.GetBoolean(10), row.GetBoolean(11), summaryFor);
+    }
+
     private IEnumerable<StoredMessage> Rows(SqliteTransaction tx, string id, string projection = "1")
     {
         using var select = Command(tx, $"""
-            SELECT m.id, m.role, m.content, m.timestamp, m.tool_calls, m.tool_call_id, m.tool_name,
-                   m.is_error, m.attachments, m.reasoning, m.active, m.visible, m.summary_for
+            SELECT {TranscriptColumns}
             FROM messages m JOIN sessions s ON s.id=m.session_id
             WHERE m.session_id=$id AND s.profile=$profile AND {projection}
             ORDER BY COALESCE(m.summary_for,m.id), m.id
             """, ("id", id), ("profile", Profile));
         using var row = select.ExecuteReader();
         while (row.Read())
-        {
-            long? summaryFor = row.IsDBNull(12) ? null : row.GetInt64(12);
-            var message = new ChatMessage(
-                row.GetString(1), row.GetString(2),
-                row.IsDBNull(4) ? null : JsonSerializer.Deserialize<ToolCall[]>(row.GetString(4)),
-                Text(row, 5), Text(row, 6), row.GetBoolean(7), summaryFor ?? row.GetInt64(0), Utc(row.GetInt64(3)),
-                row.IsDBNull(8) ? null : JsonSerializer.Deserialize<ChatAttachment[]>(row.GetString(8)), Text(row, 9));
-            yield return new StoredMessage(message, row.GetBoolean(10), row.GetBoolean(11), summaryFor);
-        }
+            yield return ReadStoredMessage(row);
     }
 
     public ChatMessage Append(string id, ChatMessage message) => AppendBatch(id, [message])[0];
@@ -65,9 +72,22 @@ public sealed partial class SessionStore
     public IReadOnlyList<ChatMessage> AppendBatch(string id, IReadOnlyList<ChatMessage> messages) =>
         AppendBatch(id, messages, null);
 
-    public IReadOnlyList<ChatMessage> AppendBatch(string id, IReadOnlyList<ChatMessage> messages, QueueClaim? queued) => Write(tx =>
+    public IReadOnlyList<ChatMessage> AppendBatch(string id, IReadOnlyList<ChatMessage> messages, QueueClaim? queued) =>
+        AppendBatch(id, messages, queued, null);
+
+    internal IReadOnlyList<ChatMessage> AppendBatch(string id, IReadOnlyList<ChatMessage> messages, QueueClaim? queued,
+        PromptPolicy? policy, string? queuedTitle = null) => Write(tx =>
     {
-        if (queued != null) ConsumeQueuedInput(tx, id, queued, messages);
+        if (queued != null) messages = ConsumeQueuedInput(tx, id, queued, messages);
+        if (queued != null && queuedTitle != null)
+        {
+            // A rejected input must not expose its text in an otherwise empty chat's title.
+            using var rename = Command(tx, """
+                UPDATE sessions SET title=$title WHERE id=$id AND profile=$profile AND title='New chat'
+                    AND NOT EXISTS (SELECT 1 FROM messages WHERE session_id=$id)
+                """, ("title", CleanTitle(queuedTitle)), ("id", id), ("profile", Profile));
+            rename.ExecuteNonQuery();
+        }
         using var update = Command(tx, "UPDATE sessions SET updated=$now WHERE id=$id AND profile=$profile",
             ("now", DateTimeOffset.UtcNow.UtcTicks), ("id", id), ("profile", Profile));
         if (update.ExecuteNonQuery() != 1)
@@ -75,6 +95,12 @@ public sealed partial class SessionStore
         var result = new ChatMessage[messages.Count];
         for (int i = 0; i < messages.Count; i++)
             result[i] = InsertMessage(tx, id, new StoredMessage(messages[i]));
+        if (policy != null)
+        {
+            if (result is not [{ Role: "system" }, { Role: "user" }])
+                throw new InvalidOperationException("A local prompt requires an opening system and user message.");
+            EnrollPrompt(tx, id, result[0].Sequence, policy);
+        }
         return result;
     });
 
@@ -145,6 +171,7 @@ public sealed partial class SessionStore
                 CheckBoundary(tx, id, sequence, active: false);
         }
         var copy = InsertSession(tx, BranchTitle(tx, source.Title), source.Workspace, source.Model, id, apiManaged: apiManaged);
+        if (!apiManaged && Route(tx, id) is { } route) Bind(tx, copy.Id, route);
         using var clone = Command(tx, """
             INSERT INTO messages(session_id, role, content, timestamp, tool_calls, tool_call_id, tool_name,
                                  is_error, attachments, reasoning, active, visible, summary_for)

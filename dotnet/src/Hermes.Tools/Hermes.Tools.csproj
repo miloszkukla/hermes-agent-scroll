@@ -7,11 +7,13 @@
     <InternalsVisibleTo Include="Hermes.SkillHub" />
     <InternalsVisibleTo Include="Hermes.Starmap" />
     <InternalsVisibleTo Include="Hermes.Learning" />
+    <InternalsVisibleTo Include="Hermes.Application" />
     <InternalsVisibleTo Include="Hermes.Server" />
     <InternalsVisibleTo Include="Hermes.Tools.Tests" />
     <ProjectReference Include="../Hermes.Core/Hermes.Core.csproj" />
     <ProjectReference Include="../Hermes.Documents/Hermes.Documents.csproj" />
     <ProjectReference Include="../Hermes.Context/Hermes.Context.csproj" />
+    <PackageReference Include="Microsoft.Data.Sqlite" Version="11.0.1" />
     <PackageReference Include="SkiaSharp" Version="3.119.4" />
     <PackageReference Include="SkiaSharp.NativeAssets.Linux" Version="3.119.4" />
     <PackageReference Include="YamlDotNet" Version="18.1.2" />

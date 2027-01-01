@@ -259,13 +259,18 @@ public sealed partial class CliApplication
         bool hasKey = device ? _host.Portal.IsSignedIn : settings.KeyVariable.Length == 0 ||
             !string.IsNullOrWhiteSpace(Environment.GetEnvironmentVariable(settings.KeyVariable));
         bool ready = hasModel && hasKey;
+        var pause = _host.Pause.Read();
+        if (_args.Command is "chat" or "ask" && !CanReviewLocalInput)
+            pause = pause with { Reason = null, EngagedAt = null };
         string credential = device ? hasKey ? "Nous Portal" : "Nous Portal (use --portal)" : settings.KeyVariable.Length == 0 ? "none" :
             settings.KeyVariable + (hasKey ? " (set)" : " (missing)");
         Print(new { profile = _host.Profile.Name, _host.Profile.Home, settings.Protocol, settings.BaseUrl, settings.Model,
-            settings.KeyVariable, hasKey, settings.Access, settings.ContextWindow, ready },
+            settings.KeyVariable, hasKey, settings.Access, settings.ContextWindow, ready,
+            paused = pause.IsPaused, pause.ProfilePaused, pause.GlobalPaused, pause.Reason, pause.EngagedAt },
             $"Profile    {_host.Profile.Name}\nHome       {_host.Profile.Home}\n" +
             $"Protocol   {settings.Protocol}\nEndpoint   {settings.BaseUrl}\n" +
-            $"Model      {(hasModel ? settings.Model : "(select one with model ID)")}\nCredential {credential}\nAccess     {settings.Access}");
+            $"Model      {(hasModel ? settings.Model : "(select one with model ID)")}\nCredential {credential}\nAccess     {settings.Access}\n" +
+            PauseText(pause));
         return check && !ready ? 1 : 0;
     }
 

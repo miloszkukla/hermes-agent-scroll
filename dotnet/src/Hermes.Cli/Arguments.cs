@@ -17,7 +17,7 @@ internal sealed class Arguments
     [
         "help", "version", "quiet", "verbose", "json", "yes", "no-stream", "interactive", "new", "wait", "all", "use",
         "read-only", "chat-only", "vision", "no-vision", "archived", "restore-workspace", "start", "recover",
-        "unread", "include-memory", "play", "no-color", "force-color",
+        "unread", "include-memory", "play", "no-color", "force-color", "allow-delegation",
         "paused", "catch-up", "create-if-missing", "gateway", "no-project-files", "triage",
         "apply", "no-provider", "no-identity", "no-memory", "no-skills", "no-sessions",
         "preview", "keep-unreasoned", "include-reasoning", "dry-run", "skip-missed", "run-now", "local-only", "portal", "include-lineage"
@@ -52,6 +52,7 @@ internal sealed class Arguments
         int.TryParse(raw, NumberStyles.None, CultureInfo.InvariantCulture, out int value) ? value :
         throw new ArgumentException($"--{name} requires a positive integer.");
     public bool StreamJson => Get("format") == "stream-json";
+    public bool GatewayActivity => Command == "gateway" && Action is "inbox" or "read" or "unread" or "todos" or "plan" or "controls" or "agents" or "tasks";
     public bool Json => Has("json") || Get("format") == "json";
     public bool Quiet => Has("quiet") || Json || StreamJson;
     public string? Resume => Get("resume") ?? Get("continue");
@@ -126,7 +127,10 @@ internal sealed class Arguments
         {
             if (result.Has("webhooks")) throw new ArgumentException("Use --webhooks FILE with serve or gateway run.");
             if (result.Has("a2a")) throw new ArgumentException("Use --a2a FILE with serve or gateway run.");
+            if (result.Has("allow-delegation")) throw new ArgumentException("Use --allow-delegation with serve or gateway run.");
         }
+        if (result.Has("allow-delegation") && !result.Has("workspace"))
+            throw new ArgumentException("Use --allow-delegation with an explicit --workspace DIR.");
         if (result.Has("source") && result.Command is not ("migrate" or "insights") &&
             !(result.Command == "skills" && result.Action is "browse" or "search" or "hub"))
             throw new ArgumentException("Use --source with insights, migrate, skills browse or skills search.");
@@ -139,9 +143,10 @@ internal sealed class Arguments
         result.ValidateSshGateway();
         if (result.Has("remote"))
         {
-            if (!(result.Command == "gateway" && result.Action is "discover" or "status" or "list" or "sessions" or "history" or "show" or "context" or "chat" or "" ||
+            if (!(result.GatewayActivity ||
+                result.Command == "gateway" && result.Action is "discover" or "status" or "list" or "sessions" or "history" or "show" or "context" or "chat" or "" ||
                 result.Command is "ask" or "chat" && result.Has("gateway")))
-                throw new ArgumentException("Use --remote URL with gateway discover, list, context or chat.");
+                throw new ArgumentException("Use --remote URL with gateway discover, list, context, inbox, read, unread, todos, controls, agents or chat.");
             foreach (var option in new[] { "origin", "port", "executable", "gateway-profile", "start", "recover" })
                 result.Exclusive("remote", option);
         }
@@ -171,14 +176,16 @@ internal sealed class Arguments
 
         bool alias = Command is "ask" or "chat" && Has("gateway");
         bool chat = alias || Command == "gateway" && Action is "" or "chat";
-        if (!alias && !(Command == "gateway" && Action is "" or "chat" or "status" or "list" or "sessions" or "show" or "history" or "context"))
-            throw new ArgumentException("Use --ssh TARGET with gateway status, list, show, context or chat.");
+        if (!alias && !GatewayActivity && !(Command == "gateway" && Action is "" or "chat" or "status" or "list" or "sessions" or "show" or "history" or "context"))
+            throw new ArgumentException("Use --ssh TARGET with gateway status, list, show, context, inbox, read, unread, todos, controls, agents or chat.");
         foreach (var key in Keys)
         {
             if (key is "ssh" or "remote-hermes" or "gateway-profile" or "port" or "start" or
                 "profile" or "home" or "help" or "version" or "quiet" or "verbose" or "json" or "format")
                 continue;
             if (alias && key == "gateway")
+                continue;
+            if (GatewayActivity && Action == "inbox" && key == "limit")
                 continue;
             if (chat && key is "oneshot" or "query" or "query-file" or "attach" or "resume" or "continue" or
                 "model" or "workspace" or "run-budget" or "no-stream" or "interactive")
@@ -225,8 +232,8 @@ internal sealed class Arguments
         bool choose = Has("project") || management && Action == "use";
         if (Has("folder") && !choose || Has("label") && !choose && !(management && Action is "add-folder" or "label"))
             throw new ArgumentException("Choose a project before selecting a member folder.");
-        if (Has("all") && !management && Command != "context" && !(Command is "routines" or "cron" && Action == "read"))
-            throw new ArgumentException("Use --all with context, project list or routines read.");
+        if (Has("all") && !management && Command is not ("context" or "pause" or "resume") && !(Command is "routines" or "cron" && Action == "read"))
+            throw new ArgumentException("Use --all with pause, resume, context, project list or routines read.");
         if (!management && (Has("primary") || Has("slug") || Has("use")))
             throw new ArgumentException("Use project options with the project command.");
     }

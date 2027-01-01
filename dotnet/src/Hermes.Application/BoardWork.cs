@@ -15,6 +15,7 @@ public sealed partial class AgentHost
         CancellationToken token, Action<string>? delta = null)
     {
         token.ThrowIfCancellationRequested();
+        Pause.EnsureRunning();
         var route = Settings;
         if (string.IsNullOrWhiteSpace(route.Model)) throw new InvalidOperationException("Choose a model before running a task.");
         if (workspace != null)
@@ -35,6 +36,7 @@ public sealed partial class AgentHost
             "The agent cannot edit files or run commands.\n\n" + prompt);
         if (!await approval(request, token).ConfigureAwait(false)) return null;
         token.ThrowIfCancellationRequested();
+        Pause.EnsureRunning();
         var chat = CreateChat("Task · " + TitleFrom(task.Title), workspace, route.Model);
         BoardAssignment owner;
         try { owner = dispatch.Start(chat.Id); }
@@ -46,7 +48,7 @@ public sealed partial class AgentHost
         }
         try
         {
-            var answer = await SendAsync(chat.Id, prompt, new TurnCallbacks(Delta: delta), cancellationToken: token,
+            var answer = await SendAdmittedAsync(chat.Id, prompt, new TurnCallbacks(Delta: delta), cancellationToken: token,
                 unattended: true, accessOverride: workspace == null ? AccessMode.Chat : AccessMode.ReadOnly,
                 workspaceOnly: true, expectedWorkspace: workspace, expectedSettings: route).ConfigureAwait(false);
             token.ThrowIfCancellationRequested();

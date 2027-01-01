@@ -4,19 +4,20 @@ The source target was [Hermes Agent on main at 3adeaf6](https://github.com/milos
 
 ## Release results
 
-The clean Linux x64 build used .NET SDK 11.0.101, runtime 11.0.1 and Avalonia 12.1.6. Restore and compilation ran with warnings treated as errors. All **2,950 tests** passed in **27 test projects**, including both optional gateway checks. There were no skipped tests or build warnings. Counts come from the individual Release TRX reports. Each data-driven case counts as one test.
+The clean Linux x64 build used .NET SDK 11.0.101, runtime 11.0.1 and Avalonia 12.1.6. Restore and compilation ran with warnings treated as errors. All **5,348 tests** passed in **28 test projects**, including both optional gateway checks. There were no skipped tests or build warnings. Counts come from the individual Release TRX reports. Each data-driven case counts as one test.
 
 | Test area | Passed | Test area | Passed | Test area | Passed |
 | --- | ---: | --- | ---: | --- | ---: |
-| A2A | 53 | Gateway | 145 | Runtime | 124 |
-| Application | 203 | History | 92 | Server | 143 |
-| Audio | 19 | Images | 67 | SessionServer | 47 |
-| Backup | 59 | Learning | 107 | SkillHub | 65 |
-| Board | 25 | Mcp | 40 | Speech | 77 |
-| Cli | 184 | Messaging | 320 | Starmap | 31 |
-| Code | 55 | Migration | 123 | Storage | 46 |
-| Context | 124 | Portal | 78 | Tools | 348 |
-| Desktop | 95 | Routines | 162 | Web | 118 |
+| A2A | 54 | History | 94 | Server | 197 |
+| Application | 891 | Images | 67 | SessionServer | 125 |
+| Audio | 19 | Learning | 112 | SkillHub | 65 |
+| Backup | 64 | LocalModels | 139 | Speech | 77 |
+| Board | 25 | Mcp | 54 | Starmap | 31 |
+| Cli | 432 | Messaging | 355 | Storage | 211 |
+| Code | 55 | Migration | 123 | Tools | 592 |
+| Context | 149 | Portal | 81 | Web | 118 |
+| Desktop | 168 | Routines | 181 |  |  |
+| Gateway | 451 | Runtime | 418 |  |  |
 
 ## Reproduce from source
 
@@ -65,14 +66,21 @@ XAML_MCP=1 dotnet run --project src/Hermes.Desktop -- --home /path/to/disposable
 - **Gateway** — Connected the Avalonia client to the original Python CLI and verified streamed replies, canonical history and group messages. Used local OpenSSH and an isolated SSH daemon with disposable keys for both native and original gateways. Unknown and changed host keys were rejected. Reconnect acquired a fresh grant, restored the session and left the owner running. Cancelling an IPv6 loopback upgrade closed its channel and both child processes.
 - **Data and services** — Exercised Python-to-native SQLite migration and export with paired tool calls, local HTTP and WebSocket requests, peer tasks, signed webhook retries, and MCP over stdio and HTTP. Messaging and external provider tests use test servers, protocol fixtures or simulated responses.
 
+### Main-branch parity checks
+
+- **Conversation recovery** — Compared large, compacted and resumed sessions with the pinned Python owner. Exercised two WebSocket viewers, stale prompt selection, rewind with a lost reply and reconnect, and a native server killed on both sides of the SQLite commit. Only the selected cut committed. The other viewer converged on the owner's transcript.
+- **Goals and loops** — Exercised goal and loop controls against the original owner. Killed a native CLI process during an active goal step and separately during evaluation. Reopening kept the charged attempt and required an explicit continuation. See [goals](Goals.md) and [the recovery drill](../scripts/CheckGoalRecovery.cs).
+- **Local models** — On Linux x64, used an external CPU build of llama.cpp b12969 and a 115,744-byte deterministic synthetic GGUF model. In the actual X11 desktop, inspected the model, approved the engine, received two replies and stopped it. In a terminal, checked refusal, engine loss, owner death and multiple requests. Verified denied or stale endpoints received no credentials. These exercises establish process and protocol behavior. The fixture cannot measure model quality, large-model capacity, GPU support or performance.
+- **Pause and resume** — While the desktop streamed a reply, engaged both root and profile holds from separate clients. Released one hold and verified the next draft stayed blocked under the other. Released the second, verified the draft remained in the composer and submitted it explicitly. The provider saw exactly two turns.
+- **Subagents** — Steered one child, cancelled its sibling and checked the two outcomes sent to the parent in a Linux desktop, a private terminal and a terminal connected to the native WebSocket server. An independent C# viewer reached the original Python owner's children after the parent went idle. It confirmed the instruction reached the intended task and that stale handles could not affect its successor. Separate storage probes killed the worker owner and observed interruption without replay.
+- **Side questions** — Used a synthetic provider and the original Python owner with both a new and an active conversation. The parent revision, admissions and message history stayed unchanged. A second authorized viewer on the original gateway received the question and reply. On the native owner, independent WebSocket clients verified requester-only delivery with no saved replay.
+
+- **Queues and interruption** · During a streamed Linux desktop reply, two follow-ups were added, reordered and edited. Stopping held both messages. After review they ran once in the new order. Linux terminal tests also exercised steering and held drafts with private and native gateway owners. A C# client replaced an input at the tail, steered a live reply, stopped it and rejected duplicate interruption on the original Python owner.
+- **Project plans** · The Linux terminal and desktop used a loopback provider that inspected a file. Requests advertised only `read_file` and `search_files`. Preview left the project unchanged. The approved Markdown under `.hermes/plans/` matched the reviewed bytes. Terminal paste and `--yes` did not bypass the save decision.
+- **Project changes** · A Linux desktop with a real Git fixture separated staged and unstaged edits to the same file, included an untracked file in the working and combined comparisons, and made no inference calls for `/diff`. Managed reader tests cover packed objects, nested excludes, metadata changes, hostile helper configuration, unsupported stores and partial results.
+
 ## Package checks and limits
 
-| Build | Checks |
-| --- | --- |
-| Linux x64 | Extracted both self-contained applications, exercised the CLI against an isolated streaming fixture and launched the native Avalonia desktop on X11. |
-| Windows x64 | Cross-published a ZIP and checked PE x64 launchers, runtime metadata, native libraries and documentation. No Windows execution. |
-| macOS arm64 | Cross-published a tar archive and checked the Mach-O arm64 executables, executable permissions, application bundle, property list, icon, runtime and native libraries. No macOS execution. |
-
-The binary archives contain both clients, guides and license notices. They have no developer signing certificate, installer, updater or macOS notarization. Release output was checked for debug symbols and XamlMcp. Use the SHA-256 manifest supplied with the archives to check their integrity.
+This source revision was built and run on Linux x64. Self-contained packages from older revisions do not contain the new features. Windows x64 and macOS arm64 runtime behavior remains unverified. To build the current applications from source, see [build and test](../README.md#build-and-test).
 
 No live provider accounts, production gateways or real message recipients were used. Physical audio hardware, cloud credentials, external service policies and platform signing were not validated. Integration checks verify the specific workflows described here. They do not establish full compatibility with every upstream command, extension, adapter or hosted service.

@@ -25,15 +25,19 @@ public static class HermesApi
 
     public static Task RunAsync(AgentHost host, string apiKey, int port = 8642,
         CancellationToken cancellationToken = default, string? approvedWorkspace = null,
-        IReadOnlyList<string>? groupProfiles = null, string? webhookConfig = null, string? a2aConfig = null) =>
-        RunCoreAsync(host, apiKey, port, cancellationToken, approvedWorkspace, groupProfiles, webhookConfig, a2aConfig: a2aConfig);
+        IReadOnlyList<string>? groupProfiles = null, string? webhookConfig = null, string? a2aConfig = null,
+        bool allowDelegation = false) =>
+        RunCoreAsync(host, apiKey, port, cancellationToken, approvedWorkspace, groupProfiles, webhookConfig,
+            a2aConfig: a2aConfig, allowDelegation: allowDelegation);
 
     internal static async Task RunCoreAsync(AgentHost host, string apiKey, int port,
         CancellationToken cancellationToken, string? approvedWorkspace = null,
         IReadOnlyList<string>? groupProfiles = null, string? webhookConfig = null, Action<Uri>? started = null,
-        string? a2aConfig = null, WebhookRoutes? preparedWebhooks = null)
+        string? a2aConfig = null, WebhookRoutes? preparedWebhooks = null, bool allowDelegation = false)
     {
         ArgumentNullException.ThrowIfNull(host);
+        if (allowDelegation && string.IsNullOrWhiteSpace(approvedWorkspace))
+            throw new ArgumentException("Choose a workspace before enabling gateway delegation.", nameof(approvedWorkspace));
         var keyHash = KeyHash(apiKey);
         if (port is < 0 or > 65535) throw new ArgumentOutOfRangeException(nameof(port));
         var webhooks = webhookConfig == null ? preparedWebhooks : WebhookRoutes.Load(webhookConfig, approvedWorkspace, keyHash);
@@ -64,9 +68,10 @@ public static class HermesApi
         app.Use((HttpContext context, RequestDelegate next) => AuthorizeAsync(context, next, keyHash, webhooks, turns, peers));
         Discovery.Map(app, host, turns, jobs, webhooks != null);
         SessionRoutes.Map(app, host, registry, turns);
-        TurnRoutes.Map(app, turns);
+        TurnRoutes.Map(app, turns, host.Pause.EnsureRunning);
         jobs.Map(app);
-        await using var gateway = SessionServerEndpoints.MapSessionServer(app, host, registry, approvedWorkspace, groupProfiles);
+        await using var gateway = SessionServerEndpoints.MapSessionServer(app, host, registry, approvedWorkspace, groupProfiles,
+            jobs.Scheduler, allowDelegation);
         await app.StartAsync(cancellationToken);
         using var stop = CancellationTokenSource.CreateLinkedTokenSource(app.Lifetime.ApplicationStopping, cancellationToken);
         var scheduler = jobs.Scheduler.RunAsync(stop.Token);
@@ -141,6 +146,7 @@ public static class HermesApi
                 return;
             }
             var error = ApiError.From(ex);
+            if (error.Paused) response.Headers["x-should-retry"] = "false";
             response.StatusCode = error.Status;
             await response.WriteAsJsonAsync(error.Body);
         }

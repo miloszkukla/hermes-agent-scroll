@@ -83,6 +83,15 @@ public sealed class TerminalTests
     }
 
     [Fact]
+    public void PrefilledEditDisplaysTabsWithoutLosingCursorPosition()
+    {
+        var frame = TerminalEditor.Layout("a\tb", 3, 80, 24, "edit");
+        Assert.Equal(["edit › a    b"], frame.Lines);
+        Assert.Equal(0, frame.Row);
+        Assert.Equal(13, frame.Column);
+    }
+
+    [Fact]
     public void EarlyUnixEnterSupportsMultilineAndSubmit()
     {
         var buffer = new PromptBuffer([], []);
@@ -127,7 +136,7 @@ public sealed class TerminalTests
         f.Answer = (request, _) => Task.FromResult(request.Messages.Last().Role == "tool"
             ? new ChatMessage("assistant", "Saved.")
             : new ChatMessage("assistant", "", [new("edit", "write_file", """{"path":"sample.md","content":"new"}""")]));
-        var response = await f.RunWith($"edit\ny\n/checkpoints\n/undo\n{answer}\n/quit\n", true, "chat", "--yes");
+        var response = await f.RunWith($"edit\ny\n/checkpoints\n/rollback\n{answer}\n/quit\n", true, "chat", "--yes");
         Assert.Equal(0, response.Code);
         Assert.Contains("sample.md", response.Out);
         Assert.Contains("rollback", response.Error);

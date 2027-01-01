@@ -22,6 +22,7 @@ public sealed partial class MainWindow
 
     internal async Task GatewayAsync()
     {
+        RequireStoppedModel();
         RequireStoppedApi();
         if (_gateway is { } current)
         {
@@ -139,6 +140,7 @@ public sealed partial class MainWindow
 
     internal async Task UseGatewayAsync(GatewayClient client, bool requiresTicket = false)
     {
+        RequireStoppedModel();
         if (_messagingTask is { IsCompleted: false })
             throw new InvalidOperationException("Stop messaging bots before switching connections.");
         await SaveDraftAsync(_current);
@@ -159,6 +161,7 @@ public sealed partial class MainWindow
                 chat.CanPost = false;
             }
             foreach (var question in _openQuestions.Values) question.Cancel();
+            _remoteCards?.Children.Clear();
             _current.Warning = "Disconnected. Reconnect from the gateway menu to check the last turn.";
             RefreshHeader();
         });
@@ -178,6 +181,7 @@ public sealed partial class MainWindow
         _tabs.Clear();
         _updatedTabs.Clear();
         _unreadReports = 0;
+        InboxUnread.IsVisible = false;
         _tabNames.Clear();
         Tabs.Children.Clear();
         _groupTimer.Stop();
@@ -195,6 +199,35 @@ public sealed partial class MainWindow
         Recent.ItemsSource = Pinned.ItemsSource = null;
     }
 
+    // Post the baseline before the gateway releases queued events to the UI dispatcher.
+    // Await the UI operation separately, without holding the gateway's projection lock.
+    private async Task<ChatViewModel?> MountChatAsync(GatewayClient client, string id, Func<bool>? current = null,
+        bool resetHistory = false)
+    {
+        var token = _lifetime.Token;
+        var installed = new TaskCompletionSource<ChatViewModel?>(TaskCreationOptions.RunContinuationsAsynchronously);
+        await client.ResumeRecentAsync(id, cancellationToken: token, beforeEvents: snapshot =>
+            Dispatcher.UIThread.Post(() =>
+            {
+                try
+                {
+                    if (token.IsCancellationRequested || _closing || _gateway != client || current?.Invoke() == false)
+                    {
+                        installed.TrySetResult(null);
+                        return;
+                    }
+                    if (resetHistory && _open.TryGetValue(snapshot.Id, out var chat))
+                    {
+                        chat.ShowLatest();
+                        chat.Following = true;
+                    }
+                    installed.TrySetResult(Apply(snapshot));
+                }
+                catch (Exception ex) { installed.TrySetException(ex); }
+            }));
+        return await installed.Task.WaitAsync(token);
+    }
+
     private ChatViewModel Apply(GatewaySnapshot snapshot)
     {
         if (!_open.TryGetValue(snapshot.Id, out var chat))
@@ -205,11 +238,20 @@ public sealed partial class MainWindow
         chat.Title = snapshot.Title;
         chat.Model = snapshot.Model;
         chat.Workspace = snapshot.Cwd;
+        SetRemotePlan(chat, snapshot.TodoState);
         chat.CanPost = true;
         chat.Busy = snapshot.IsRunning || !snapshot.QueueHeld && snapshot.Pending.Count > 0;
+        chat.WorkerVersion++;
+        chat.RemoteGeneration = snapshot.ExecutionGeneration;
+        if (snapshot.IsRunning && _gateway?.SupportsSubagents == true) chat.WorkerLabel = "Subagents";
+        if (snapshot.Rewound)
+        {
+            chat.ShowLatest();
+            chat.Following = true;
+        }
         chat.CanSteer = snapshot.IsRunning;
         UpdateQueue(chat, snapshot.Pending, snapshot.QueueHeld);
-        chat.Load(snapshot.Messages);
+        chat.LoadConnectedWindow(snapshot);
         // The gateway can finish before returning a direct-steer receipt. Main may
         // record the correction only in display_metadata, without a message.start.
         if (chat.Submitting && !_corrections.ContainsKey(snapshot.Id))
@@ -227,6 +269,7 @@ public sealed partial class MainWindow
         }
         foreach (var prompt in snapshot.Prompts)
             Run(() => RemotePromptAsync(_gateway!, chat, prompt));
+        if (chat == _current && _remoteCards != null) Run(() => LoadRemoteControlsAsync(chat));
         return chat;
     }
 
@@ -241,6 +284,7 @@ public sealed partial class MainWindow
         chat.Id = state.Id;
         chat.Model = state.Model;
         chat.Workspace = state.Cwd;
+        SetRemotePlan(chat, state.TodoState);
         _open[state.Id] = chat;
         AdoptDraftTab(chat);
         _fresh = null;
@@ -260,6 +304,8 @@ public sealed partial class MainWindow
         var client = _gateway ?? throw new InvalidOperationException("Connect to the gateway first.");
         var files = chat.Files.ToArray();
         var originalDraft = chat.Draft;
+        chat.ShowLatest();
+        chat.Following = true;
         chat.Busy = true;
         chat.Activity = "Submitting…";
         try
@@ -295,9 +341,7 @@ public sealed partial class MainWindow
             Acknowledge(chat, submission);
             if (receipt.Status == "terminal" && _gateway == client)
             {
-                var stored = await client.ResumeAsync(id, _lifetime.Token);
-                if (_gateway != client) return;
-                Apply(stored);
+                if (await MountChatAsync(client, id) == null) return;
                 if (receipt.Outcome is "failed" or "interrupted" or "cancelled")
                     chat.Warning = $"The submitted turn was {receipt.Outcome}.";
             }
@@ -346,6 +390,12 @@ public sealed partial class MainWindow
             return;
         }
         if (item.SessionId is not { } id || !_open.TryGetValue(id, out var chat)) return;
+        if (item.Subagent != null)
+        {
+            if (item.Type != "subagent.tool") chat.WorkerVersion++;
+            chat.WorkerLabel = "Subagents";
+            return;
+        }
         if (item.Prompt != null)
         {
             await RemotePromptAsync(client, chat, item.Prompt);
@@ -356,11 +406,18 @@ public sealed partial class MainWindow
             UpdateQueue(chat, item.Pending ?? chat.Pending, item.QueueHeld ?? chat.QueueHeld);
         switch (item.Type)
         {
+            case "session.control.update" when item.Control != null:
+                DrawRemoteControls(client, chat, item.Control);
+                break;
+            case "todo.updated" when item.TodoState != null:
+                SetRemotePlan(chat, item.TodoState);
+                break;
             case "session.snapshot" when item.Snapshot != null:
                 var restored = Apply(item.Snapshot);
                 if (_current == chat && restored != chat) Select(restored);
                 break;
             case "message.start":
+                chat.RemoteGeneration = item.ExecutionGeneration ?? chat.RemoteGeneration;
                 if (item.Payload.TryGetProperty("user_submission_id", out var input) && input.ValueKind == JsonValueKind.String)
                     AcknowledgeCorrection(chat, input.GetString()!);
                 chat.CanSteer = true;
@@ -391,11 +448,9 @@ public sealed partial class MainWindow
                 if (item.Payload.TryGetProperty("status", out var status) && status.GetString() is "error" or "interrupted")
                     chat.Warning = item.Payload.TryGetProperty("error", out var why) ? why.ToString() : "The turn was interrupted.";
                 // Resume the canonical transcript to pick up server row IDs and any deduplicated interim or queued state.
-                GatewaySnapshot snapshot;
-                try { snapshot = await client.ResumeAsync(id, _lifetime.Token); }
+                try { if (await MountChatAsync(client, id) == null) return; }
                 catch { chat.Busy = false; throw; }
                 if (_gateway != client) return;
-                Apply(snapshot);
                 MarkUpdated(chat);
                 await RefreshAsync();
                 break;
@@ -456,7 +511,10 @@ public sealed partial class MainWindow
         var id = await EnsureRemoteAsync(chat, client);
         var response = await client.SlashAsync(id, command, _lifetime.Token);
         string rendered = response.TryGetProperty("text", out var text) ? text.ToString()
-            : JsonSerializer.Serialize(response, new JsonSerializerOptions { WriteIndented = true });
+            : response.TryGetProperty("output", out var output) && output.ValueKind == JsonValueKind.String ? output.GetString()!
+            : response.TryGetProperty("goal_resume", out _) || response.TryGetProperty("type", out var kind) && kind.ToString() == "send"
+                ? "The gateway requested a follow-up. No prompt was sent. Check Chat activity before continuing."
+                : JsonSerializer.Serialize(response, new JsonSerializerOptions { WriteIndented = true });
         await ShowTextAsync(command.Split(' ')[0], rendered);
         if (chat == _current) await OpenAsync(id);
     }

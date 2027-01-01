@@ -49,6 +49,8 @@ When a run created a chat, the host records that chat's ID before sending the pr
 
 The first launch with an older native database adds eligible historical results as read. Earlier runs have no recorded chat IDs, so their links remain empty. Name changes apply to future runs. The inbox does not import the separate HTTP job store or jobs from another profile.
 
+The [API service](Server.md#scheduled-jobs) keeps its own inbox for jobs submitted through HTTP. Gateway clients without workspace access can share that inbox and its read flags. Each API link must match both the job's saved session ID and the session registry's original run ID.
+
 ## Choose a schedule
 
 | Input | Meaning |
@@ -89,6 +91,10 @@ Use `--jitter-seconds N` on a cron schedule to spread starts over up to 3,600 se
 ## Storage and recovery
 
 The native scheduler keeps prompts, schedules and results in `profiles/<profile>/routines.db` under the native data root. A shared SQLite transaction records a claim and advances the slot before Hermes calls the model. A local file lock distinguishes a live owner from an interrupted process. Two local schedulers can share a profile. Each scheduler runs up to four callbacks concurrently.
+
+If a completed callback encounters a temporary storage or lock error, the owner keeps its claim while it retries the result transaction up to three times. It keeps the original completion time and checks for cancellation before saving. No retry calls the agent or sends a report. A persistent failure leaves the run for interruption recovery.
+
+When a saved schedule or time zone becomes unavailable, the scheduler pauses the job and records one failure. The original slot and repeat budget remain available for repair. Edit the schedule or zone and review the next time before resuming. Unreadable definitions are skipped and reported as a scheduler health error. Other jobs can still run.
 
 After an unexpected exit, the next scheduler marks an abandoned attempt **Interrupted**. Scheduled attempts pause for review because effects may already have occurred. Inspect history before resuming or rearming. An early manual attempt leaves its future scheduled slot intact. Keep the profile on a local disk and protect the directory as private data.
 

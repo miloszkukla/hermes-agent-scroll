@@ -1,5 +1,6 @@
 <Project Sdk="Microsoft.NET.Sdk">
   <ItemGroup>
+    <InternalsVisibleTo Include="Hermes.SessionServer" />
     <ProjectReference Include="../Hermes.Context/Hermes.Context.csproj" />
     <PackageReference Include="Cronos" Version="0.13.0" />
     <PackageReference Include="Microsoft.Data.Sqlite" Version="11.0.1" />

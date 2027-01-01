@@ -35,6 +35,9 @@ public sealed partial class SessionStore : IDisposable
     private const int SchemaVersion = 1;
     private readonly Lock _gate = new();
     private readonly SqliteConnection _db;
+    private readonly string? _databasePath;
+    private readonly DatabaseIdentity _identity;
+    private bool _replaced;
     private bool _disposed;
 
     public string Profile { get; }
@@ -46,10 +49,16 @@ public sealed partial class SessionStore : IDisposable
         Profile = profile;
         string path = databasePath == ":memory:" ? databasePath : Path.GetFullPath(databasePath);
         if (path != ":memory:")
+        {
             PrepareFile(path);
+            _databasePath = path;
+            _identity = DatabaseIdentity.Read(path)
+                ?? throw new IOException("Use a regular conversation database without links.");
+        }
         _db = new SqliteConnection(new SqliteConnectionStringBuilder
         {
             DataSource = path,
+            Mode = path == ":memory:" ? SqliteOpenMode.Memory : SqliteOpenMode.ReadWrite,
             Pooling = false,
             ForeignKeys = true,
             DefaultTimeout = 5
@@ -58,6 +67,7 @@ public sealed partial class SessionStore : IDisposable
         try
         {
             _db.Open();
+            CheckIdentity();
             Initialize();
         }
         catch
@@ -70,24 +80,18 @@ public sealed partial class SessionStore : IDisposable
     private static void PrepareFile(string path)
     {
         string directory = Path.GetDirectoryName(path)!;
-        if (OperatingSystem.IsWindows())
-        {
-            Directory.CreateDirectory(directory);
-            return;
-        }
-
         const UnixFileMode user = UnixFileMode.UserRead | UnixFileMode.UserWrite;
-        Directory.CreateDirectory(directory, user | UnixFileMode.UserExecute);
+        if (OperatingSystem.IsWindows())
+            Directory.CreateDirectory(directory);
+        else
+            Directory.CreateDirectory(directory, user | UnixFileMode.UserExecute);
         if (File.Exists(path))
             return;
         try
         {
-            using var file = new FileStream(path, new FileStreamOptions
-            {
-                Mode = FileMode.CreateNew,
-                Access = FileAccess.Write,
-                UnixCreateMode = user
-            });
+            var options = new FileStreamOptions { Mode = FileMode.CreateNew, Access = FileAccess.Write };
+            if (!OperatingSystem.IsWindows()) options.UnixCreateMode = user;
+            using var file = new FileStream(path, options);
         }
         catch (IOException) when (File.Exists(path))
         {
@@ -197,14 +201,23 @@ public sealed partial class SessionStore : IDisposable
                 END;
                 """);
             schema.ExecuteNonQuery();
+            CreateRouteTable(tx);
+            ApiRewindSchema(tx);
+            PromptRevisionSchema(tx);
             using var projects = Command(tx, ProjectSchema);
             projects.ExecuteNonQuery();
+            PromptSchema(tx);
+            GoalSchema(tx);
+            LoopSchema(tx);
+            WorkerSchema(tx);
         });
     }
 
-    private const string SessionColumns = """
+    private static readonly string SessionColumns = SessionColumnsFor("");
+
+    private static string SessionColumnsFor(string roleFilter) => $"""
         s.id, s.title, s.workspace, s.model, s.created, s.updated, s.pinned, s.archived, s.parent, s.draft,
-        (SELECT COUNT(*) FROM messages WHERE session_id=s.id AND visible=1), s.input_tokens, s.output_tokens,
+        (SELECT COUNT(*) FROM messages m WHERE m.session_id=s.id AND m.visible=1{roleFilter}), s.input_tokens, s.output_tokens,
         EXISTS(SELECT 1 FROM api_managed WHERE session_id=s.id)
         """;
 
@@ -233,9 +246,10 @@ public sealed partial class SessionStore : IDisposable
 
     public SessionInfo? Get(string id) => Read(tx => Get(tx, id));
 
-    private SessionInfo? Get(SqliteTransaction tx, string id)
+    private SessionInfo? Get(SqliteTransaction tx, string id, bool conversationOnly = false)
     {
-        using var command = Command(tx, $"SELECT {SessionColumns} FROM sessions s WHERE s.id=$id AND s.profile=$profile",
+        var columns = conversationOnly ? ConversationColumns : SessionColumns;
+        using var command = Command(tx, $"SELECT {columns} FROM sessions s WHERE s.id=$id AND s.profile=$profile",
             ("id", id), ("profile", Profile));
         using var row = command.ExecuteReader();
         return row.Read() ? Session(row) : null;
@@ -276,6 +290,19 @@ public sealed partial class SessionStore : IDisposable
     public void SetWorkspace(string id, string? workspace) => Set(id, "workspace", workspace);
     public void SetModel(string id, string? model) => Set(id, "model", model);
     public void SaveDraft(string id, string draft) => Set(id, "draft", draft ?? "");
+
+    /// <summary>Save only a draft the editor actually observed. An identical value is an idempotent save.</summary>
+    public bool TrySaveDraft(string id, string expected, string draft) => Write(tx =>
+    {
+        var current = Require(tx, id);
+        if (current.ApiManaged)
+            throw new InvalidOperationException("Branch this shared API chat before saving a private draft.");
+        if (current.Draft == draft) return true;
+        if (current.Draft != expected) return false;
+        using var update = Command(tx, "UPDATE sessions SET draft=$draft WHERE id=$id AND profile=$profile AND draft=$expected",
+            ("draft", draft), ("id", id), ("profile", Profile), ("expected", expected));
+        return update.ExecuteNonQuery() == 1;
+    });
 
     private void Set(string id, string column, object? value) => Write(tx =>
     {
@@ -356,11 +383,30 @@ public sealed partial class SessionStore : IDisposable
         lock (_gate)
         {
             ObjectDisposedException.ThrowIf(_disposed, this);
+            CheckIdentity();
             using var tx = _db.BeginTransaction(deferred);
             T value = operation(tx);
+            CheckIdentity();
             tx.Commit();
             return value;
         }
+    }
+
+    private void CheckIdentity()
+    {
+        if (Replaced())
+            throw new IOException("The conversation database was moved or replaced. Reopen this profile and check the last turn before retrying.");
+    }
+
+    private bool Replaced()
+    {
+        if (_replaced) return true;
+        if (_databasePath == null || DatabaseIdentity.Read(_databasePath) == _identity) return false;
+        _replaced = true;
+        // A stale connection must not checkpoint its old log onto a replacement
+        // or unlink the replacement's WAL and shared index when it closes.
+        SQLitePCL.raw.sqlite3_db_config(_db.Handle!, SQLitePCL.raw.SQLITE_DBCONFIG_NO_CKPT_ON_CLOSE, 1, out _);
+        return true;
     }
 
     public void Dispose()
@@ -370,6 +416,8 @@ public sealed partial class SessionStore : IDisposable
             if (_disposed)
                 return;
             _disposed = true;
+            _workerLifetime?.Dispose();
+            Replaced();
             _db.Dispose();
         }
     }

@@ -8,14 +8,31 @@ This is the native Avalonia application. It shares local conversations, tools an
 
 Extract the archive for your platform. Open `desktop/Hermes.Desktop` on Linux, `desktop\Hermes.Desktop.exe` on Windows or `desktop/Hermes.app` on macOS. Leave the libraries next to the executable. The portable builds include .NET 11. You still need access to a model.
 
-1. Choose **Set up a model**. The first launch waits for your selection.
+1. Choose **Set up a model**. The first launch waits for your selection. Choose **Local server**, **Hosted service** or **Custom endpoint**.
 2. Select a provider preset. With Ollama running locally, the default address is `http://localhost:11434/v1`. Use **Load models** or enter the ID of an installed model. With LM Studio, start its local server first. For a hosted model, review the HTTPS address, protocol and variable name. A temporary key lasts for this app process. The [Nous Portal](Portal.md) option uses a device code.
-3. Save your changes. The composer shows the selected model. Choose **Chat only** from the shield menu and enter a question. Press **Enter** to send. Turn off **Press Enter to send** in **Settings → Behavior** if you prefer a multiline editor.
+3. Choose **Use model**. The composer shows the selected model and keeps any draft you typed before setup. Choose **Chat only** from the shield menu and enter a question. Press **Enter** to send. Turn off **Press Enter to send** in **Settings → Behavior** if you prefer a multiline editor.
 4. To work with files, open **Project**, choose a folder you trust and set the permission level. Try a read-only request such as “Which file defines the build, and how do I run the tests?” Expand a tool result to see what the model received.
 
-The model on an existing conversation can be changed through the composer or `/model`. Saving a new provider endpoint can send earlier messages and tool results to the new provider on subsequent turns. Open a fresh chat if you need to keep those contexts separate.
+![Local or hosted model setup](images/model-setup.png)
+
+Use the model selector or `/model` to change one chat. When the destination, protocol or key variable changes, **Review provider** shows the previous origin, the proposed URL and the model. A chat imported or restored without a known destination also needs review. **Switch provider** applies to this chat. Sending the next message can share previous messages, attachments and tool results. The draft stays in the composer until you send it. Open a fresh chat to keep those contexts separate.
 
 **Settings → Model → Fallback models** lets you configure [alternate providers](Fallbacks.md) for outages. You review each switch before any conversation content goes to the proposed destination. Use **Token prices** on the same tab for optional [cost estimates](Usage.md).
+
+## Local GGUF files
+
+Type `/local` in a chat on this device or choose **Settings → Model → Open a GGUF file**. On first use, the same action is under **Set up a model → Local server**. Use **Browse** to select a standalone model file and choose **Inspect file**. Inspection reads the GGUF metadata and tensor table. You can experiment with a smaller context and inspect again without starting an executable.
+
+![Desktop inspection of a synthetic GGUF model](images/gguf-inspection.png)
+
+On Linux, choose a trusted `llama-server` executable and select **Review launch**. Check the paths, executable digest, token limits and memory estimate. **Launch once** runs the selected program with your user permissions. A successful authenticated test generation opens a separate chat. A cancel or a failed check leaves your draft in its original conversation.
+
+- Use plain text. File references stay literal. This chat has no tools, project, attached files, scheduled continuation or provider fallback.
+- **Stop** interrupts an answer. **Stop model** ends the server process. If you navigate elsewhere, choose **GGUF ON** to return to the running chat.
+- The transcript stays in this profile. A new launch starts a new conversation. Sending saved history to a configured provider requires an explicit destination choice first.
+- The application checks one CPU process at a time per host. A launch needs Linux process and socket information. On other platforms, inspect a file or connect to a running local service using the provider settings.
+
+See [local model limits and terminal usage](LocalTerminal.md) for supported formats, memory estimates, process checks and cancellation.
 
 ## Appearance
 
@@ -25,9 +42,51 @@ Open **Settings → Behavior → Appearance** or enter `/theme`. Preview a palet
 
 ## Background work
 
+Use `/activity` to see the task list for the current conversation. `/goal` opens an editor for a standing objective and a turn limit. `/loop` opens a recurring check with an interval and an optional stop condition. Each run needs your approval. The desktop shows progress above the composer. Use **Manage goal**, **Manage loop** or **Stop** to pause. See [goals and recurring checks](Goals.md) for costs, stopping rules and recovery.
+
+Use `/agents` or `/tasks` to [inspect subagents](Subagents.md), send a correction to one worker or stop it while the others continue. **Activity → Subagent activity** opens the same view.
+
 Select **Settings → Behavior → Show Hermes in the system tray** to add a menu on desktops that support it. Use the menu to bring Hermes forward, minimize it, start a new chat, open the local routine inbox or quit. Minimizing keeps the application running and leaves the taskbar or Dock entry available. Closing the main window still exits. An open dialog takes priority over tray actions.
 
 An accent dot on an inactive tab means a direct chat turn ended while you were elsewhere. Open that tab to clear the dot. The tray tooltip reports counts without showing conversation titles or messages. The tray preference belongs to the current profile on this device.
+
+## Manage queued messages
+
+Type `/q` during a turn to see the next messages. `/q Explain the tests` adds a separate turn. To guide the current turn use `/s Focus on the tests` instead. `/stop` cancels the active reply and keeps queued private messages on hold. Type `/q hold` to finish the active reply and hold the rest.
+
+Use `/q edit 2 Explain the release process`, `/q move 2 1` or `/q rm 2` to change a waiting message. Numbering starts at 1. Changes to a private queue hold the remaining messages until you review the order, model and provider with `/q drain`. Editing plain text keeps approved file excerpts and attachments. A new workspace reference requires a new preview. If another window changes the order, open `/q` again before editing by number.
+
+![Reviewing held messages with an approved file excerpt](images/queue-commands.png)
+
+Native owners support ordered edits with server checks. An original main owner can move an edited message to the tail. Controls are limited to what that owner can safely apply. See the [command comparison](CommandParity.md#queue-input) for details.
+
+## Plan project work
+
+In a private project, enter `/plan Add a terminal command to export notes`. Omit the task to plan from recent conversation text. The selected model can read and search project files. Charges count toward this chat. The planner gets no command runner, background workers, plugins, write tools or automatic fallback. It can ask a clarifying question instead of proposing a file.
+
+Review the destination and full Markdown. **Save plan** creates a new file under `.hermes/plans/`. **Preview only** leaves the project unchanged. In **Read only** mode you get a preview directly. Copy the Markdown before closing the panel if you want to keep an unsaved plan. The proposal stays out of the parent conversation, its task list and its file history. Use `/activity` for the task list and [`/diff` for local changes](GitChanges.md). See the [terminal guide](TerminalPlan.md) for the corresponding workflow.
+
+![Review of the destination and generated Markdown](images/plan-approval.png)
+
+## Ask a side question
+
+In a saved direct chat, type `/btw Which build configuration did we choose?` or select **Activity → Ask a side question**. You can also use `/btw` alone to open an empty editor. The panel can answer while the main turn continues. A separate model request can incur charges. Use **Cancel question** or `/btw --cancel` to stop waiting without interrupting the main turn. Use `/stop` to interrupt the main turn itself.
+
+![Side answer beside an active conversation and a queued prompt](images/side-question.png)
+
+On this device, the panel uses the chat's reviewed provider. The model receives a limited snapshot of recent saved user and assistant messages. It receives no tools, unsent drafts, hidden prompts, raw tool results, reasoning, file attachments or streaming fragments. Avoid asking about uncommitted changes or output you have only seen in a tool card. A local GGUF session has one generation slot and cannot answer side questions. Pausing holds new side requests.
+
+The native client keeps the exchange out of saved messages. Usage counts towards the parent. Copy anything you need before closing the panel or switching chats. A native WebSocket server directs the answer to the requesting tab. Other gateways can broadcast the exchange to viewers of the same chat. For those owners, review the question and choose **Ask on gateway**. Closing a panel stops waiting, and a remote provider can still finish. Reconnection never resends a question.
+
+## Pause new work
+
+Select the pause icon in the bottom right, or use **Ctrl+K → Pause or resume local work**. Choose this agent or all agents in the current Hermes home. Only your local clients see the optional note. Keep secrets out of it. A **Paused** indicator stays visible while either pause applies.
+
+![Choose the scope and add an optional local note](images/pause-work.png)
+
+Type `/pause` or `/pause Reviewing changes` in a private chat, including while a reply is streaming. Use `/pause status` to review and `/pause off` to clear only the current profile’s pause. Type `//pause` to send literal text. You can also use [the terminal](TerminalPause.md) when a dialog is open.
+
+An admitted turn may finish, including tools and permission prompts. Use **Stop** to interrupt it. New messages stay in the composer. Queued work, loops and goals held by the pause require a separate review. Scheduled routines can run on their next check once both pauses are clear. A connected gateway has its own operator. Select **Held** in a group chat to inspect the exact waiting messages before allowing the group to continue.
 
 ## Files and permissions
 
@@ -47,11 +106,23 @@ The right rail opens the file browser, command runner, Git changes, web sources,
 
 ![File edit awaiting a decision](images/approval.png)
 
-`/checkpoints` lists recent file-tool edits in the current live session. `/undo` proposes restoring the latest one. Review the diff again. Checkpoints are temporary and do not cover shell commands, Python programs or changes made by other applications. Keep important work under version control.
+`/checkpoints` or `/rollback` lists recent file-tool edits in this live session. `/rollback 1` proposes restoring the latest one. A replacement file, intervening hand edit or unavailable workspace blocks restoration. Review the diff again. Checkpoints are temporary and do not cover shell commands, Python programs or changes made by other applications. Keep important work under version control.
 
 Use `/file-history` or `/file-history src/App.cs` to inspect the differences for one file. Compare the earlier and later versions or save an older revision to a **new** project file. Review the approval before writing. If the file changed independently, Hermes can block a restore to protect your edits.
 
 ## Conversations, tabs and drafts
+
+Long conversations open at the latest page. Select **Earlier** to read further back. The initial local page is limited to 80 messages and 3 MiB of stored fields. For a very large local message, use **Load full message** before editing or copying. The model still gets its own [active context](Context.md). Display pages never trim a conversation on disk.
+
+**Find in chat** searches saved local user, assistant and tool messages, including older pages. A match can open a separate window of history inside the conversation. Use **Earlier**, **Newer** and **Back to latest** to navigate. Incoming replies continue in the live transcript. A connected search includes the messages loaded from that gateway.
+
+![An older local search result with navigation back to the live chat](images/history-search.png)
+
+If another local client owns a turn, each visible pane follows newly committed messages, tool receipts and usage. You can still compose while the owner handles live tokens and approvals. Sending becomes available once the owner releases the chat. The plan in **Chat activity** survives restarts, branching and changes to tool permissions. Background commands belong to the window that started them.
+
+If another window saved different text, choose **Compare drafts** to keep your version or use the saved text. A second change during comparison asks you to review again. If a chat disappears while you have a draft, **Recover draft** moves just the unsent text and attachments to a new private chat.
+
+![Review two versions of an unsent draft](images/draft-conflict.png)
 
 - Use the conversation menu to pin, rename, branch, export, archive or remove a chat. Archived conversations can be restored. **Edit in a new branch** starts a copy before the selected prompt. `/retry` resends the last prompt in a new branch and may incur a separate charge.
 - Open a second local conversation with **Split chats**. Each pane has its own composer and streaming turn. Selecting a pane changes the active tools and shortcuts. Narrowing the window collapses the split and preserves the conversations in tabs.
@@ -63,7 +134,35 @@ Use `/file-history` or `/file-history src/App.cs` to inspect the differences for
 
 ![Side-by-side local conversations](images/split.png)
 
+## Return to an earlier prompt
+
+Use **Esc twice** in an idle chat or type `/rewind` to choose a prompt. The picker covers the saved conversation, including prompts outside the current page. It skips automatic goal and loop messages. Prompt numbers start at 1. The newest prompt appears first.
+
+![Choosing an earlier prompt in a desktop chat](images/prompt-history.png)
+
+| Command | Private chat behavior |
+| --- | --- |
+| `/undo` or `/undo 2` | Reopen the most recent prompt or count back two prompts. A count larger than the history selects the first. |
+| `/rewind 2` | Edit the second prompt from the beginning. Cancel to leave the chat untouched. |
+| `/rewind fork 2` | Open the second prompt directly in a new branch. |
+| `/retry` | Repeat the last saved prompt in a branch. Reusing an attached workspace snapshot needs a fresh review. |
+| `/rollback` | Inspect a file checkpoint. Conversation commands never reverse filesystem changes. |
+
+The branch includes the messages before your selection. The original conversation, draft and attachments stay in place. The selected prompt and its saved attachments appear in the new composer. Editable file references use a fresh preview on the next send. The extra leading slash in a restored `//command` makes it ordinary text. Remove the first slash only if you mean to run a command.
+
+![Editing a prompt without sending](images/rewind-editor.png)
+
+**Connected chats** use their owner's shared history. Finish active turns and clear your draft and attachments first. Review the selected text and the number of turns before confirming. Rewind removes the selected prompt and later turns for everyone. Only intact text prompts are eligible. The picker lists up to 200 recent eligible prompts. A numbered undo beyond the available history is refused. Use **Branch from here** on an earlier reply to preserve the shared conversation.
+
+![Confirmation before changing gateway history](images/gateway-rewind.png)
+
+An interrupted rewind may already have taken effect. Reconnect to the same gateway in this window and use `/undo` to check the retained request. Once the gateway confirms the change, Hermes puts the prompt in the composer. Connected `/retry` asks separately before sending it again. A new process has no retained request. After a restart, inspect the transcript before asking for another rewind.
+
 ## Attachments, speech and images
+
+For specific project text, type `@file:` or `@folder:`. Tab accepts a path suggestion. A range like `@file:src/Program.cs:4-15` includes only those lines. Review the [workspace snapshot](WorkspaceReferences.md) before sending or queuing. Expand **Workspace snapshot** in the transcript to see the saved contents. **Edit in a new branch** starts from the original question for a fresh read. `/retry` asks to reuse the saved copy even if the file no longer exists.
+
+![Workspace review showing the destination and selected lines](images/workspace-preview.png)
 
 Drop files on the window or use **+**. Each turn accepts up to five files. Inputs are limited to 5 MiB per file and 256 KiB of extracted UTF-8 text. Text-layer PDFs, supported Office documents, notebooks and text files are read locally. For PNG, JPEG, GIF or WebP input, choose a vision-capable model and enable image input. Click an attachment to review it or remove it before sending. **Ctrl+Shift+V** imports a clipboard image on demand.
 
@@ -91,6 +190,12 @@ Use **Agents** to create or switch profiles or [import a profile](Migration.md).
 A separate subagent model can be configured in **Settings → Subagents**. Subagents receive their individual task and permitted read access. **Connections** configures web, MCP and [A2A peers](A2A.md). [Python execution](Code.md) requires an explicit interpreter, local project, Terminal tools and approval.
 
 ## Connect to a gateway
+
+Use `/controls` or **Activity** to inspect [gateway-owned goals, loops and heartbeats](Goals.md#connected-conversations). Check the displayed owner and task before making a change. Supporting owners can also supply earlier pages while the current reply streams.
+
+![Connected session controls](images/gateway-controls.png)
+
+Open **Chat activity** or enter `/activity` to follow the connected chat’s plan. The **Gateway inbox** (`/inbox`) shows available scheduled deliveries for that connection. Search or filter recent entries, open a linked chat or mark an entry read or unread. Other viewers see the changed status. A workspace-only native gateway does not expose a job inbox. Return to this device to read your personal routines.
 
 The plug button opens the gateway connection dialog. Inspect the destination before supplying a credential. The remote owner controls the sessions and tools. Use the same menu to reconnect or return to this device.
 
@@ -123,6 +228,7 @@ On macOS use Command in place of Ctrl. The command center and slash suggestions 
 | Ctrl+O, Ctrl+Shift+V | Choose a project or paste a clipboard image |
 | Shift+Enter, Ctrl+Enter | Insert a line break or send |
 | Ctrl+G, Esc | Steer a running turn, or dismiss the active panel before stopping a turn |
+| Esc twice | Choose an earlier prompt in an idle chat |
 
 ## Start with a chosen profile
 

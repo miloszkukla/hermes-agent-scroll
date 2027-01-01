@@ -28,14 +28,45 @@ public sealed partial class GatewayClient : IAsyncDisposable
 
     static readonly object Identity = new { name = "hermes-dotnet", kind = "desktop" };
 
-    sealed class SessionState(GatewaySnapshot snapshot)
+    sealed class SessionState(GatewaySnapshot snapshot, bool summaryOnly, TranscriptWindow? history, GatewayRewindOwner owner,
+        object connectionIdentity)
     {
         public readonly string Id = snapshot.Id;
+        public readonly object ConnectionIdentity = connectionIdentity;
+        public readonly GatewayRewindOwner Owner = owner;
+        public object RewindMount = new();
+        public (long Revision, long Generation, string Epoch, long Sequence)? RewindBaseline;
+        public readonly bool SummaryOnly = summaryOnly;
+        public readonly TranscriptWindow? History = history;
         public readonly string Subscription = snapshot.SubscriptionId;
         public readonly string Epoch = snapshot.ReplayEpoch;
         public long Sequence = snapshot.LastSequence;
         public long Generation = snapshot.ExecutionGeneration;
         public long Revision = snapshot.Revision;
+        public GatewayTodoState? TodoState = snapshot.TodoState;
+        public readonly object SubagentMount = new();
+        public readonly SemaphoreSlim SubagentAccess = new(1, 1);
+        public long IncomingGeneration = snapshot.ExecutionGeneration;
+        public string? CheckingSubagent;
+        public readonly Queue<string> SideTasks = new();
+        public readonly SemaphoreSlim ControlAccess = new(1, 1);
+        public GatewayControlSnapshot? Control;
+        public long ControlIncoming;
+        public long ControlVersion;
+        public WeakReference<GatewayControlResult>? GoalResume;
+        public bool QueueHeld = snapshot.QueueHeld;
+        public readonly GatewayQueueProjection Queue = new(snapshot);
+        long _queueSequence = snapshot.LastSequence;
+
+        public void QueueState(long sequence, bool held)
+        {
+            lock (this)
+            {
+                if (sequence <= _queueSequence) return;
+                _queueSequence = sequence;
+                QueueHeld = held;
+            }
+        }
 
         public void Advance(long? generation, long? revision)
         {
@@ -120,7 +151,28 @@ public sealed partial class GatewayClient : IAsyncDisposable
             if (local is not null)
                 dial = await local.AttachAsync(reconnect, cancellationToken).ConfigureAwait(false);
             ArgumentNullException.ThrowIfNull(dial);
-            var connection = new GatewayConnection(local as SshGateway);
+            var connection = new GatewayConnection(local as SshGateway)
+            {
+                SessionChanging = frame =>
+                {
+                    ObserveRewindFence(frame);
+                    ObserveSideFence(frame);
+                    ObserveQueueFence(frame);
+                },
+                SubagentChanging = ObserveSubagentFence,
+                SideArriving = SideArriving,
+                SideClosed = owner => RetireSideQuestions(connection: owner),
+                ControlArriving = id =>
+                {
+                    if (_sessions.TryGetValue(id, out var state))
+                        Interlocked.Increment(ref state.ControlIncoming);
+                },
+                HoldArriving = (id, epoch, sequence) =>
+                {
+                    if (_sessions.TryGetValue(id, out var state) && epoch == state.Epoch)
+                        state.QueueState(sequence, true);
+                }
+            };
             try
             {
                 await connection.ConnectAsync(dial.Endpoint, dial.Ticket, cancellationToken, dial.ProxyHeaders).ConfigureAwait(false);
@@ -128,11 +180,19 @@ public sealed partial class GatewayClient : IAsyncDisposable
                 var runtime = await connection.RequestAsync("runtime.describe", null, cancellationToken).ConfigureAwait(false);
                 var profile = runtime.Require("profile_id");
                 var instance = runtime.Require("instance_id");
+                if (reconnect && (ProfileId != profile || InstanceId != instance))
+                    InvalidateEdits();
                 if ((dial.ProfileId != null && dial.ProfileId != profile) || (dial.InstanceId != null && dial.InstanceId != instance) ||
                     (reconnect && ProfileId != profile))
                     throw new InvalidDataException("Gateway profile or owner changed during attachment.");
 
                 var features = runtime.Strings("capabilities");
+                connection.TranscriptPaging = features.Contains("session-transcript-v1");
+                connection.NativeSubagents = features.Contains("dotnet-session-subagents-v1");
+                if (connection.NativeSubagents) connection.SubagentReads = 1;
+                connection.NativeSideQuestions = features.Contains("dotnet-session-btw-v1");
+                connection.NativeQueue = features.Contains("dotnet-session-queue-v1");
+                if (connection.NativeSideQuestions) connection.SideQuestions = 1;
                 _picker = features.Contains("session-list-picker-v1");
                 _clientIdentity = features.Contains("client-identity-v1");
                 _sessionIdentity = features.Contains("session-client-v1");
@@ -173,11 +233,20 @@ public sealed partial class GatewayClient : IAsyncDisposable
     {
         var connection = Interlocked.Exchange(ref _connection, null);
         if (connection is not null)
+        {
+            RetireSideQuestions(connection: connection);
             await connection.DisposeAsync().ConfigureAwait(false);
+        }
         if (_events is not null)
             await _events.ConfigureAwait(false);
         _events = null;
         _prompts.Clear();
+        foreach (var state in _sessions.Values)
+            lock (state)
+            {
+                state.Control = null;
+                state.History?.Invalidate();
+            }
     }
 
     public async ValueTask DisposeAsync()
@@ -189,10 +258,10 @@ public sealed partial class GatewayClient : IAsyncDisposable
                 return;
             _disposed = true;
             await CloseAsync().ConfigureAwait(false);
+            InvalidateEdits();
             _local = null;
             _endpoint = null;
             _sessions.Clear();
-            _edits.Clear();
         }
         finally
         {

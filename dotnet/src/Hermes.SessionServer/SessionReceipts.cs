@@ -40,6 +40,14 @@ public sealed partial class ApiSessionRegistry
             cancel.Transaction = transaction;
             if (cancel.ExecuteNonQuery() != 1) throw new RpcFault("admission_started");
         }
+        var receipt = InsertAdmission(sessionId, submissionId, signature, transaction);
+        SaveHeld(sessionId, receipt.AdmissionId, payload, transaction);
+        transaction.Commit();
+        return receipt;
+    }
+
+    Receipt InsertAdmission(string sessionId, string submissionId, string signature, SqliteTransaction transaction)
+    {
         var admissionId = Guid.NewGuid().ToString("N");
         using var insert = Command("""
             INSERT INTO admissions(id,session_id,submission_id,signature,epoch,status)
@@ -48,8 +56,6 @@ public sealed partial class ApiSessionRegistry
             ("signature", signature), ("epoch", Epoch));
         insert.Transaction = transaction;
         var sequence = (long)insert.ExecuteScalar()!;
-        SaveHeld(sessionId, admissionId, payload, transaction);
-        transaction.Commit();
         return new Receipt(sessionId, admissionId, submissionId, signature, sequence, Epoch, "queued", null, null);
     }
 
@@ -123,9 +129,14 @@ public sealed partial class ApiSessionRegistry
         insert.ExecuteNonQuery();
     }
 
-    internal Dictionary<long, string> InputRows(string id)
+    internal Dictionary<long, string> InputRows(string id, IEnumerable<long>? page = null)
     {
-        using var select = Command("SELECT row_id,submission_id FROM input_rows WHERE session_id=$id", ("id", id));
+        using var select = page == null
+            ? Command("SELECT row_id,submission_id FROM input_rows WHERE session_id=$id", ("id", id))
+            : Command("""
+                SELECT row_id,submission_id FROM input_rows
+                WHERE session_id=$id AND row_id IN (SELECT value FROM json_each($page))
+                """, ("id", id), ("page", JsonSerializer.Serialize(page)));
         using var rows = select.ExecuteReader();
         var inputs = new Dictionary<long, string>();
         while (rows.Read()) inputs.Add(rows.GetInt64(0), rows.GetString(1));
@@ -164,6 +175,16 @@ public sealed partial class ApiSessionRegistry
         update.Transaction = transaction;
         update.ExecuteNonQuery();
         transaction.Commit();
+    }
+
+    // Admission of a child correction changes no parent revision. Retain the answer,
+    // never the correction text. An uncommitted outcome remains unknown after a crash.
+    internal void FinishWorkerSteer(string id, string request, string status)
+    {
+        using var update = Command("""
+            UPDATE edits SET result=$result WHERE session_id=$id AND request_id=$request AND result IS NULL
+            """, ("id", id), ("request", request), ("result", JsonSerializer.Serialize(new { status })));
+        if (update.ExecuteNonQuery() != 1) throw new RpcFault("outcome_unknown");
     }
 }
 

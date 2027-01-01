@@ -2,17 +2,25 @@ using System.Threading.Channels;
 using Hermes.Application;
 using Hermes.Core;
 using Hermes.Runtime;
+using Hermes.Storage;
 
 namespace Hermes.Cli;
 
 public sealed partial class CliApplication
 {
-    private async Task<string> NativeTurnAsync(string id, string text, string? model,
-        IReadOnlyList<ChatAttachment>? attachments, TurnCallbacks callbacks, CancellationToken token)
+    private async Task<string> NativeTurnAsync(Conversation chat, string id, string text, string? model,
+        IReadOnlyList<ChatAttachment>? attachments, TurnCallbacks callbacks, CancellationToken token,
+        QueueClaim? queued = null, Preferences? expectedSettings = null)
     {
+        string Complete(ChatMessage answer)
+        {
+            if (answer.IsError) chat.Permit = null;
+            return answer.Content;
+        }
+
         if (_editor is not { } editor)
-            return (await _host.SendAsync(id, text, callbacks, attachments, token,
-                unattended: !CanAsk, modelOverride: model)).Content;
+            return Complete(await _host.SendAsync(id, text, callbacks, attachments, token,
+                unattended: !CanAsk, modelOverride: model, expectedSettings: expectedSettings, queued: queued));
 
         // Only this event loop touches the live terminal. In particular a pending steering key read
         // is handed to the approval editor, never allowed to race it for an answer.
@@ -21,6 +29,35 @@ public sealed partial class CliApplication
         var events = Channel.CreateUnbounded<Func<Task>>(new() { SingleReader = true });
         var receipts = new List<Task>();
         void Post(Action action) => events.Writer.TryWrite(() => { action(); return Task.CompletedTask; });
+
+        var updates = new WorkerUpdates(diagnostics);
+        int refresh = 0;
+        void Changed(string sessionId)
+        {
+            if (sessionId != id || Interlocked.Exchange(ref refresh, 1) != 0) return;
+            Post(() =>
+            {
+                Interlocked.Exchange(ref refresh, 0);
+                updates.Show(NativeWorkers(id, history: false).Workers, chat.WatchWorkers);
+            });
+        }
+
+        async Task DeliveryToWorkerAsync(string worker, Task<bool> delivered)
+        {
+            bool received = await delivered;
+            Post(() => diagnostics.WriteLine($"\nWorker {worker}   " +
+                (received ? "Steering note delivered." : "Steering note was not delivered.")));
+        }
+
+        void Workers(string arguments)
+        {
+            try
+            {
+                NativeWorkerCommand(chat, WorkerCommand.Parse(arguments),
+                    (worker, delivery) => receipts.Add(DeliveryToWorkerAsync(worker, delivery)));
+            }
+            catch (Exception ex) when (ex is not OutOfMemoryException) { diagnostics.WriteLine(SafeError(ex)); }
+        }
 
         async Task<T> Ask<T>(Func<Task<T>> read, CancellationToken ct)
         {
@@ -48,28 +85,57 @@ public sealed partial class CliApplication
 
         async Task ComposeAsync(char first)
         {
-            diagnostics.WriteLine("\nUse /steer TEXT and press Enter. Output resumes after this line.");
+            diagnostics.WriteLine("\nUse /steer TEXT, /q TEXT, /stop, /btw QUESTION, /agents or /pause and press Enter. Output resumes after this line.");
             string? line = await editor.ReadAsync(lifetime.Token, "add", first == '/' ? "/" : "/steer ");
             if (string.IsNullOrWhiteSpace(line))
                 return;
-            if (!line.StartsWith("/steer ", StringComparison.OrdinalIgnoreCase))
+            var (command, argument) = SplitCommand(line);
+            if (command == "/plan")
             {
-                editor.SaveDraft(line);
+                diagnostics.WriteLine("Wait for this reply and the pending queue to finish before using /plan.");
+                return;
+            }
+            if (command == "/btw")
+            {
+                await SideQuestionAsync(chat.Questions, id, argument, model: model, active: true);
+                return;
+            }
+            if (command is "/agents" or "/tasks")
+            {
+                Workers(argument);
+                return;
+            }
+            if (command == "/pause")
+            {
+                try
+                {
+                    PauseSlash(argument, active: true);
+                    if (_host.Pause.IsPaused) HoldPrivateQueue(chat);
+                }
+                catch (Exception ex) when (ex is not OutOfMemoryException) { diagnostics.WriteLine(SafeError(ex)); }
+                return;
+            }
+            if (!QueueCommand.IsCommand(line))
+            {
+                editor.SaveDraft(line, steering: true);
                 diagnostics.WriteLine("Saved as a draft for the next prompt.");
                 return;
             }
-            string note = line[7..].Trim();
-            if (note.Length == 0)
-                return;
-            if (steering.TrySubmit(note, out var delivery))
+            try
             {
-                receipts.Add(DeliveryAsync(delivery));
-                diagnostics.WriteLine("Steering note queued.");
+                var request = QueueCommand.Parse(line);
+                if (request.Action != QueueAction.Steer)
+                    await PrivateQueueAsync(chat, request, lifetime.Token, active: true);
+                else if (LocalTerminal && steering.TrySubmit(request.Text, out var delivery))
+                {
+                    receipts.Add(DeliveryAsync(delivery));
+                    diagnostics.WriteLine("Steering note queued.");
+                }
+                else diagnostics.WriteLine("The active turn cannot accept this note. Nothing was sent or saved.");
             }
-            else
+            catch (Exception ex) when (ex is not OutOfMemoryException && !lifetime.IsCancellationRequested)
             {
-                editor.SaveDraft(note);
-                diagnostics.WriteLine("The active turn cannot accept this note. Saved as a draft.");
+                diagnostics.WriteLine(SafeError(ex));
             }
         }
 
@@ -83,7 +149,9 @@ public sealed partial class CliApplication
             Approve = (request, ct) => Ask(() => ApproveAsync(request, ct), ct),
             Ask = (question, ct) => Ask(() => AskAsync(question, ct), ct)
         };
-        var running = _host.SendAsync(id, text, forwarded, attachments, lifetime.Token, modelOverride: model);
+        _host.WorkersChanged += Changed;
+        var running = _host.SendAsync(id, text, forwarded, attachments, lifetime.Token, modelOverride: model,
+            expectedSettings: expectedSettings, queued: queued);
         Task<bool>? readable = null;
         try
         {
@@ -95,8 +163,12 @@ public sealed partial class CliApplication
                     break;
                 readable ??= events.Reader.WaitToReadAsync(lifetime.Token).AsTask();
                 var key = editor.PendingKey;
-                var ready = await Task.WhenAny(running, readable, key);
-                if (ready == readable)
+                var side = chat.Questions.Pending;
+                var ready = side == null ? await Task.WhenAny(running, readable, key) :
+                    await Task.WhenAny(running, readable, key, side);
+                if (ready == side)
+                    chat.Questions.Publish();
+                else if (ready == readable)
                 {
                     await readable;
                     readable = null;
@@ -104,7 +176,9 @@ public sealed partial class CliApplication
                 else if (ready == key)
                 {
                     var pressed = await editor.NextKeyAsync(lifetime.Token);
-                    if (pressed.KeyChar == '/' || pressed.Key == ConsoleKey.G && pressed.Modifiers.HasFlag(ConsoleModifiers.Control))
+                    if (pressed.Key == ConsoleKey.T && pressed.Modifiers.HasFlag(ConsoleModifiers.Control))
+                        Workers("watch");
+                    else if (pressed.KeyChar == '/' || pressed.Key == ConsoleKey.G && pressed.Modifiers.HasFlag(ConsoleModifiers.Control))
                         await ComposeAsync(pressed.KeyChar);
                     else if (!char.IsControl(pressed.KeyChar))
                     {
@@ -113,10 +187,11 @@ public sealed partial class CliApplication
                     }
                 }
             }
-            return (await running).Content;
+            return Complete(await running);
         }
         finally
         {
+            _host.WorkersChanged -= Changed;
             if (!running.IsCompleted)
             {
                 await lifetime.CancelAsync();

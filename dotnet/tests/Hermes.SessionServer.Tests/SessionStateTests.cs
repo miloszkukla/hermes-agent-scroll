@@ -88,6 +88,29 @@ public sealed class SessionStateTests
     }
 
     [Fact]
+    public async Task HttpSuccessorsAdvanceTheReservedSessionOnlyAndRejectExpiredLeases()
+    {
+        await using var api = new LocalApi();
+        await api.StartAsync();
+        await using var client = await api.ConnectAsync();
+        var id = (await client.CreateAsync(cancellationToken: Token)).Id;
+        var other = api.Registry.Create().Id;
+        var first = api.Registry.BeginTurn(id);
+        using (first)
+        {
+            long generation = api.Registry.State(id).Generation;
+            Assert.Throws<InvalidOperationException>(() => api.Registry.AdvanceTurn(other, first));
+            api.Registry.AdvanceTurn(id, first);
+            Assert.Equal(generation + 1, api.Registry.State(id).Generation);
+            Assert.Equal(0, api.Registry.State(other).Generation);
+            await Assert.ThrowsAsync<GatewayRpcException>(() => client.SubmitAsync(id, "busy", cancellationToken: Token));
+        }
+        using var second = api.Registry.BeginTurn(id);
+        Assert.Throws<InvalidOperationException>(() => api.Registry.AdvanceTurn(id, first));
+        Assert.Empty(api.Provider.Calls);
+    }
+
+    [Fact]
     public async Task QueuedInputCanBeCancelledAndStopFencesOneGeneration()
     {
         await using var api = new LocalApi();

@@ -33,7 +33,11 @@ public sealed record TurnCallbacks(
     string? Personality = null)
 {
     internal bool MessagingStyle { get; init; }
+    internal bool AllowDelegation { get; init; }
+    internal object? WorkerScope { get; init; }
+    internal Action<DelegatedWorker>? WorkerChanged { get; init; }
     public bool OfferFallbacks { get; init; }
+    public ReviewedWorkspaceInput? WorkspaceInput { get; init; }
     public Func<DesktopRequest, CancellationToken, Task<ToolResult>>? Desktop { get; init; }
 }
 
@@ -50,6 +54,7 @@ public sealed partial class AgentHost : IDisposable
     private Preferences _persisted;
 
     public Profile Profile { get; }
+    public DispatchPause Pause { get; }
     public SessionStore Store { get; }
     public BoardStore Board { get; }
     public RoutineScheduler Routines { get; }
@@ -63,6 +68,7 @@ public sealed partial class AgentHost : IDisposable
         IReportChannels? reports = null, NousPortal? portal = null)
     {
         Profile = profile;
+        Pause = new DispatchPause(profile);
         Reports = reports ?? new ReportChannels();
         Portal = portal ?? new NousPortal();
         _persisted = _settings = profile.Load();
@@ -70,7 +76,10 @@ public sealed partial class AgentHost : IDisposable
         Store = new SessionStore(profile.SessionsPath, profile.Name);
         _reviewer = new LearningReviewer(profile.Home, store: Store);
         Board = new BoardStore(profile.Home);
-        Routines = new RoutineScheduler(profile.RoutinesPath, RunRoutineAsync) { CatchUpMissed = _settings.CatchUpMissed };
+        Routines = new RoutineScheduler(profile.RoutinesPath, RunRoutineAsync)
+        {
+            CatchUpMissed = _settings.CatchUpMissed, CanStartRun = () => !Pause.IsPaused
+        };
         Library = new WorkspaceTools(profile.Home, null);
         Images = new ImageGenerator(profile.Home);
     }
@@ -137,8 +146,11 @@ public sealed partial class AgentHost : IDisposable
         return new HttpChatProvider(ClientFor(options), options).ListModelsAsync(token);
     }
 
-    public SessionInfo CreateChat(string? title = null, string? workspace = null, string? model = null) =>
-        Store.Create(title ?? "New chat", workspace, model ?? Settings.Model);
+    public SessionInfo CreateChat(string? title = null, string? workspace = null, string? model = null)
+    {
+        var settings = Settings;
+        return Store.CreateBound(title ?? "New chat", workspace, model ?? settings.Model, RouteFor(settings));
+    }
 
     /// <summary>Preview an interactive turn's tools locally. MCP discovery requires separate consent.</summary>
     public async Task<IReadOnlyList<ToolDefinition>> DescribeToolsAsync(string? workspace, CancellationToken token = default,
@@ -183,7 +195,7 @@ public sealed partial class AgentHost : IDisposable
 
     public static string TitleFrom(string text)
     {
-        string title = Regex.Replace(text.Trim(), @"\s+", " ");
+        string title = Regex.Replace(AttachedContext.Original(text).Trim(), @"\s+", " ");
         if (title.Length == 0) return "New chat";
         return title.Length <= 80 ? title : title[..(char.IsHighSurrogate(title[78]) ? 78 : 79)] + "…";
     }
@@ -194,16 +206,27 @@ public sealed partial class AgentHost : IDisposable
             ClientFor(_settings.Provider(_temporaryKey, model));
     }
 
-    internal IChatProvider CreateSubagent(Preferences childSettings) =>
-        _createProvider(childSettings.Provider());
+    /// <summary>Validate a proposed setup locally, without saving it or making an inference request.</summary>
+    public void ValidateSetup(Preferences candidate, string? temporaryKey)
+    {
+        if (string.IsNullOrWhiteSpace(candidate.Model) || candidate.Model.Any(char.IsControl) || candidate.Model.Length > 512)
+            throw new ArgumentException("Choose a model from the list or enter its ID.");
+        lock (_settingsLock)
+        {
+            temporaryKey ??= SameEndpoint(_settings, candidate) ? _temporaryKey : null;
+            ClientFor(candidate.Provider(string.IsNullOrEmpty(temporaryKey) ? null : temporaryKey));
+        }
+    }
 
     private IChatProvider Provider(string? requestedModel, out Preferences settings, out string[] secrets) =>
         Provider(requestedModel, out settings, out secrets, out _);
 
-    private IChatProvider Provider(string? requestedModel, out Preferences settings, out string[] secrets, out ProviderOptions options)
+    private IChatProvider Provider(string? requestedModel, out Preferences settings, out string[] secrets,
+        out ProviderOptions options, SessionInfo? session = null)
     {
         lock (_settingsLock)
         {
+            if (session != null) CheckDestination(session);
             settings = _settings;
             var model = string.IsNullOrWhiteSpace(requestedModel) ? settings.Model : requestedModel;
             if (string.IsNullOrWhiteSpace(model))
@@ -218,12 +241,29 @@ public sealed partial class AgentHost : IDisposable
 
     // FileShare.None provides a process lifetime lease. Never unlink the path while another
     // process could be opening it, or two owners could lock different inodes for the same chat.
+    private string LeasePath(string id) =>
+        Path.Combine(Profile.Home, "leases", Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(id))));
+
+    /// <summary>An advisory status for local views. Mutations still require their own exclusive claim.</summary>
+    public bool ChatInUse(string id)
+    {
+        var path = LeasePath(id);
+        if (!File.Exists(path)) return false;
+        try
+        {
+            using var probe = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite);
+            return false;
+        }
+        catch (FileNotFoundException) { return false; }
+        catch (DirectoryNotFoundException) { return false; }
+        catch (IOException) { return true; }
+    }
+
     private FileStream Claim(string id)
     {
-        var path = Path.Combine(Profile.Home, "leases");
-        Directory.CreateDirectory(path);
-        string key = Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(id)));
-        try { return new FileStream(Path.Combine(path, key), FileMode.OpenOrCreate, FileAccess.Write, FileShare.None); }
+        var path = LeasePath(id);
+        Directory.CreateDirectory(Path.GetDirectoryName(path)!);
+        try { return new FileStream(path, FileMode.OpenOrCreate, FileAccess.Write, FileShare.None); }
         catch (IOException ex) { throw new IOException("This chat is busy or its turn lease is unavailable.", ex); }
     }
 
@@ -232,6 +272,13 @@ public sealed partial class AgentHost : IDisposable
         using var lease = Claim(sessionId);
         Store.Delete(sessionId);
         ForgetTools(sessionId);
+    }
+
+    public void ArchiveChat(string sessionId, bool archived)
+    {
+        using var lease = Claim(sessionId);
+        Store.Archive(sessionId, archived);
+        if (archived) ForgetTools(sessionId);
     }
 
     public void ReleaseChat(string sessionId)
@@ -243,8 +290,14 @@ public sealed partial class AgentHost : IDisposable
     public IReadOnlyList<WorkspaceCheckpoint> Checkpoints(string sessionId) =>
         _sessions.TryGetValue(sessionId, out var state) ? state.Tools.Checkpoints : [];
 
-    public ChatActivity Activity(string sessionId) =>
-        _sessions.TryGetValue(sessionId, out var state) ? state.Tools.Activity() : ChatActivity.Empty;
+    public SessionPlan? SavedPlan(string sessionId) =>
+        Store.LatestToolSnapshot<SessionPlan>(sessionId, "todos", SessionPlan.FromReceipt);
+
+    public ChatActivity Activity(string sessionId)
+    {
+        var plan = SavedPlan(sessionId)?.Items ?? [];
+        return new(plan, _sessions.TryGetValue(sessionId, out var state) ? state.Tools.Activity().Processes : []);
+    }
 
     private WorkspaceTools ActiveTools(string sessionId) => _sessions.TryGetValue(sessionId, out var state)
         ? state.Tools : throw new KeyNotFoundException("No processes are available for this conversation.");
@@ -280,16 +333,43 @@ public sealed partial class AgentHost : IDisposable
         Preferences? expectedSettings = null,
         QueueClaim? queued = null)
     {
+        if (Pause.IsPaused)
+        {
+            callbacks?.Steering?.Dispose();
+            throw new DispatchPausedException();
+        }
+        return await SendAdmittedAsync(sessionId, text, callbacks, attachments, cancellationToken, unattended,
+            accessOverride, workspaceOnly, modelOverride, expectedWorkspace, expectedSettings, queued).ConfigureAwait(false);
+    }
+
+    // A scheduler claim or server receipt already admitted this turn. A later pause only holds the next one.
+    internal async Task<ChatMessage> SendAdmittedAsync(
+        string sessionId, string text, TurnCallbacks? callbacks = null, IReadOnlyList<ChatAttachment>? attachments = null,
+        CancellationToken cancellationToken = default, bool unattended = false, AccessMode? accessOverride = null,
+        bool workspaceOnly = false, string? modelOverride = null, string? expectedWorkspace = null,
+        Preferences? expectedSettings = null, QueueClaim? queued = null)
+    {
         using var steering = callbacks?.Steering;
+        using var lease = Claim(sessionId);
+        return await SendClaimedAsync(sessionId, text, callbacks, attachments, cancellationToken, unattended,
+            accessOverride, workspaceOnly, modelOverride, expectedWorkspace, expectedSettings, queued).ConfigureAwait(false);
+    }
+
+    // The caller holds the turn lease. A goal run keeps ownership through its evaluations and continuations.
+    private async Task<ChatMessage> SendClaimedAsync(
+        string sessionId, string text, TurnCallbacks? callbacks, IReadOnlyList<ChatAttachment>? attachments,
+        CancellationToken cancellationToken, bool unattended, AccessMode? accessOverride, bool workspaceOnly,
+        string? modelOverride, string? expectedWorkspace, Preferences? expectedSettings, QueueClaim? queued,
+        ProviderOptions? expectedProvider = null)
+    {
         bool messaging = unattended && accessOverride == AccessMode.Chat && callbacks?.MessagingStyle == true;
         string personality = workspaceOnly && !messaging ? "" : Personalities.Description(callbacks?.Personality);
-        using var lease = Claim(sessionId);
         var session = Store.Get(sessionId) ?? throw new KeyNotFoundException("Chat not found.");
         if (session.ApiManaged && !workspaceOnly)
             throw new InvalidOperationException("This chat is shared with API clients. Branch it before adding a private message.");
         if (queued != null && (unattended || workspaceOnly || modelOverride != null || expectedSettings == null ||
             session.Workspace != queued.Workspace || session.Model != queued.Model ||
-            Store.QueuedInputs(sessionId).FirstOrDefault()?.Id != queued.InputId))
+            !queued.Matches(Store.QueuedInputs(sessionId))))
             throw new InvalidOperationException("The selected conversation or queue changed. Review the remaining messages.");
         if (workspaceOnly && session.Workspace != expectedWorkspace)
             throw new InvalidOperationException("The selected conversation belongs to a different workspace.");
@@ -297,8 +377,18 @@ public sealed partial class AgentHost : IDisposable
         if (string.IsNullOrWhiteSpace(text) && attachments is not { Count: > 0 })
             throw new ArgumentException("Enter a message or attach a file.");
         if (attachments is { Count: > Attachments.Limit }) throw new ArgumentException("Too many attachments.");
+        var stored = session;
         if (modelOverride != null) session = session with { Model = modelOverride };
-        var provider = Provider(session.Model, out var settings, out var secrets, out var primary);
+        var provider = Provider(session.Model, out var settings, out var secrets, out var primary, session);
+        if (callbacks?.WorkspaceInput is { } reviewed)
+        {
+            if (workspaceOnly || unattended || queued != null || expectedProvider != null)
+                throw new InvalidOperationException("Only a reviewed private message can use this file selection.");
+            CheckWorkspaceInput(reviewed, stored, primary, text);
+            reviewed.Claim();
+        }
+        if (expectedProvider != null && primary != expectedProvider)
+            throw new InvalidOperationException("The selected provider changed. Review the goal before continuing.");
         if (expectedSettings != null && settings with { LastSession = expectedSettings.LastSession } != expectedSettings)
             throw new InvalidOperationException("The selected agent configuration changed. Review it before starting a new turn.");
         if (!settings.Vision && attachments?.Any(a => a.MediaType.StartsWith("image/")) == true)
@@ -308,7 +398,7 @@ public sealed partial class AgentHost : IDisposable
         callbacks ??= new();
         // Only the operator's main generation may switch. Summaries, reviewers and
         // subagents keep their own provider even after a fallback was accepted.
-        var fallbacks = !unattended && !workspaceOnly && callbacks.OfferFallbacks && callbacks.Approve != null &&
+        var fallbacks = !unattended && !workspaceOnly && callbacks.WorkspaceInput == null && callbacks.OfferFallbacks && callbacks.Approve != null &&
             settings.Fallbacks != null ? InteractiveFallbacks(settings, provider, primary, callbacks) : null;
         var mode = accessOverride ?? settings.Access;
         if (unattended && mode == AccessMode.Ask) mode = AccessMode.ReadOnly;
@@ -323,30 +413,34 @@ public sealed partial class AgentHost : IDisposable
         using var a2a = A2aTools.Open(Profile.Home, session.Id, settings.Allows(Toolset.A2A) ? approve : null, secrets);
         foreach (var warning in mcp.Warnings.Concat(web.Warnings).Concat(a2a.Warnings)) callbacks.Warning?.Invoke(warning);
         var tools = new TurnTools(this, state.Tools, session, provider, settings, callbacks, mode, unattended, workspaceOnly, mcp, web, a2a, secrets, Usage);
-        var history = Store.ActiveMessages(sessionId);
+        var snapshot = Store.ReadContext(sessionId, workspaceOnly, expectedWorkspace, cancellationToken);
+        var history = snapshot.Active;
+        var prompt = PrepareConversationPrompt(snapshot, session.Workspace, settings, mode, tools.Definitions,
+            secrets, workspaceOnly, unattended, warning: callbacks.Warning);
         var pending = new List<ChatMessage>();
-        if (history.FirstOrDefault()?.Role != "system")
+        if (history.FirstOrDefault()?.Role is not ("system" or "developer"))
         {
-            var prompt = SystemPromptBuilder.Build(mode == AccessMode.Chat ? null : session.Workspace,
-                systemPrompt: workspaceOnly || string.IsNullOrWhiteSpace(settings.Instructions) ? null : settings.Instructions,
-                skills: workspaceOnly || mode == AccessMode.Chat ? null :
-                    state.Tools.BuildSystemPrompt(settings.Allows(Toolset.Memory), settings.Allows(Toolset.Skills)),
-                home: workspaceOnly ? null : Profile.Home, contextWindow: settings.ContextWindow,
-                includeProjectFiles: !workspaceOnly && settings.ReadProjectFiles && mode != AccessMode.Chat && session.Workspace != null);
-            if (history.Count == 0) pending.Add(new ChatMessage("system", prompt));
+            if (history.Count == 0) pending.Add(new ChatMessage("system", prompt!.Stored));
             else
             {
-                Store.EnsureSystemPrompt(sessionId, prompt);
+                Store.EnsureSystemPrompt(sessionId, prompt!.Stored);
                 history = Store.ActiveMessages(sessionId);
             }
         }
+        string? queuedTitle = null;
         if (session.Title == "New chat" && history.Count == 0)
-            Store.Rename(sessionId, TitleFrom(string.IsNullOrWhiteSpace(text) ? attachments![0].Name : text));
+        {
+            string title = TitleFrom(string.IsNullOrWhiteSpace(text) ? attachments![0].Name : text);
+            if (queued == null) Store.Rename(sessionId, title);
+            else queuedTitle = title;
+        }
         pending.Add(new ChatMessage("user", text, Attachments: attachments));
         cancellationToken.ThrowIfCancellationRequested();
-        var committed = Store.AppendBatch(sessionId, pending, queued);
+        var committed = Store.AppendBatch(sessionId, pending, queued, prompt?.Enrollment, queuedTitle);
         callbacks.Committed?.Invoke(committed[^1]);
-        var transcript = ContextCompressor.Resume([.. history, .. committed]);
+        ChatMessage[] replay = [.. history, .. committed];
+        if (prompt != null) replay[0] = replay[0] with { Content = prompt.Effective };
+        var transcript = ContextCompressor.Resume(replay);
         transcript = Personalities.Apply(transcript, personality);
         var compressor = new ContextCompressor(settings.ContextWindow, settings.OutputTokens,
             ContextCompressor.EstimateTools(tools.Definitions),
@@ -371,7 +465,7 @@ public sealed partial class AgentHost : IDisposable
         var answer = await new AgentLoop(fallbacks ?? provider).RunAsync(transcript, tools.Definitions, tools.ExecuteAsync, Publish,
             callbacks.Delta ?? (_ => { }), compressor.SelectAsync, usage => RecordUsage(usage, fallbacks?.ActiveModel ?? primary.Model),
             settings.MaxIterations, cancellationToken,
-            row => Task.FromResult(Store.Append(sessionId, row)), steering)
+            row => Task.FromResult(Store.Append(sessionId, row)), callbacks.Steering)
             .ConfigureAwait(false);
         if (settings.AutoReview && settings.Allows(Toolset.Memory | Toolset.Skills) && approve != null &&
             !cancellationToken.IsCancellationRequested)
@@ -395,13 +489,14 @@ public sealed partial class AgentHost : IDisposable
     public async Task<LearningResult> LearnAsync(string sessionId, TurnCallbacks callbacks,
         string? focus = null, CancellationToken token = default)
     {
+        Pause.EnsureRunning();
         using var lease = Claim(sessionId);
         var session = Store.Get(sessionId) ?? throw new KeyNotFoundException("Chat not found.");
         if (session.Archived) throw new InvalidOperationException("Restore this archived chat before reviewing it.");
         if (session.ApiManaged) throw new InvalidOperationException("Branch this shared API chat before reviewing it for private memories or skills.");
         if (Settings.Access != AccessMode.Ask || callbacks.Approve == null || !Settings.Allows(Toolset.Memory | Toolset.Skills))
             throw new InvalidOperationException("Learning requires Ask permissions, memory and skills, and an interactive operator.");
-        var provider = Provider(session.Model, out var settings, out var secrets);
+        var provider = Provider(session.Model, out var settings, out var secrets, out _, session);
         void Usage(TokenUsage usage)
         {
             Store.AddUsage(sessionId, usage.InputTokens, usage.OutputTokens,
@@ -417,6 +512,7 @@ public sealed partial class AgentHost : IDisposable
         string? modelOverride = null, Action<TokenUsage>? onUsage = null, bool previewOnly = false, int? keepLast = null)
     {
         token.ThrowIfCancellationRequested();
+        if (!previewOnly) Pause.EnsureRunning();
         using var lease = Claim(sessionId);
         var session = Store.Get(sessionId) ?? throw new KeyNotFoundException("Chat not found.");
         if (session.Archived) throw new InvalidOperationException("Restore this archived chat before compressing.");
@@ -434,7 +530,7 @@ public sealed partial class AgentHost : IDisposable
                 secrets = KnownSecrets(_settings, _temporaryKey);
             }
         }
-        else provider = Provider(model, out settings, out secrets);
+        else provider = Provider(model, out settings, out secrets, out _, session);
         void Usage(TokenUsage usage)
         {
             Store.AddUsage(sessionId, usage.InputTokens, usage.OutputTokens,
@@ -443,8 +539,20 @@ public sealed partial class AgentHost : IDisposable
         }
         var compressor = new ContextCompressor(settings.ContextWindow, settings.OutputTokens,
             summarize: provider == null ? null : (prompt, ct) => provider.SummarizeAsync(prompt, Usage, ct)) { KnownSecrets = secrets };
-        var result = await compressor.CompressAsync(Store.ActiveMessages(sessionId), true, focus, token, keepLast).ConfigureAwait(false);
+        var snapshot = Store.ReadContext(sessionId, false, null, token);
+        var active = snapshot.Active;
+        if (snapshot.Prompt != null)
+        {
+            var tools = await DescribeForContextAsync(session.Workspace, settings, settings.Access, secrets,
+                workspaceOnly: false, canUseDesktop: false, token).ConfigureAwait(false);
+            var prompt = PrepareConversationPrompt(snapshot, session.Workspace, settings, settings.Access, tools, secrets,
+                workspaceOnly: false, preview: true);
+            active = [active[0] with { Content = prompt!.Effective }, .. active.Skip(1)];
+        }
+        var result = await compressor.CompressAsync(active, true, focus, token, keepLast).ConfigureAwait(false);
         token.ThrowIfCancellationRequested();
+        // Price live context inside the protected prefix, then return only the durable version to callers.
+        if (snapshot.Prompt != null) result = result with { Messages = [snapshot.Active[0], .. result.Messages.Skip(1)] };
         if (!previewOnly && result.Changed && result.Summary != null)
             Store.Compact(sessionId, result.ThroughSequence, result.Summary, result.AfterSequence);
         return result;
@@ -466,6 +574,8 @@ public sealed partial class AgentHost : IDisposable
             state = new SessionTools(Profile.Home, session.Workspace, mode, settings.Vision, settings.Docker, settings.Ssh);
             _sessions[session.Id] = state;
         }
+        // A different local client may have advanced the plan since the previous turn.
+        state.Tools.RestorePlan(SavedPlan(session.Id));
         return state;
     }
 
@@ -482,7 +592,7 @@ public sealed partial class AgentHost : IDisposable
         try
         {
             execution.LinkSession(session.Id);
-            var result = await SendAsync(session.Id, routine.Prompt, cancellationToken: cancellationToken, unattended: true)
+            var result = await SendAdmittedAsync(session.Id, routine.Prompt, cancellationToken: cancellationToken, unattended: true)
                 .ConfigureAwait(false);
             return result.Content;
         }
@@ -491,6 +601,9 @@ public sealed partial class AgentHost : IDisposable
 
     public void Dispose()
     {
+        CloseSideQuestions();
+        CloseWorkers();
+        CloseLocalModels();
         foreach (var session in _sessions.Keys) ForgetTools(session);
         Library.Dispose();
         Images.Dispose();

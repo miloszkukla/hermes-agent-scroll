@@ -9,6 +9,16 @@ public sealed record MessagingUsage(long InputTokens, long OutputTokens, long Ca
 /// <summary>Starts only explicitly configured bots. All event and delivery content stays out of logs.</summary>
 public static class MessagingHost
 {
+    public const string PausedReply = "Hermes is paused. Please send your request again after service resumes.";
+
+    // The callback reads only the operator's pause flag. A failed check cannot authorize
+    // a provider call or carry private diagnostic details to a remote sender.
+    public static bool DispatchPaused(Func<bool>? isPaused)
+    {
+        try { return isPaused?.Invoke() == true; }
+        catch (Exception ex) when (ex is not OutOfMemoryException) { return true; }
+    }
+
     public static bool TelegramVoiceEnabled => AdapterSettings.VoiceEnabled(Environment.GetEnvironmentVariable);
 
     public static IReadOnlyList<string> ConfiguredPlatforms(SpeechOptions? transcription = null) =>
@@ -22,7 +32,8 @@ public static class MessagingHost
         Action<string>? log = null,
         SpeechOptions? transcription = null,
         Func<string, IncomingMessage, CancellationToken, Task<MessagingUsage>>? usage = null,
-        MessagingControlHandler? control = null)
+        MessagingControlHandler? control = null,
+        Func<bool>? isPaused = null)
     {
         cancellationToken.ThrowIfCancellationRequested();
         var settings = AdapterSettings.Load(Environment.GetEnvironmentVariable, transcription);
@@ -34,7 +45,8 @@ public static class MessagingHost
         using var client = CreateClient(local: false);
         using var localClient = CreateClient(local: true);
         using var speech = settings.Any(s => s.VoiceRoute != null) ? new SpeechClient() : null;
-        await RunConfiguredAsync(settings, ledger, client, createConversation, respond, cancellationToken, log, localClient, speech, usage, control: control)
+        await RunConfiguredAsync(settings, ledger, client, createConversation, respond, cancellationToken, log, localClient, speech, usage,
+            control: control, isPaused: isPaused)
             .ConfigureAwait(false);
     }
 
@@ -65,7 +77,8 @@ public static class MessagingHost
         SpeechClient? speech = null,
         Func<string, IncomingMessage, CancellationToken, Task<MessagingUsage>>? usage = null,
         IEmailTransport? emailTransport = null,
-        MessagingControlHandler? control = null)
+        MessagingControlHandler? control = null,
+        Func<bool>? isPaused = null)
     {
         await TogetherAsync(settings.Select<AdapterSettings, Func<CancellationToken, Task>>(item => async token =>
         {
@@ -82,7 +95,7 @@ public static class MessagingHost
                 _ => throw new NotSupportedException()
             };
             await RetryAsync(adapter, adapter.IdentifyAsync, token, log).ConfigureAwait(false);
-            var pump = new MessagePump(ledger, adapter, createConversation, respond, log, usage, control);
+            var pump = new MessagePump(ledger, adapter, createConversation, respond, log, usage, control, isPaused);
             log?.Invoke(item.IsBridge ? $"{item.Platform} bridge connected." : $"{item.Platform} bot authenticated.");
             if (item.VoiceRoute != null)
                 log?.Invoke("Telegram voice notes enabled. Allowed audio goes to the profile's transcription service.");
@@ -146,17 +159,33 @@ internal sealed class MessagePump(
     Func<string, IncomingMessage, CancellationToken, Task<string>> respond,
     Action<string>? log = null,
     Func<string, IncomingMessage, CancellationToken, Task<MessagingUsage>>? usage = null,
-    MessagingControlHandler? control = null)
+    MessagingControlHandler? control = null,
+    Func<bool>? isPaused = null)
 {
     private const int ParallelRoutes = 4;
     private readonly Channel<bool> _wake = Channel.CreateBounded<bool>(ParallelRoutes);
     private readonly Lock _gate = new();
     private readonly Dictionary<string, Turn> _active = new(StringComparer.Ordinal);
+    private bool Paused => MessagingHost.DispatchPaused(isPaused);
+
+    private string? PauseReply(IncomingMessage message, string? command, MessagingControl? request)
+    {
+        if (command is ChatControl.Help or ChatControl.Status or ChatControl.Usage or ChatControl.Invalid or ChatControl.Stop ||
+            request?.CanRunWhenPaused == true || !Paused)
+            return null;
+        if (request?.Command == MessagingCommand.Resume)
+        {
+            var current = ledger.GetRoute(message.ScopeId);
+            return ledger.Resume(message.ScopeId, current, request.Argument).Reply ?? MessagingHost.PausedReply;
+        }
+        return MessagingHost.PausedReply;
+    }
 
     private sealed class Turn(CancellationToken host)
     {
         internal CancellationTokenSource Source { get; } = CancellationTokenSource.CreateLinkedTokenSource(host);
         internal Task? Cancellation { get; private set; }
+        internal bool Generating { get; set; }
         internal void Stop() => Cancellation ??= Source.CancelAsync();
     }
 
@@ -166,12 +195,16 @@ internal sealed class MessagePump(
             return;
         lock (_gate)
         {
-            // Stop admission commits the receipt and withdraws older work in one
-            // transaction. A replayed stop must never cancel a replacement turn.
-            if (!ledger.Enqueue(message))
+            var command = ChatControl.Read(message, out var request);
+            _active.TryGetValue(message.ScopeId, out var current);
+            string? reply = PauseReply(message, command, request);
+            bool reset = reply == null && command == ChatControl.Reset && (request == null || control != null) &&
+                current?.Generating == true;
+            // A replayed stop or reset must never cancel a replacement turn.
+            if (!ledger.Enqueue(message, reset, reply))
                 return;
-            if (ChatControl.Read(message) == ChatControl.Stop && _active.TryGetValue(message.ScopeId, out var current))
-                current.Stop();
+            if (command == ChatControl.Stop || reset) current?.Stop();
+            if (reset) _active.Remove(message.ScopeId);
         }
         _wake.Writer.TryWrite(true);
     }
@@ -202,16 +235,24 @@ internal sealed class MessagePump(
                 item = next;
                 lane = ChatControl.Lane(item.Message);
                 turn = new Turn(token);
+                // A reset may arrive while the provider is still starting synchronously.
+                turn.Generating = item.Reply == null && (ChatControl.Read(item.Message, out var request) == null ||
+                    request?.Command is MessagingCommand.Retry or MessagingCommand.Compress);
                 _active.Add(lane, turn);
             }
-            try { await ProcessAsync(item, turn.Source.Token).ConfigureAwait(false); }
+            try
+            {
+                await ProcessAsync(item, turn).ConfigureAwait(false);
+            }
             catch (OperationCanceledException) when (turn.Source.IsCancellationRequested && !token.IsCancellationRequested)
             {
-                // The admitting stop command already made this row terminal.
+                // The admitting stop or reset already made this row terminal.
             }
             finally
             {
-                lock (_gate) _active.Remove(lane);
+                // A reset may already have handed this lane to a new conversation.
+                lock (_gate)
+                    if (_active.GetValueOrDefault(lane) == turn) _active.Remove(lane);
                 if (turn.Cancellation != null)
                     await turn.Cancellation.ConfigureAwait(ConfigureAwaitOptions.SuppressThrowing);
                 turn.Source.Dispose();
@@ -219,8 +260,9 @@ internal sealed class MessagePump(
         }
     }
 
-    private async Task ProcessAsync(MessageLedger.Work item, CancellationToken token)
+    private async Task ProcessAsync(MessageLedger.Work item, Turn turn)
     {
+        var token = turn.Source.Token;
         token.ThrowIfCancellationRequested();
         var message = item.Message;
         // A queued event or reply may outlive its sender's permission.
@@ -247,14 +289,18 @@ internal sealed class MessagePump(
         }
 
         MessagingControlResult answer;
+        string? title = null;
         try
         {
             message = message with { Personality = ledger.GetPersonality(message.ScopeId), Model = ledger.GetModel(message.ScopeId) };
             string? command = ChatControl.Read(message, out var request);
-            if (request != null)
+            if (PauseReply(message, command, request) is { } paused)
+                answer = new(paused);
+            else if (request != null)
             {
-                answer = control == null ? new("This command is unavailable for this chat.") :
-                    await control(ledger.GetRoute(message.ScopeId), message, request, token).ConfigureAwait(false);
+                answer = await ControlAsync(message, request, token).ConfigureAwait(false);
+                if (answer.SessionId != null && request.Command is MessagingCommand.Title or MessagingCommand.New or MessagingCommand.Branch)
+                    title = request.Argument.Length != 0 ? request.Argument : "Branch " + answer.SessionId[..Math.Min(8, answer.SessionId.Length)];
             }
             else if (command == ChatControl.Reset)
             {
@@ -270,8 +316,12 @@ internal sealed class MessagePump(
         catch (Exception)
         {
             token.ThrowIfCancellationRequested();
-            log?.Invoke($"{message.Platform} turn failed. Check the selected model and profile.");
-            answer = new("I couldn't complete this turn. Try again or use /new to start a fresh chat.");
+            if (Paused) answer = new(MessagingHost.PausedReply);
+            else
+            {
+                log?.Invoke($"{message.Platform} turn failed. Check the selected model and profile.");
+                answer = new("I couldn't complete this turn. Try again or use /new to start a fresh chat.");
+            }
         }
         token.ThrowIfCancellationRequested();
         if (!adapter.Settings.Permits(item.Message, adapter.BotId))
@@ -279,14 +329,42 @@ internal sealed class MessagePump(
             ledger.Finish(item.Id, "denied");
             return;
         }
-        ledger.Ready(item.Id, answer.Reply, answer.SessionId, answer.Personality, answer.Model);
+        lock (_gate)
+        {
+            token.ThrowIfCancellationRequested();
+            ledger.Ready(item.Id, answer.Reply, answer.SessionId, answer.Personality, answer.Model, title);
+            turn.Generating = false;
+        }
+    }
+
+    private async Task<MessagingControlResult> ControlAsync(IncomingMessage message, MessagingControl request, CancellationToken token)
+    {
+        string? current = ledger.GetRoute(message.ScopeId);
+        if (request.Command == MessagingCommand.Title && request.Argument.Length == 0)
+            return new(ledger.Title(message.ScopeId, current));
+        if (request.Command == MessagingCommand.Resume)
+        {
+            var (target, reply) = ledger.Resume(message.ScopeId, current, request.Argument);
+            if (reply != null) return new(reply);
+            request = request with { Argument = target! };
+        }
+        if (control == null) return new("This command is unavailable for this chat.");
+        var result = await control(current, message, request, token).ConfigureAwait(false);
+        if (request.Command == MessagingCommand.Resume && result.SessionId != null && result.SessionId != request.Argument)
+            return new("Unable to confirm that conversation. The current chat is unchanged.");
+        return result;
     }
 
     private async Task<string> AnswerAsync(IncomingMessage message, string? command, CancellationToken token)
     {
         if (message.Voice != null && adapter is TelegramAdapter telegram)
         {
-            try { message = await telegram.TranscribeAsync(message, token).ConfigureAwait(false); }
+            try
+            {
+                var transcribed = await telegram.TranscribeAsync(message, token, isPaused).ConfigureAwait(false);
+                if (transcribed == null) return MessagingHost.PausedReply;
+                message = transcribed;
+            }
             catch (Exception ex) when (ex is not OutOfMemoryException)
             {
                 token.ThrowIfCancellationRequested();
@@ -301,6 +379,7 @@ internal sealed class MessagePump(
             case ChatControl.Help:
                 return ChatControl.HelpText;
             case ChatControl.Status:
+                if (Paused) return "Connected. Hermes is paused.";
                 return ledger.GetRoute(message.ScopeId) == null ? "Connected. Send a message to start a chat." : "Connected to your current chat.";
             case ChatControl.Usage:
                 if (ledger.GetRoute(message.ScopeId) is not { } session)
@@ -324,6 +403,7 @@ internal sealed class MessagePump(
 
     private async Task<string> RespondAsync(IncomingMessage message, CancellationToken token)
     {
+        if (Paused) return MessagingHost.PausedReply;
         string? session = ledger.GetRoute(message.ScopeId);
         if (session == null)
         {
@@ -332,10 +412,12 @@ internal sealed class MessagePump(
             lock (_gate)
             {
                 token.ThrowIfCancellationRequested();
+                if (Paused) return MessagingHost.PausedReply;
                 ledger.Bind(message.ScopeId, session);
             }
         }
         token.ThrowIfCancellationRequested();
+        if (Paused) return MessagingHost.PausedReply;
         return await respond(session, message, token).ConfigureAwait(false);
     }
 }

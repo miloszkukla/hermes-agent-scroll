@@ -119,7 +119,7 @@ internal static class RecallSummary
             {
                 var row = rows[i];
                 var role = row.GetProperty("role").GetString();
-                if (role is not ("user" or "assistant"))
+                if (role is not ("user" or "assistant") || row.TryGetProperty("automatic_goal", out _))
                     continue;
                 var text = row.GetProperty("content").GetString()!;
                 if (text == "[Large message omitted]" || text.StartsWith("[REDACTED", StringComparison.OrdinalIgnoreCase) || Suspicious(text))

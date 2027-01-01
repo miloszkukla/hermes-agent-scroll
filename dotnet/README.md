@@ -20,6 +20,8 @@ Linux needs a graphical session for Avalonia, X11 or XWayland and the usual syst
 2. Select **Chat only** for a conversation without agent tools, or select **Project** and a permission mode to work with files. Review each proposed operation. A local shell command can use your user account’s filesystem and network privileges.
 3. Enter a message and press **Enter**. Try **Ctrl+K** for actions or type `/` to discover commands. For previous work, choose **Import a profile** or **Connect to Hermes**.
 
+Already have a GGUF file? Type `/local` to [inspect its size and memory requirements](docs/Desktop.md#local-gguf-files). On Linux you can also review a trusted `llama-server` executable and launch a private text chat. The [terminal instructions](docs/LocalTerminal.md) cover the same workflow.
+
 For terminal use, replace `MODEL_ID` with an installed model. The commands below assume a Linux package and an existing Ollama server.
 
 ```sh
@@ -66,15 +68,17 @@ The default root is `HermesDotNet` inside the operating system’s local applica
 
 Chat history, file attachments, memory, routines, cached images and saved drafts can contain sensitive content. The local profile is unencrypted. Keep it private and outside repositories. Model calls can transmit conversation context, selected project instructions, uploaded assets and tool results to the configured endpoint. Hosted calls can incur charges. The desktop runs enabled routines while open. Messaging, API serving and inbound webhooks require explicit setup.
 
+To hold new work while inspecting the agent, use the [desktop pause control](docs/Desktop.md#pause-new-work) or [`hermes-dotnet pause`](docs/TerminalPause.md). Active turns can finish. A pause persists across restarts.
+
 ## Guides
 
 | Goal | Read |
 | --- | --- |
-| Understand the scope and design | [Port coverage and differences](docs/Port.md) · [Code map and development guide](docs/Development.md) · [Verification](docs/Verification.md) |
-| Use the application | [Desktop](docs/Desktop.md) · [Terminal and scripting](docs/CLI.md) · [Import](docs/Migration.md) · [Backup and restore](docs/Backup.md) |
+| Understand the scope and design | [Behavioral parity review](docs/Parity.md) · [Command comparison](docs/CommandParity.md) · [Port coverage and differences](docs/Port.md) · [Code map and development guide](docs/Development.md) · [Verification](docs/Verification.md) |
+| Use the application | [Desktop](docs/Desktop.md) · [Terminal and scripting](docs/CLI.md) · [Import](docs/Migration.md) · [Backup and restore](docs/Backup.md) · [Storage and recovery](docs/Storage.md) |
 | Choose inference and manage context | [Model protocols](src/Hermes.Runtime/README.md) · [Nous Portal](docs/Portal.md) · [Fallback models](docs/Fallbacks.md) · [Context](docs/Context.md) · [Usage and cost estimates](docs/Usage.md) |
-| Work with long-running conversations | [Recall](docs/History.md) · [Memory and skill review](docs/Learning.md) · [Star Map](docs/Starmap.md) · [Trajectories](docs/Trajectories.md) |
-| Use agent tools | [Files, shell and skills](src/Hermes.Tools/README.md) · [Skills Hub](docs/SkillHub.md) · [Python tool calls](docs/Code.md) · [MCP](docs/MCP.md) · [Web](docs/Web.md) · [Images](docs/Images.md) · [Voice](docs/Speech.md) |
+| Work with long-running conversations | [Goals and loops](docs/Goals.md) · [Parallel work](docs/Subagents.md) · [Recall](docs/History.md) · [Memory and skill review](docs/Learning.md) · [Star Map](docs/Starmap.md) · [Trajectories](docs/Trajectories.md) |
+| Use agent tools | [Workspace references](docs/WorkspaceReferences.md) · [Files, shell and skills](src/Hermes.Tools/README.md) · [Skills Hub](docs/SkillHub.md) · [Python tool calls](docs/Code.md) · [MCP](docs/MCP.md) · [Web](docs/Web.md) · [Images](docs/Images.md) · [Voice](docs/Speech.md) |
 | Organize and schedule work | [Projects](docs/Projects.md) · [Board](docs/Board.md) · [Routines](docs/Routines.md) · [Messaging](docs/Messaging.md) |
 | Integrate another client | [HTTP API](docs/Server.md) · [Webhooks](docs/Webhooks.md) · [Peer agents](docs/A2A.md) · [Gateway client](src/Hermes.Gateway/README.md) · [WebSocket owner and groups](src/Hermes.SessionServer/README.md) |
 

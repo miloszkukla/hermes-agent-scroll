@@ -17,6 +17,7 @@ public sealed record ProviderOptions(
     int MaxOutputTokens = 4096,
     string? ReasoningEffort = null)
 {
+    public bool AllowRequestRetries { get; init; } = true;
     public override string ToString() => $"{Kind} ({Model})";
 }
 

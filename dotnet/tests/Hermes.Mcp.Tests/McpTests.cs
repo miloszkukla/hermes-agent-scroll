@@ -10,7 +10,7 @@ using Microsoft.Extensions.Logging;
 
 namespace Hermes.Mcp.Tests;
 
-public sealed class McpTests : IDisposable
+public sealed partial class McpTests : IDisposable
 {
     private readonly DirectoryInfo _home = Directory.CreateTempSubdirectory("hermes-mcp-");
     private readonly List<ApprovalRequest> _approvals = [];

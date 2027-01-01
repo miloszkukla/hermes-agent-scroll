@@ -98,6 +98,7 @@ public sealed partial class AgentHostTests
         Assert.Empty(_host.Library.Memory.Read("memory"));
 
         var branch = _host.Store.Branch(chat.Id);
+        _host.ChooseChatModel(_host.ReviewProvider(branch.Id), "local", confirmProvider: true);
         _provider.Respond = (_, _) => Task.FromResult(new ChatMessage("assistant",
             """{"suggestions":[{"target":"memory","content":"Verify in a clean checkout."}]}"""));
         var result = await _host.LearnAsync(branch.Id, new(Approve: Allow), token: Token);

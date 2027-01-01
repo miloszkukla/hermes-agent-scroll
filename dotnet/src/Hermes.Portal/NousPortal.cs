@@ -14,6 +14,7 @@ public sealed partial class NousPortal : IDisposable
 
     private readonly Lock _gate = new();
     private readonly HttpMessageInvoker _portal;
+    private readonly HttpMessageHandler _inferenceTransport;
     private readonly TimeProvider _clock;
     private Session? _session;
     private bool _disposed;
@@ -45,6 +46,7 @@ public sealed partial class NousPortal : IDisposable
     {
         _clock = timeProvider ?? TimeProvider.System;
         _portal = new HttpMessageInvoker(portalHandler);
+        _inferenceTransport = inferenceHandler;
         InferenceClient = new HttpClient(new InferenceHandler(this, inferenceHandler))
         {
             BaseAddress = new Uri(InferenceBaseUrl + "/"),
@@ -65,6 +67,13 @@ public sealed partial class NousPortal : IDisposable
     /// <summary>Use with a Chat Completions provider and a null API key. The portal owns this client.</summary>
     [JsonIgnore]
     public HttpClient InferenceClient { get; }
+
+    /// <summary>A caller-owned, one-shot chat client pinned to the current sign-in. Never resends a rejected request.</summary>
+    public HttpClient CreateSideClient() => new(new InferenceHandler(this, _inferenceTransport, ActiveSession()))
+    {
+        BaseAddress = InferenceClient.BaseAddress,
+        Timeout = Timeout.InfiniteTimeSpan
+    };
 
     public static bool IsInferenceEndpoint(string? baseUrl) =>
         baseUrl == InferenceBaseUrl || baseUrl == InferenceBaseUrl + "/";

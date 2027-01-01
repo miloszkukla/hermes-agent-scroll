@@ -39,6 +39,22 @@ For a compatible client, set the API base URL to `http://127.0.0.1:8642/v1`, mod
 - HTTP turns and API jobs run in chat-only mode. The service omits profile instructions, custom identity, project files, memory, skills and MCP tools from the model context. It never lets a request select credentials, a different endpoint, a workspace or client-defined tools. The optional `serve --workspace DIR` grants workspace access only to matching WebSocket sessions with the native approval flow.
 - `GET /health/detailed` reports model configuration, active HTTP turns and scheduler health. `GET /v1/capabilities` lists supported routes. `GET /v1/models` and `GET /api/model/options` advertise one virtual model. `GET /v1/skills` lists bundled skill descriptions. `GET /v1/toolsets` returns the empty HTTP tool inventory.
 
+## Pause new work
+
+The server checks its profile and the shared home on each admission. Use the same `--home` and `--profile` as the listener. A plain `serve` uses the `api` profile. From a second terminal, run these commands as needed.
+
+```bash
+dotnet run --project src/Hermes.Cli -- --profile api pause
+dotnet run --project src/Hermes.Cli -- --profile api pause status
+dotnet run --project src/Hermes.Cli -- --profile api resume
+```
+
+Use `pause --all` and `resume --all` to control the shared home. Both pause scopes must be clear before new work can start. The authenticated `GET /health/detailed` returns the boolean `dispatch_paused`. The operator's reason stays private.
+
+While paused, new chats, Responses, detached runs, steering requests, manual job runs, matching signed webhook deliveries and peer messages return HTTP 503 with `error.code` set to `dispatch_paused` and `x-should-retry: false`. Nothing is submitted on resume for a refused request. Already admitted turns and claimed jobs can finish. Status, history, stop, cancel and queue withdrawal remain available. Retrying an existing idempotency key with identical input, repeating a signed delivery or repeating a peer message ID returns its receipt. A refused delivery has no receipt and can be submitted after resume.
+
+If a waiting HTTP run reaches the front while paused, its receipt becomes `failed` with `reason` set to `not_dispatched`. Check the receipt and submit a fresh request with a new key if still needed. The old key only retrieves the failure. Scheduled jobs keep their due times while paused. After resume the scheduler applies each job's usual catch-up and grace settings.
+
 ## Turn contracts
 
 All JSON request bodies use `Content-Type: application/json`. The server accepts one completion per request. Supply text or a user content array with `text` and `image_url` parts. Responses input also accepts `input_text` and `input_image`. Image data must be inline base64 PNG, JPEG, GIF or WebP with the appropriate data URL prefix. Enable vision on the profile first. The server rejects network URLs and file paths.
@@ -51,11 +67,50 @@ All JSON request bodies use `Content-Type: application/json`. The server accepts
 | `POST /v1/runs` | Submit `input` and optional `session_id`, `previous_response_id`, `instructions` or initial `conversation_history`. HTTP 202 returns `run_id` and `session_id`. Execution continues after the client disconnects. |
 | `GET /v1/runs/{id}` | Poll status, output, usage and any public error. Terminal states are `completed`, `failed` and `cancelled`. |
 | `GET /v1/runs/{id}/events` | Follow SSE events including `message.delta` and the terminal `run.*` event. Reconnect using the last received SSE `id` as `Last-Event-ID`. A completed stream with no remaining data returns HTTP 204. |
-| `POST /v1/runs/{id}/stop` or `/cancel` | Request cancellation of a detached run. Poll for the final outcome. |
+| `POST /v1/runs/{id}/steer` | Send guidance to an active user run. The event stream records `run.steered` upon acceptance. |
+| `POST /v1/runs/{id}/stop` | Stop the named active run or withdraw it from the queue. Poll for the final outcome. |
+| `POST /v1/runs/{id}/cancel` | Withdraw a waiting run. A running, transferred or settled run returns HTTP 409 with `run_not_cancellable`. |
 
 Responses include `X-Hermes-Session-Id`. Send that header on your next turn to continue a chat. Alternatively, start with `X-Hermes-Session-Key` to associate an application-defined name with a new chat. Use one continuity mechanism per request. Initial instructions and history belong on the first turn. Existing conversations accept the next user message or an exact replay of prior user and assistant text followed by the new message.
 
 Use `Idempotency-Key` on turn submissions to join a running request or retrieve its saved result after a retry. The key is scoped to the endpoint family and any explicit session ID. Reusing the key with a different turn returns HTTP 409. Successful retries include `Idempotency-Replayed: true`. An interrupted admission is marked failed on restart and is never automatically resubmitted. Unkeyed foreground requests cancel on disconnect. A keyed request can continue in the background. Stored response, run and retry receipts are available for 24 hours. Conversations persist until deleted. The databases are local SQLite files without application-level encryption.
+
+### Submit to a busy chat
+
+Set `SESSION_ID` to the `session_id` returned by a running `POST /v1/runs` request. Keep the same `Idempotency-Key`, session and body when retrying after a disconnect. The server returns the original run ID and delivery decision, even if a different turn now owns the chat. Each new message needs its own key.
+
+```bash
+hermes_local_api http://127.0.0.1:8642/v1/runs \
+  -H 'Content-Type: application/json' -H 'Idempotency-Key: review-2' \
+  -H "X-Hermes-Session-Id: $SESSION_ID" \
+  --data '{"input":"Also summarize the test results.","if_busy":"steer"}'
+```
+
+| `if_busy` | Behavior when another detached run owns the chat |
+| --- | --- |
+| `queue`, null or omitted | Wait in arrival order. Disconnecting or closing an event stream leaves the run in place. |
+| `interrupt` | Admit this input first, then request cancellation of the current run. Earlier waiting inputs retain their positions. |
+| `steer` | Offer a text-only correction at the next model boundary. Media, explicit history and guidance that the run declines stay in the queue. A correction confirmed uncommitted keeps its original place. |
+
+HTTP 202 confirms admission. An explicit policy adds `delivery` with `started`, `queued`, `interrupted` or `steered`. Use the run's GET route to check current status. An event stream can begin with `run.queued` before `run.started`. A transferred input begins with `run.steered` and settles with its owner unless returned to the queue. The owner carries the answer and token usage. Stopping the transferred ID leaves the owner running.
+
+Waiting prompts live in memory. The server saves receipts and never repeats a run automatically on restart. After an unexpected shutdown, poll the run by ID. An unfinished stream can lose its last deltas. A failed receipt with `reason: not_dispatched` means the input never started. For `execution_uncertain` or `delivery_uncertain`, inspect the chat before deciding whether to submit another request. A transferred correction can report `steer_evidence` of `consumed`, `needs_confirmation` or `unknown`. A cancelled owner may already have saved the correction.
+
+The local server queues behind detached HTTP runs only. Foreground requests, WebSocket turns, jobs and webhooks retain their own controls. A different owner returns HTTP 409 when busy. Changing model settings in an embedding host prevents queued inputs from going to the new provider. Each chat can have 12 pending runs including transferred inputs. All queues together can hold 33,554,432 UTF-16 code units of text and encoded images. A full queue returns HTTP 429 before any interruption or guidance. See `queued_runs` and `max_pending_per_session` on `/health/detailed`.
+
+### Guide an active run
+
+Set `RUN_ID` to the `run_id` from `POST /v1/runs` or the `X-Hermes-Run-Id` header from a streaming session chat. Supply one of `input`, `message` or `text`. The value can be a string or an array of text parts. Background jobs and webhook calls do not accept guidance.
+
+```bash
+hermes_local_api "http://127.0.0.1:8642/v1/runs/$RUN_ID/steer" \
+  -H 'Content-Type: application/json' -H 'Idempotency-Key: correction-1' \
+  --data '{"input":"Include the test results."}'
+```
+
+`accepted: true` means the input entered this run's queue. The agent can consume it at the next request boundary and make an additional billable model call. Check the saved user messages for delivery, especially after cancellation or shutdown. The terminal event and run status give the final answer. Earlier deltas can include an interim answer.
+
+Reuse a steering key only to retry the same correction on the same run. A retry returns the original acknowledgement while the run is active or its completed receipt is available. The server saves acknowledgements with the terminal result. If it exits unexpectedly before that write, inspect the chat before deciding whether to resend. Changing the text returns HTTP 409. A new correction also returns 409 after the run stops accepting input or fills its queue. Each run accepts up to 24 corrections, with at most 262,144 UTF-16 code units per correction and 524,288 total.
 
 ## Sessions
 
@@ -87,21 +142,35 @@ hermes_local_api http://127.0.0.1:8642/api/jobs \
 - `GET /api/jobs?include_disabled=true` includes paused and completed jobs. Create jobs with `POST /api/jobs`. Acceptable schedules include `in 30m`, `every 2h`, an ISO timestamp or a cron expression. Optional fields include `timezone`, `repeat`, `paused`, `catch_up` and the cron-specific `grace_minutes` and `jitter_seconds`. HTTP accepts a positive integer or null for `repeat`. See [Routines](Routines.md) for scheduling rules.
 - `GET`, `PATCH` and `DELETE /api/jobs/{id}` manage one job. A patch can clear `timezone`, `repeat`, `catch_up`, `grace_minutes` and `jitter_seconds` with JSON null. Append `/pause`, `/resume`, `/run` or `/cancel` and POST to perform that action. Resume with `{"schedule":"in 30m"}` to rearm a one-shot.
 - A manual run waits for completion and preserves a scheduled occurrence that is still in the future. An optional `{"prompt":"Include current risks"}` adds context for that run only, up to 5,000 characters. The resulting chat and output may include this context. Use `GET /api/jobs/{id}/history` for local results.
+- Finished runs include `session_id` when their original API chat still exists. Use this ID on the session routes. Missing, deleted or unverified links return null. An ordinary chat or a fork cannot replace the original. Older history without a recorded link stays unlinked.
 - The scheduler claims due slots before invoking the agent. Claimed jobs wait for a free model slot if the service is busy. Interrupted scheduled attempts are recorded and paused for review. Outbound delivery, scripts and remote cron dispatch are unavailable. Signed webhook events create independent chat turns.
 
 ## Native gateway
 
 `POST /api/gateway/attach` requires the HTTP bearer key and returns a loopback WebSocket URL and two subprotocol values. Connect to `GET /api/ws` using both returned subprotocols in order. The single-use grant expires in 30 seconds. Neither route accepts a browser Origin, proxy forwarding headers or query parameters. The native gateway client handles this handshake. Treat the attach response as a secret.
 
+The [native session server](../src/Hermes.SessionServer/README.md) exposes the API job inbox through `inbox.list` and `inbox.read`. Read flags persist for all clients of this API profile. Workspace launches keep the inbox disabled on the WebSocket. A workspace client can resume its own saved task plan through `session.resume` and follow `todo.updated` events.
+
+Mounted interactive WebSocket sessions also support [private side questions](../src/Hermes.SessionServer/README.md#private-side-questions). The owner attributes usage to the parent. The answer is delivered once to the requesting subscription and stays out of replay.
+
+Use `serve --workspace DIR --allow-delegation` for [approved read-only subagents](Subagents.md#expose-a-project-on-a-gateway) in direct WebSocket chats. The flag is off by default. See the [owner controls](../src/Hermes.SessionServer/README.md#read-only-workers) for workspace checks and recovery.
+
 Group conversations are disabled by default. Launching with `serve --group-profiles alpha,beta` allows those named profiles to participate in native group rooms. Shared room text is sent to each selected member's configured model provider and can incur separate charges. Members share no personal profile history, memory or tools.
+
+### Shared conversation rewind
+
+An attached viewer can request `session.mutate` with operation `rewind`, the selected human row ID in `payload.target_message_id`, the current revision and execution generation and a stable request ID. Use the same ID and exact payload if a reply is lost. After success, read the new snapshot. Never calculate a second target from an already shortened history to retry a missing reply.
+
+Only idle, registered sessions in the current API scope are eligible. Complete text prompts are required. The server checks admitted work and HTTP ownership, preserves an audit copy in the transcript database, removes the selected suffix from live history and search, and advances the revision and generation. Existing branches and prior HTTP receipts remain intact. Deleted sessions purge their rewind audit. The [session server guide](../src/Hermes.SessionServer/README.md) covers admission and recovery.
 
 ## Limits and checks
 
-HTTP request bodies are capped at 36 MiB, message text at one million UTF-16 code units, and attachments at five images of at most 5 MiB each. Up to four HTTP model turns can run concurrently, including scheduled jobs. A busy session returns HTTP 409. A saturated host returns HTTP 429. Unsupported controls include external tool calls, live steering, cross-profile routing and approval callbacks over HTTP. The provider and generation settings come from the server profile.
+HTTP request bodies are capped at 36 MiB, message text at one million UTF-16 code units, and attachments at five images of at most 5 MiB each. Up to four HTTP model turns can run concurrently, including scheduled jobs. A busy session follows the [detached run rules](#submit-to-a-busy-chat). A saturated host returns HTTP 429 for new active turns. Unsupported controls include external tool calls, cross-profile routing and approval callbacks over HTTP. The provider and generation settings come from the server profile.
 
 Run the server integration and scheduler tests without provider credentials. They exercise Kestrel on ephemeral loopback ports, isolated profiles, fake model providers and disposable databases.
 
 ```bash
 dotnet test tests/Hermes.Server.Tests/Hermes.Server.Tests.csproj -m:1
+dotnet test tests/Hermes.SessionServer.Tests/Hermes.SessionServer.Tests.csproj -m:1
 dotnet test tests/Hermes.Routines.Tests/Hermes.Routines.Tests.csproj -m:1
 ```

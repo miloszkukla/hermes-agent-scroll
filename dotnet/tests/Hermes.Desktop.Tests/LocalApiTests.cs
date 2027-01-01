@@ -53,6 +53,13 @@ public sealed partial class WindowTests
             Assert.True(window.CurrentChat.CanPost);
             Assert.False(registry.Owns(local));
             window.CurrentChat.Draft = "A private follow-up";
+            var review = window.SendAsync();
+            var dialog = await ModalAsync(window);
+            Assert.Equal("Review provider · Hermes", dialog.Title);
+            Click(dialog.Accept);
+            await review;
+            Assert.Single(store.Messages(local));
+            Assert.Equal("A private follow-up", window.CurrentChat.Draft);
             await window.SendAsync();
             Assert.Contains(store.Messages(local), m => m.Content == "A shared note");
             Assert.Contains(store.Messages(local), m => m.Content == "A private follow-up");

@@ -61,7 +61,8 @@ internal sealed partial class WorkspaceFiles
         {
             var full = VersionPath(path);
             foreach (var file in _history[index].Files)
-                if (file.Path == full) return (index, file);
+                if (file.Path == full && FileAccessPolicy.Stamp(scope.Root, directory: true) == file.BeforeState.Root)
+                    return (index, file);
         }
         throw new InvalidOperationException("No matching file version is available in this chat.");
     }
@@ -77,7 +78,7 @@ internal sealed partial class WorkspaceFiles
             .FirstOrDefault(candidate => PathComparer.Equals(candidate.Path, file.Path));
         if (next != null)
         {
-            if (next.Path != file.Path || next.Before == null) return (false, null);
+            if (next.Path != file.Path || next.Before == null || next.BeforeState != file.AfterState) return (false, null);
             bytes = next.Before;
             mode = next.Mode;
         }
@@ -85,8 +86,10 @@ internal sealed partial class WorkspaceFiles
         {
             try
             {
+                if (Capture(file.Path) != file.AfterState) return (false, null);
                 bytes = scope.ReadBytes(file.Path, MaxFileBytes);
                 mode = OperatingSystem.IsWindows() ? null : File.GetUnixFileMode(file.Path);
+                if (Capture(file.Path) != file.AfterState) return (false, null);
             }
             catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
             {
@@ -130,6 +133,7 @@ internal sealed partial class WorkspaceFiles
         ApprovalHandler approve, CancellationToken token)
     {
         WorkspaceText copy;
+        PathState destinationState;
         string target, source;
         long revision;
         lock (CommitLock)
@@ -139,6 +143,7 @@ internal sealed partial class WorkspaceFiles
             if (file.Before == null)
                 throw new InvalidOperationException("This edit created the file. It has no earlier contents to save.");
             target = CopyDestination(destination, file);
+            destinationState = Capture(target);
             source = scope.Relative(file.Path);
             revision = _revision;
             // Keep the original text encoding and line endings, never executable or shared permissions.
@@ -163,11 +168,10 @@ internal sealed partial class WorkspaceFiles
             var (_, file) = SelectVersion(checkpointId, path);
             if (CopyDestination(destination, file) != target || file.Before == null)
                 throw new IOException("The selected file or destination changed during review.");
-            scope.WriteAtomic(target, file.Before, replace: false, copy.Mode);
-            if (!scope.ReadBytes(target, MaxFileBytes).AsSpan().SequenceEqual(file.Before))
-                throw new IOException("Could not verify the new file after saving. Inspect it before retrying.");
+            var edit = new PatchFile(target, null, destinationState) { Current = copy };
+            ApplyPrepared([edit]);
             _receipts.Remove(target);
-            RecordCheckpoint(description, new PatchFile(target, null) { Current = copy });
+            RecordCheckpoint(description, edit);
         }
         return new ToolResult($"Saved the earlier version as {relative}.");
     }

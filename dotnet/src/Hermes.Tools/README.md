@@ -10,7 +10,7 @@ Create one `WorkspaceTools` per chat. Its `Definitions` and `ExecuteAsync` use t
 | The selected model accepts images and the host enables vision | `vision_analyze` in the workspace |
 | The host supplies a workspace and an approval handler | `write_file`, `patch`, `terminal`, `process_manage` |
 
-Read results and selected images can be sent to the configured model. Choose a project directory that you are comfortable sharing. File tools reject paths outside it, links and reparse points, the profile tree, and common credential locations such as `.ssh`, `.env` and `*.pem`. Linux and macOS also reject multiply linked files and special files. Text and diagnostic results use pattern-based redaction, which cannot identify every secret. Choose trusted projects. These checks do not isolate the process from a malicious local user who can change the filesystem during a call.
+Read results and selected images can be sent to the configured model. Choose a project directory that you are comfortable sharing. File tools reject paths outside it, links and reparse points, the profile tree, and common credential locations such as `.ssh`, `.env` and `*.pem`. Windows, Linux and macOS also reject multiply linked files and special files. Text and diagnostic results use pattern-based redaction, which cannot identify every secret. Choose trusted projects. These checks do not isolate the process from a malicious local user who can change the filesystem during a call.
 
 ## Find tools on demand
 
@@ -48,14 +48,60 @@ The catalog comes from this turn’s filtered tool list. Search and description 
 
 ## Read and edit
 
-- `read_file` reads UTF-8 or byte-order-marked UTF-16 files up to 8 MiB. It accepts a one-based `offset` or a negative number for the last N lines. Continue at `next_offset` when present. Reading a directory lists up to 1,000 entries.
+- `read_file` reads UTF-8 or byte-order-marked UTF-16 files up to 8 MiB. It accepts a one-based `offset` or a negative number for the last N lines. Each page defaults to 2,000 lines and is capped at about 100,000 characters. Continue at `next_offset` when present. The `hint` field explains empty files, oversized lines or offsets beyond the last line. Paired Git conflict markers in the returned range produce `conflict_blocks` and an `_hint` to resolve them. Reading a directory lists up to 1,000 entries.
 - DOCX, XLSX, PPTX, ODT, ODS, ODP and IPYNB reads return extracted text. This includes cached spreadsheet values and plain notebook output. No macro, formula or notebook code runs. PDF reads extract the text layer of an unencrypted PDF up to 4 MiB, 64 pages and 300,000 characters. Layout, media and OCR are outside this reader. The reader limits decompressed XML to 8 MiB per part and 16 MiB in total. Extracted text is capped at two million characters.
-- `search_files` accepts a .NET non-backtracking regular expression for content or a glob with `target` set to `files`. It applies common `.gitignore` patterns and skips generated folders and binary files. It reports when a time, size or result limit interrupts the search. Use a narrower path or the next offset.
+- Closed SQLite files ending in `.db`, `.sqlite` or `.sqlite3` can return a schema preview. The normal workspace restrictions, 8 MiB limit and line pagination apply. See [SQLite previews](#sqlite-previews).
+- `search_files` accepts a .NET non-backtracking regular expression for content or a glob with `target` set to `files`. Filename search also finds matching directories, including empty ones. Results use workspace-relative paths. If a time, size or result limit interrupts the search, narrow the path or use the next offset.
 - `vision_analyze` accepts local PNG, JPEG, GIF and WebP files up to 5 MiB and 24 megapixels. The optional region is `[left, top, right, bottom]` in source pixels. The tool re-encodes a single image, up to 2,048 pixels on the longest side, before sending it to the conversation.
-- `write_file` can create parent directories after approval. Replacing a file requires a complete current read in the same session. Clipped, redacted and extracted views cannot authorize a whole-file replacement.
-- `patch` accepts an exact `old_string` and `new_string` at a path, or a V4A patch body containing add, update, move or delete operations. Exact replacements must be unique unless `replace_all` is true. Both editing tools request approval for the proposed diff and check again for intervening edits. Each file is replaced atomically. A failed batch attempts to roll back earlier writes that still match the approved content. A crash or competing writer can leave a partially applied batch.
+- `write_file` can create parent directories after approval. For an existing file, read every page of the current version in this chat. Overlapping pages, negative offsets and out-of-order reads count. Clipped, redacted and extracted views cannot authorize a whole-file replacement. A `stale_write_blocked` response means you need a fresh complete read or a targeted edit. Each chat tracks at most 1,000 paths with 256 disjoint ranges per file.
+- `patch` accepts an exact `old_string` and `new_string` at a path, or a V4A patch body containing add, update, move or delete operations. Exact replacements must be unique unless `replace_all` is true. If exact matching fails, the tool checks for one whole-line block with consistent indentation, trailing spaces or line-ending differences. It can remove consecutive `N|` prefixes copied from `read_file` when their positions still match and the file has no numbered lines of its own. A note explains any fallback in the approval and result. Repeated or ambiguous blocks need more context.
 
-For example, the following arguments change one unique line in a workspace file.
+Both tools request approval for the actual diff, check again for intervening edits and verify the bytes after saving. A verified patch preserves a complete read through updates and moves. Editing an unread region does not grant permission to overwrite the rest of the file. Hermes stages each file beside its destination and rechecks the approved state before replacement. If a batch fails, recovery checks each earlier write independently and skips changed or unsafe paths. The error reports incomplete recovery. Inspect the affected files before retrying. These checks cannot prevent a competing process from changing a path at the last instant, and a crash can leave a partially applied batch.
+
+If a file changed since the last read, a targeted patch can still match the current text. The approval and result flag that change with a warning. Check the proposed diff for outside edits before allowing the patch. The `_warning` field identifies affected paths or their count for a large batch. Changes during approval always stop the edit.
+
+Save only real file content. The tools reject a copied numbered page, text written as an Office or OpenDocument container, and SQLite journal or shared memory files. They also reject overwriting existing PDFs and recognized binary formats with text. Plain text that intentionally contains numbered rows is supported.
+
+Before approval, Hermes parses the final proposed `.json`, `.yaml` and `.yml` files locally. Invalid syntax in any file stops the entire patch. Read the file again before retrying a rejected replacement. Custom YAML tags, aliases and multiple documents are accepted without constructing objects. Existing bare JSON `NaN` or `Infinity` values can survive an unrelated edit. New ones are rejected. The checks do not apply to `.jsonc` or `.json5` and never start project tools, scripts or language servers.
+
+### SQLite previews
+
+Use `read_file` with `{"path":"catalog.sqlite"}` on a standalone snapshot. A result with `extracted_document` set to true might contain the following lines.
+
+```text
+1|SQLite schema and row counts
+2|items (2 rows)  id INTEGER, name TEXT, amount NUMERIC
+3|tags (0 rows)  label TEXT
+```
+
+Table and column names, SQLite type affinities and counts can reach the model. The preview omits row values, raw SQL, default expressions, hidden and generated columns, indexes, views and triggers. It accepts short ASCII identifiers made of letters, digits and underscores with a nonnumeric first character. Suspicious names are skipped. Names can still reveal private information. A preview never authorizes an edit.
+
+Hermes reads the file into a private buffer and opens only that copy through SQLite in read-only mode. It checks consistency, limits SQL work and stops a long query at the next progress check after two seconds. A preview includes up to 64 tables, 64 columns per table and 32,768 characters before line numbering. An omission notice flags skipped columns, names or tables.
+
+Use a closed, consistent database in rollback-journal mode. Hermes refuses files already open in this process, linked files, WAL mode, journal or shared-memory sidecars, malformed or encrypted data, virtual tables and schemas exceeding the reader's limits. No journal is replayed. A snapshot of a database being changed by another process can be incomplete. Export a separate copy before reading it. Filename search can locate databases. Content search skips database and sidecar extensions even when a file contains plain text.
+
+### Search examples
+
+The `path` field selects the search root. Globs with a slash are relative to that root. A bare name or extension matches at any depth. Use forward slashes in globs, including on Windows.
+
+| Request | Scope |
+| --- | --- |
+| `{"target":"files","pattern":"src/*.cs"}` | C# names directly in `src` |
+| `{"target":"files","pattern":"src/**/*.cs"}` | C# names in `src` and all its visible descendants |
+| `{"target":"files","path":"src/","pattern":"./*.cs"}` | C# names immediately under the selected folder |
+| `{"target":"files","pattern":"tests/"}` | Directories named `tests` at any depth |
+| `{"pattern":"TODO","file_glob":"*.{cs,axaml}"}` | Text matches in C# and Avalonia markup files |
+| `{"pattern":"version","path":".config/"}` | Visible descendants of an explicitly selected dot directory |
+
+`*` and `?` stay within one path segment. A whole `**` segment spans directory levels. Brackets allow ranges such as `page[0-9].md`. Braces accept up to 16 literal alternatives. A trailing slash selects directories in filename searches. Use `path` for directories when searching content.
+
+Broad searches omit hidden entries and common generated directories. An explicit safe file or subfolder can be searched directly. Credential, profile, link and workspace restrictions always apply. No hidden file contents are scanned to generate hints.
+
+Common `.gitignore` rules apply from the workspace down, including to explicit subfolders. Initial slashes anchor a rule to the declaring directory. A trailing slash restricts it to folders. Later `!` rules can restore files in directories still being traversed. A skipped directory cannot re-include its children. The reader accepts 64 KiB per ignore file, up to 512 inherited rules and 1,024 characters per pattern. If it cannot safely read or interpret the rules for a subtree, the result reports that omission.
+
+### Patch example
+
+These arguments change one unique line in a workspace file.
 
 ```json
 {"path":"notes.md","old_string":"Status pending","new_string":"Status ready"}
@@ -65,7 +111,7 @@ For example, the following arguments change one unique line in a workspace file.
 
 Each successful `write_file` or `patch` saves one checkpoint in the current chat. A multi-file patch is one edit. The private in-memory history holds at most 20 checkpoints and 16 MiB of original file bytes per chat. It drops the oldest entries first and clears the saved bytes when the session is disposed. No snapshot files are written to the workspace or profile. Hosts can disable capture with `checkpoints: false` when constructing `WorkspaceTools`.
 
-The operator can inspect `WorkspaceTools.Checkpoints` in newest-first order. `UndoAsync` targets the latest edit. `RestoreAsync` takes a checkpoint ID and includes every edit since that checkpoint. The model cannot invoke either operation or read snapshots. Review the combined diff before confirming. The restore checks file contents, existence, Unix permissions and the history again after confirmation. A changed file or a hand edit between checkpoints stops the whole restore.
+The operator can inspect `WorkspaceTools.Checkpoints` in newest-first order. `UndoAsync` targets the latest edit. `RestoreAsync` takes a checkpoint ID and includes every edit since that checkpoint. The model cannot invoke either operation or read snapshots. Review the combined diff before confirming. The restore verifies the workspace, parent folders, file identities, modification times, contents, Unix permissions and history again after confirmation. A missing workspace, a linked ancestor or a hand edit between checkpoints stops the restore. A replacement from another chat or editor can block undo even when its bytes match. Inspect the earlier version and save a separate copy to recover your text in that case.
 
 Restoring an edit can remove newly created files or bring back moved and deleted files. It leaves directories, chat history and unrelated files alone. Successful restoration consumes the selected checkpoints. Changes made through a shell, an external editor, MCP or a profile tool are outside this history. Closing the host or replacing the chat’s tool instance discards the history.
 
@@ -82,7 +128,7 @@ if (tools.FileHistory("notes.md").FirstOrDefault(entry => entry.ExistedBefore) i
 }
 ```
 
-`InspectFileAsync` returns the exact earlier text. A null side means the file did not exist, while an empty string represents an empty file. To produce the comparison without keeping a second snapshot, Hermes checks the next edit’s original bytes or the current file against the recorded fingerprint and Unix permissions. When a later version cannot be verified, `AfterAvailable` is false and both `AfterText` and `Diff` are null. The saved earlier text remains available.
+`InspectFileAsync` returns the exact earlier text. A null side means the file did not exist, while an empty string represents an empty file. To produce the comparison without keeping a second snapshot, Hermes checks the next edit’s original bytes or the current file against the recorded file identity, modification time, content fingerprint and Unix permissions. When a later version cannot be verified, `AfterAvailable` is false and both `AfterText` and `Diff` are null. The saved earlier text remains available.
 
 **Keep historical text local.** It may contain sensitive information. The text and diff are excluded from default JSON serialization and the history operations are unavailable to the model. Inspecting a file or saving a copy does not authorize the model to replace either file.
 

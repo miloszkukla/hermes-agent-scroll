@@ -7,8 +7,11 @@ internal static class TextPatch
 {
     internal const int MaxDiffLength = 256 * 1024;
 
-    internal static string Apply(string original, JsonElement args)
+    internal static string Apply(string original, JsonElement args) => Apply(original, args, null, out _);
+
+    internal static string Apply(string original, JsonElement args, CancellationToken? workspaceToken, out string? note)
     {
+        note = null;
         var before = args.Require("old_string", allowEmpty: true);
         var after = args.Require("new_string", allowEmpty: true);
         if (before.Length == 0 || before == after)
@@ -20,9 +23,12 @@ internal static class TextPatch
         }
 
         var first = original.IndexOf(before, StringComparison.Ordinal);
+        var all = args.Flag("replace_all");
+        if (first < 0 && workspaceToken is { } token)
+            return PatchBody.ReplaceLines(original, before, after, token, out note);
         if (first < 0)
             throw new ArgumentException("old_string was not found. Read the file again and include exact context.");
-        if (!args.Flag("replace_all") && first != original.LastIndexOf(before, StringComparison.Ordinal))
+        if (!all && first != original.LastIndexOf(before, StringComparison.Ordinal))
             throw new ArgumentException("old_string occurs more than once. Add context or use replace_all.");
         var replacementCount = original.AsSpan().Count(before.AsSpan());
         if (original.Length + (long)(after.Length - before.Length) * replacementCount > WorkspaceFiles.MaxFileBytes)

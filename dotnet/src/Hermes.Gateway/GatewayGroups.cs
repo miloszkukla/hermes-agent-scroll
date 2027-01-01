@@ -21,7 +21,13 @@ public sealed record GatewayGroupEvent(string Id, long Sequence, string Kind, st
 
 /// <summary>Pass LastSequence as the next sinceSequence on refresh or on a groups.changed notification.</summary>
 public sealed record GatewayGroupState(GatewayGroup Group, IReadOnlyList<GatewayGroupEvent> Events, bool Working,
-    bool Blocked, string? Error, long LastSequence);
+    bool Blocked, string? Error, long LastSequence)
+{
+    public string? HoldId { get; init; }
+    public int Queued { get; init; }
+    public IReadOnlyList<long> QueuedInputSequences { get; init; } = [];
+    public bool CanResume { get; init; }
+}
 
 public sealed partial class GatewayClient
 {
@@ -110,7 +116,25 @@ public sealed partial class GatewayClient
             if (before == sinceSequence || !page.Flag("has_more"))
                 throw new InvalidDataException("The gateway returned an incomplete group log.");
         }
-        return new(room, events, driver.Flag("working"), driver.Flag("blocked"), driver.String("last_error"), sinceSequence);
+        var snapshot = new GatewayGroupState(room, events, driver.Flag("working"), driver.Flag("blocked"),
+            driver.String("last_error"), sinceSequence);
+        if (driver.String("hold_id") is not { } hold) return snapshot;
+        var count = driver.Get("counts").Number("queued");
+        if (!snapshot.Blocked || !Guid.TryParseExact(hold, "N", out _) || count is < 1 or > 12)
+            throw new InvalidDataException("Invalid group queue hold.");
+        List<long> pending = [];
+        foreach (var item in driver.Items("queued_input_seqs"))
+        {
+            if (pending.Count >= count || item.ValueKind != JsonValueKind.Number || !item.TryGetInt64(out long seq) ||
+                seq <= (pending.Count == 0 ? 0 : pending[^1]) || seq > sinceSequence)
+                throw new InvalidDataException("Invalid group queue order.");
+            pending.Add(seq);
+        }
+        return snapshot with
+        {
+            HoldId = hold, Queued = (int)count, QueuedInputSequences = pending,
+            CanResume = pending.Count == count && driver.Flag("can_resume")
+        };
     }
 
     /// <summary>
@@ -144,6 +168,17 @@ public sealed partial class GatewayClient
             room_id = GroupIdentifier(roomId), cancel_id = Guid.NewGuid().ToString("N")
         }, cancellationToken).ConfigureAwait(false);
         return checked((int)result.Number("cancelled"));
+    }
+
+    /// <summary>Release only the reviewed room queue. Never clears a gateway operator's pause.</summary>
+    public async Task<int> ResumeGroupAsync(string roomId, string holdId, CancellationToken cancellationToken = default)
+    {
+        if (!Guid.TryParseExact(holdId, "N", out _)) throw new ArgumentException("Invalid group queue hold.", nameof(holdId));
+        var result = await RequestAsync("groups.resume", new { room_id = GroupIdentifier(roomId), hold_id = holdId },
+            cancellationToken).ConfigureAwait(false);
+        if (result.String("room_id") != roomId || result.Long("resumed") is not (>= 1 and <= 12 and { } resumed))
+            throw new InvalidDataException("The gateway did not confirm the requested group queue.");
+        return (int)resumed;
     }
 
     /// <summary>Permanently disband this room. The caller must obtain explicit confirmation first.</summary>

@@ -68,7 +68,6 @@ public static class ContextEstimator
     private sealed class Counts
     {
         private const int SkillLimit = 128;
-        private const string SkillHeader = "Available skills. Load a matching guide with skill_view before applying it.";
         private static readonly string MemoryDivider = new('═', 46);
         public int Total { get; private set; }
         public Dictionary<string, int> Tokens { get; } = [];
@@ -136,9 +135,9 @@ public static class ContextEstimator
                 else if (line.SequenceEqual("# Memory") || line.SequenceEqual(MemoryDivider) ||
                     line.StartsWith("MEMORY (your personal notes) [") || line.StartsWith("USER PROFILE (who the user is) ["))
                     section = "memory";
-                else if (line.StartsWith("Working directory: ") || line.StartsWith("Conversation started: "))
+                else if (line.SequenceEqual("# Tool guidance") || line.StartsWith("Working directory: ") || line.StartsWith("Conversation started: "))
                     section = "system_prompt";
-                else if (line.SequenceEqual(SkillHeader))
+                else if (line.SequenceEqual(SystemPromptBuilder.SkillIndexHeader))
                 {
                     section = "skills";
                     index = true;
@@ -149,7 +148,8 @@ public static class ContextEstimator
                 var previous = (bytes + 3) / 4;
                 bytes += TokenCounter.TextBytes(row);
                 var count = Add(section, (bytes + 3) / 4 - previous);
-                if (index && count > 0 && line.StartsWith("- ") && line.Contains(" — ", StringComparison.Ordinal))
+                if (index && count > 0 && line.StartsWith("- ") && (line.Contains(" — ", StringComparison.Ordinal) ||
+                    line.Length is >= 3 and <= 66 && line[2..].IndexOfAnyExcept("abcdefghijklmnopqrstuvwxyz0123456789_-") < 0))
                     AddSkill(count);
             }
         }

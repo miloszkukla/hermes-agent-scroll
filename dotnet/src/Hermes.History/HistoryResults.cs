@@ -1,3 +1,4 @@
+using Hermes.Context;
 using Hermes.Core;
 using Hermes.Storage;
 
@@ -31,6 +32,7 @@ internal sealed partial class HistorySearch
         return new
         {
             id = row.Id, role = row.Role, content = HistoryText.Clip(text, cap, selected ? match : 0),
+            automatic_goal = row.Role == "user" && StandingGoalPrompt.IsAutomatic(text) ? true : (bool?)null,
             timestamp = row.Timestamp, anchor = selected ? true : (bool?)null,
             compacted = row.Compacted ? true : (bool?)null,
             content_truncated = row.Content == null || text.Length > cap ? true : (bool?)null

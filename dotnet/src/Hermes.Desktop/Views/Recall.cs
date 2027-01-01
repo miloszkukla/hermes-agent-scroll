@@ -139,7 +139,7 @@ public sealed partial class MainWindow
         if (selected == null || _host != host || _gateway != null) return;
         if (beside) await SplitAsync(selected);
         else await OpenAsync(selected);
-        if (_current.Id == selected && anchor != null && _current.Items.FirstOrDefault(it => it.Source.Sequence == anchor) is ChatItem row)
-            Chat.FindItem(row);
+        if (_current.Id == selected && anchor is { } sequence)
+            await LocateMessageAsync(_current, sequence);
     }
 }

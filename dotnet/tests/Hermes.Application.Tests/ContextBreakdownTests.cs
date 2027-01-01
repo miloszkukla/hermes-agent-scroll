@@ -59,8 +59,8 @@ public sealed partial class AgentHostTests
     }
 
     [Theory]
-    [InlineData(AccessMode.Ask, 5)]
-    [InlineData(AccessMode.ReadOnly, 3)]
+    [InlineData(AccessMode.Ask, 6)]
+    [InlineData(AccessMode.ReadOnly, 4)]
     [InlineData(AccessMode.Chat, 0)]
     public void ContextBreakdownWorkspaceScopeChecksTheBindingAndSkipsPrivateSources(AccessMode mode, int tools)
     {
@@ -75,7 +75,7 @@ public sealed partial class AgentHostTests
         var scoped = _host.ContextBreakdown(chat.Id, Token, mode, true, _workspace, true);
         Assert.Equal(initial.ContextUsed, scoped.ContextUsed);
         Assert.Equal(tools, scoped.ToolCount);
-        Assert.All(scoped.Toolsets, row => Assert.True(row.Id is "files" or "clarify"));
+        Assert.All(scoped.Toolsets, row => Assert.True(row.Id is "files" or "clarify" or "planning"));
         Assert.DoesNotContain(scoped.Categories, row => row.Id is "rules" or "memory" or "skills");
         Assert.False(scoped.DynamicToolsExcluded);
         Assert.Empty(_host.Store.Messages(chat.Id));

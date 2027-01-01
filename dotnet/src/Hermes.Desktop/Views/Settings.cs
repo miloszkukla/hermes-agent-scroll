@@ -22,6 +22,7 @@ public sealed partial class MainWindow
     {
         RequireStoppedApi();
         if (_settingsOpen) return false;
+        bool openLocal = false;
         _settingsOpen = true;
         try
         {
@@ -158,6 +159,8 @@ public sealed partial class MainWindow
             form.Add(Ui.Columns(Ui.Field("Provider", preset), Ui.Field("API protocol", protocol)));
             form.Add(Ui.Field("Base URL", url, "Chat history and provider credentials are sent to this address."));
             form.Add(Ui.Field("Model", Ui.Columns(model, load, "*,Auto")));
+            if (_gateway == null)
+                form.Add(Ui.Button(LocalModelAction, (_, _) => { openLocal = true; sheet.Close(false); }, "outline"));
             form.Add(PortalOptions(sheet, url, () =>
             {
                 preset.SelectedIndex = ProviderPreset.All.ToList().FindIndex(p => p.Name == "Nous");
@@ -223,34 +226,45 @@ public sealed partial class MainWindow
             sheet.Save = () =>
             {
                 var next = Values();
-                bool permissionsChanged = next.Access != original.Access || next.Docker != original.Docker || next.Ssh != original.Ssh ||
-                    next.DisabledToolsets != original.DisabledToolsets || next.Images != original.Images || next.Code != original.Code ||
-                    next.RecallSummaries != original.RecallSummaries || next.ToolSearch != original.ToolSearch ||
-                    next.Fallbacks != original.Fallbacks;
-                if (permissionsChanged && _open.Values.Any(c => c.Busy && !c.Remote))
-                    throw new InvalidOperationException("Wait for active turns to finish before changing permissions.");
-                _host.Configure(next, Temporary());
-                if (permissionsChanged) HideInspector();
-                if (!_current.Remote && !_current.ApiManaged && !_current.Busy && (next.Model != original.Model ||
-                    next.BaseUrl != original.BaseUrl || string.IsNullOrWhiteSpace(_current.Model)))
-                {
-                    _current.Model = next.Model;
-                    if (_current.Id is { } id) _host.Store.SetModel(id, next.Model);
-                }
-                if (_fresh is { Remote: false }) _fresh.Model = next.Model;
-                App.SetAppearance(next);
-                SetArt();
-                ApplyTrayPreference();
-                RefreshHeader();
+                ApplyPreferences(original, next, Temporary());
                 return Task.CompletedTask;
             };
-            return await sheet.OpenAsync(this, voice ? tabs : model, _lifetime.Token);
+            if (await sheet.OpenAsync(this, voice ? tabs : model, _lifetime.Token)) return true;
         }
         finally
         {
             _settingsOpen = false;
             ApplyLook(_host.Settings);
         }
+        if (openLocal && !_closing) await ManageLocalModelAsync();
+        return false;
+    }
+
+    private void ApplyPreferences(Preferences original, Preferences next, string? temporaryKey)
+    {
+        bool permissionsChanged = next.Access != original.Access || next.Docker != original.Docker || next.Ssh != original.Ssh ||
+            next.DisabledToolsets != original.DisabledToolsets || next.Images != original.Images || next.Code != original.Code ||
+            next.RecallSummaries != original.RecallSummaries || next.ToolSearch != original.ToolSearch ||
+            next.Fallbacks != original.Fallbacks;
+        if (permissionsChanged && _open.Values.Any(c => c.Busy && !c.Remote))
+            throw new InvalidOperationException("Wait for active turns to finish before changing permissions.");
+        _host.Configure(next, temporaryKey);
+        if (permissionsChanged) HideInspector();
+        foreach (var chat in _open.Values)
+            if (chat is { Id: { } sessionId, Remote: false, ApiManaged: false } && _host.Store.Get(sessionId) != null)
+                chat.NeedsProviderReview = !chat.RunsLocalModel && _host.ReviewProvider(sessionId).NeedsConfirmation;
+        if (!_current.RunsLocalModel && !_current.Remote && !_current.ApiManaged && !_current.Busy && !_current.WorkingElsewhere && !_current.Removed && !_current.NeedsProviderReview &&
+            (next.Model != original.Model || next.BaseUrl != original.BaseUrl || string.IsNullOrWhiteSpace(_current.Model)))
+        {
+            if (_current.Id is { } id && !_current.Archived && !string.IsNullOrWhiteSpace(next.Model))
+                _host.ChooseChatModel(_host.ReviewProvider(id), next.Model);
+            if (_current.Id == null || !string.IsNullOrWhiteSpace(next.Model)) _current.Model = next.Model;
+        }
+        if (_fresh is { Remote: false }) _fresh.Model = next.Model;
+        App.SetAppearance(next);
+        SetArt();
+        ApplyTrayPreference();
+        RefreshHeader();
     }
 
     private static async Task<string?> PickAsync(Window owner, string title, IReadOnlyList<string> values)
@@ -272,6 +286,7 @@ public sealed partial class MainWindow
 
     internal async Task ChooseModelAsync()
     {
+        if (_current.RunsLocalModel) { await ManageLocalModelAsync(); return; }
         if (_current.ApiManaged) throw new InvalidOperationException("Start a private branch before changing models.");
         if (_current.IsGroup) return;
         if (_current.Remote)
@@ -282,12 +297,15 @@ public sealed partial class MainWindow
         }
         if (string.IsNullOrWhiteSpace(_host.Settings.Model))
         {
-            await SettingsAsync();
+            await SetUpModelAsync();
             return;
         }
         var chat = _current;
-        var sheet = new Sheet("Choose model", "Use model", 580, 450);
-        var name = Ui.Input(chat.Model, "Model ID");
+        var choice = chat.Id == null ? null : _host.ReviewProvider(chat.Id);
+        bool confirm = choice?.NeedsConfirmation == true;
+        var sheet = confirm ? new Sheet("Review provider", "Switch provider", 620, 490) :
+            new Sheet("Choose model", "Use model", 580, 450);
+        var name = Ui.Input(choice?.SuggestedModel ?? chat.Model, "Model ID");
         var defaults = new CheckBox { Content = "Set as the default for new chats" };
         var noModel = Ui.Label("The model applies to this conversation on the configured provider.", "muted");
         var fetch = Ui.Button("Load models", async (s, _) =>
@@ -306,9 +324,18 @@ public sealed partial class MainWindow
             catch (Exception ex) { sheet.Fail(ex); }
             finally { button.IsEnabled = true; }
         });
-        sheet.Form.Children.Add(Ui.Label(_host.Settings.BaseUrl, "muted"));
+        if (confirm)
+        {
+            sheet.Form.Children.Add(Ui.Label("Previous provider", "section"));
+            sheet.Form.Children.Add(Ui.Label((choice!.PreviousOrigin ?? "Unknown") + "  ·  " + (choice.PreviousModel ?? "No model")));
+            sheet.Form.Children.Add(Ui.Label("New provider", "section"));
+            sheet.Form.Children.Add(Ui.Label(choice.Endpoint + "  ·  " + choice.Protocol));
+            if (choice.KeyVariable.Length > 0) sheet.Form.Children.Add(Ui.Label("Key variable  ·  " + choice.KeyVariable, "muted"));
+            sheet.Form.Children.Add(Ui.Label("Sending a message will share this chat’s context, including attachments and tool results, with the new provider. Switching here does not send anything.", "muted"));
+        }
+        else sheet.Form.Children.Add(Ui.Label(_host.Settings.BaseUrl, "muted"));
         sheet.Form.Children.Add(Ui.Field("Model ID", Ui.Columns(name, fetch, "*,Auto")));
-        sheet.Form.Children.Add(noModel);
+        if (!confirm) sheet.Form.Children.Add(noModel);
         sheet.Form.Children.Add(defaults);
         bool configure = false;
         sheet.Actions.Children.Insert(0, Ui.Button("Provider settings", (_, _) => { configure = true; sheet.Close(false); }, "flat"));
@@ -317,8 +344,9 @@ public sealed partial class MainWindow
             if (chat.Busy) throw new InvalidOperationException("Stop the current turn before switching models.");
             var selected = name.Text?.Trim();
             if (string.IsNullOrWhiteSpace(selected)) throw new ArgumentException("Enter a model ID.");
-            if (chat.Id is { } id) _host.Store.SetModel(id, selected);
+            if (choice != null) _host.ChooseChatModel(choice, selected, confirm);
             chat.Model = selected;
+            chat.NeedsProviderReview = false;
             if (defaults.IsChecked == true)
             {
                 _host.Configure(_host.Settings with { Model = selected });
@@ -379,8 +407,11 @@ public sealed partial class MainWindow
         {
             if (Toolsets.Group(request.ToolName) == Toolset.Desktop && (chat != _current || _closing || _settingsOpen))
                 return Task.FromResult(false);
-            var sheet = new Sheet("Approval needed", "Allow once", 690, 510);
-            sheet.Cancel.Content = "Deny";
+            bool plan = request.ToolName == "save_plan";
+            if (plan && (chat != _current || _closing || _settingsOpen)) return Task.FromResult(false);
+            var sheet = plan ? new Sheet("Review project plan", "Save plan", 760, 640) :
+                new Sheet("Approval needed", "Allow once", 690, 510);
+            sheet.Cancel.Content = plan ? "Preview only" : "Deny";
             sheet.Form.Children.Add(Ui.Label(chat.Title + "  /  " + request.ToolName, "section"));
             if (chat.Workspace != null) sheet.Form.Children.Add(Ui.Label(chat.Workspace, "muted"));
             sheet.Form.Children.Add(Ui.Label(request.Description));

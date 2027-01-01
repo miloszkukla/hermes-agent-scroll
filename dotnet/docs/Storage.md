@@ -1,0 +1,90 @@
+# Conversation storage and recovery
+
+Each native profile stores local chats in `profiles/<name>/conversations.db` under the native data root. Desktop and CLI clients using the same profile share the file. The SQLite database includes message text, attachment data, tool calls and results, drafts, held inputs, token counts and the [project library](Projects.md). Keep this directory private. The database and plaintext exports can contain confidential material.
+
+## Resuming a chat
+
+Use `hermes-dotnet -p work sessions list` to find a chat and `hermes-dotnet -p work chat -r SESSION_ID` to resume it. Use the same `--home` value as the desktop when using a custom data root.
+
+| Action | What survives |
+| --- | --- |
+| Pin or archive | The chat keeps its messages and usage. Archived chats are listed separately. Use `sessions list --archived` and `sessions restore SESSION_ID` to return one to the active list. |
+| Branch | The new chat has its own ID, visible history through the selected boundary and separate usage totals. Editing or retrying on a branch leaves the original intact. |
+| Compress | A hidden handoff replaces older turns for model replay. You can still read and search the original messages. |
+| Hold input | Text, attachments and order survive a restart. Editing gives an item a new ID. If another window changes the queue, review the new order before sending. Only the approved first item can be sent. Its removal, message and initial chat title commit together. |
+| Delete | The chat, its queued inputs and its usage are removed. A separate branch retains its own messages. Restore from an earlier [backup](Backup.md) to a fresh profile if necessary. |
+
+Hermes commits a turn in steps. A saved user message proves that the input was recorded. After an interruption, check the last saved reply and the actual state of any external action before retrying. An interrupted tool can have performed work before its result reached the database.
+
+## Standing goals
+
+A goal belongs to one active private chat. Resuming uses the remaining turns unless the budget ran out or you approve a new limit. Each turn counts before dispatch, so an interrupted turn still contributes to the lifetime total. Changing the budget resets the current count and preserves the total and the last saved answer.
+
+Restarting Hermes never resumes a goal automatically. Check the last reply and any tool effects before approving another run. A held input blocks further turns until you review the queue. A stale client cannot apply an older decision after another client has paused, changed or cleared the goal.
+
+Branches, exports and portable backups omit the goal record and its permission to run. Prompts and replies already saved as messages stay in the transcript. Deleting a chat deletes its goal.
+
+## Recurring chat loops
+
+A chat can keep both a goal and a loop. Only one can run at a time. Review queued input first. Each tick counts before dispatch, and a delayed first tick waits for the selected interval. Other ticks are scheduled from the end of the last turn. Self-paced loops wait one minute at first and double the delay for repeated reports, up to 15 minutes. A changed report resets the delay. Changes to ordinary clock times, dates or durations alone do not reset it.
+
+After an interruption, inspect the chat before resuming. No saved timer can start work on its own. Resuming after a charged tick waits five seconds and keeps the remaining budget. Missed intervals never accumulate. A loop with no remaining ticks needs a new schedule and approval. Reaching the limit does not establish that the stop condition was met.
+
+Clearing a loop or deleting its chat revokes its schedule. Branches, exports and portable backups omit loop state, including waiting timers and interrupted ticks. Already sent prompts and replies remain part of the chat history.
+
+## Reading a large transcript
+
+The local history window starts with the newest messages. Earlier pages stay in chronological order, even while another client appends replies. Compaction leaves the original visible messages in place. Summaries and imported system prefixes used only for model replay never appear as extra rows.
+
+The .NET API `SessionStore.HistoryPage(id)` defaults to 80 rows and 3 MiB. A caller may request 1–500 rows and a byte budget from 128 bytes to 32 MiB. The budget counts UTF-8 message fields and stored JSON, including attachments and any tool arguments recovered for a result at the start of the page. It excludes session metadata and the overhead of encoding a network response.
+
+| Reader action | API |
+| --- | --- |
+| Load earlier messages | When `HasOlder` is true, pass `beforeSequence: page.FirstSequence`. |
+| Load later messages | Pass `afterSequence: page.LastSequence`. Continue while `HasNewer` is true. |
+| Read from the beginning | Start with `oldest: true`. Keep that option for resets. |
+| Open a specific row | `HistoryAround(id, sequence)` starts at that visible row or returns `null` if it is unavailable. |
+| Find text | `FindMessages(id, query)` searches visible user, assistant and tool output, newest first. A literal query of up to 256 characters matches regardless of case. Each matching message contributes one excerpt. |
+
+Use the same profile, chat and view for each request. By default a cursor excludes its row. Use `includeBoundary: true` to include an earlier snapshot's anchor when resuming. `conversationOnly: true` restricts rows, cursors and counts to user, assistant and tool messages. A vanished or invalid cursor returns a fresh page with `Reset` set. A missing chat returns `null`.
+
+A row larger than the whole budget gets a short preview at its own sequence. `PreviewSequences` identifies these rows. Use `Message(id, sequence)` to load a full visible message before editing or resending it. This explicit read can load large attachments. The full transcript and model replay methods remain independent of the display window.
+
+## Following a chat from another client
+
+The .NET method `SessionStore.Observe(id)` reads the current chat details and visible history together. Pass its `LastSequence` into `Observe(id, lastSequence)` to read only subsequent visible messages. An idle read can still return a new title, draft, archive flag or usage total. Older attachments stay in SQLite. Sequence numbers are shared across chats, so gaps are normal.
+
+Use the cursor with the same profile and conversation. A missing chat returns `null`. If a positive cursor is no longer visible in this chat, `Reset` is true and the result replaces the whole view. Compaction leaves the original visible messages in place. Hidden summaries cannot become cursors. A branch starts a separate history.
+
+Clients should also compare their previous message count plus the received rows with `Session.MessageCount`. A mismatch calls for a fresh read from zero. The cursor identifies a single row. In-place edits by external database writers are unsupported.
+
+## Importing Python Hermes history
+
+To copy conversations into the current native profile, use a trusted source file.
+
+```sh
+hermes-dotnet -p work sessions import-hermes ./state.db
+hermes-dotnet -p work sessions import-hermes ./state.db ORIGINAL_SESSION_ID
+hermes-dotnet -p work sessions import ./conversation.json
+```
+
+Choose one command. Repeating an import creates additional chats with new IDs. Branch links are restored only between parents and children imported together. Imported histories exclude original system and developer prompts. The default leaves workspace paths detached. Direct imports may retain reasoning, embedded media, tool arguments and other sensitive text. For a fresh profile with text redaction and a preview, use [profile migration](Migration.md).
+
+Leave the matching `state.db-wal` beside `state.db` when one is present. It can contain committed messages absent from the main file. Both import paths copy these files to private temporary storage, recheck the original bytes and open only the copy in SQLite. They never require the original shared index, `state.db-shm`. Close the source app cleanly and retry if a rollback journal is outstanding or the source changes while being copied. Keep enough free space for the copy and the new chats.
+
+The importer reads compacted generations by logical message ID when available. It keeps distinct live occurrences, suppresses superseded copies and omits archived messages withdrawn by a later rewind. A summary can share its original message's ID. In that case the transcript keeps the original and replay uses the handoff. Legacy records without IDs can use their recorded display slots. Equal text alone never causes a message to be dropped.
+
+Profile migration checks selected conversation rows during preview. A message error identifies the conversation number in chronological order among non-hidden sessions and the source message row. Check the original or export just the conversations you need from it. `migrate ... --no-sessions` copies other selected profile data independently.
+
+## When the database moves or is replaced
+
+Close all clients before moving a profile. Keep the database and its associated SQLite files together. For transfers, prefer [Back up this agent](Backup.md) and restore to an unused profile name. Use ordinary local files without symbolic links or hard links.
+
+An open client checks the database's filesystem identity before a transaction and before committing. If the file disappears, is replaced or can no longer be identified, that handle stops accepting reads and writes. Moving the old file back does not reactivate the handle. Newly committed changes from another client using the same database are allowed.
+
+1. Pause work in other windows and save any unsent text somewhere private.
+2. Close the affected clients. Confirm that the intended profile directory and database are present. Avoid starting Hermes at an empty location, where a new database can be created.
+3. Reopen the profile and inspect the conversation, held inputs and any tool effects before sending another prompt.
+4. If the files are damaged, keep them intact and recover a known-good backup into a new profile.
+
+The guard prevents continued use of a detached database. It cannot recover text that never committed, repair a corrupt file or reconstruct missing WAL data. Hermes does not automatically resend interrupted inputs or install a replacement database over a live profile.

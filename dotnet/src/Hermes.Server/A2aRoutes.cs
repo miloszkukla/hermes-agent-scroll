@@ -31,7 +31,7 @@ internal sealed class A2aRoutes : IAsyncDisposable
             host.Profile.Name, route.BaseUrl, route.Protocol, route.Model, route.KeyVariable
         }));
         _inbox = new Inbox(host.Profile.Home, scope, _settings,
-            (messages, token) => host.ReplyToPeerAsync(messages, token, route), stop);
+            (messages, token) => host.ReplyToAdmittedPeerAsync(messages, token, route), stop, host.Pause.EnsureRunning);
     }
 
     internal static bool Matches(PathString path) => path.Value is "/a2a" or "/a2a/" or

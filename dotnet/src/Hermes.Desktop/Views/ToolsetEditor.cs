@@ -30,7 +30,7 @@ internal sealed class ToolsetEditor
         Add(Toolset.Delegation, "Subagents", "Assign work to additional model calls.");
         Add(Toolset.Web, "Web", "Search, extract and navigate public pages using configured services.");
         Add(Toolset.Images, "Image generation", "Request a new image from your configured image provider after approval.");
-        Add(Toolset.Mcp, "MCP servers", "Discover and use tools from configured connections.");
+        Add(Toolset.Mcp, "MCP servers", "Use approved tools, resources and prompts from configured connections.");
         Add(Toolset.A2A, "Peer agents", "Share approved tasks with configured A2A peers.");
         Add(Toolset.Desktop, "Desktop controls", "Request a file preview, pane switch or change of appearance. You approve each action.");
         _search.IsChecked = preferences.ToolSearch;

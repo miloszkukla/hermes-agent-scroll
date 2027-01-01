@@ -38,12 +38,14 @@ internal sealed partial class SessionAuthority
 
     object SteerQueued(Viewer viewer, JsonElement p)
     {
-        p.Allow("profile", "session_id", "admission_id");
+        p.Allow("profile", "session_id", "admission_id", "execution_generation", "active_admission_id", "expected_admission_ids", "expected_queue_held");
         var state = Mounted(viewer, p.Require("session_id"));
+        CheckReviewed(state, p);
         var receipt = Lookup(state.Id, p.Require("admission_id"));
         if (receipt.Outcome == "steered" ||
             state.Current?.Corrections.Any(c => c.Source?.Receipt.AdmissionId == receipt.AdmissionId) == true)
             return receipt.Wire(ProfileId);
+        RequireDispatch();
         var turn = Queued(state, receipt, "steer");
         if (state.Current is not { } active) throw new RpcFault("session_idle");
         if (active.Cancel!.IsCancellationRequested || active.StoredResponse != null) throw new RpcFault("steer_unavailable");
@@ -63,10 +65,12 @@ internal sealed partial class SessionAuthority
 
     object SendNext(Viewer viewer, JsonElement p)
     {
-        p.Allow("profile", "session_id", "admission_id");
+        p.Allow("profile", "session_id", "admission_id", "execution_generation", "active_admission_id", "expected_admission_ids", "expected_queue_held");
         var state = Mounted(viewer, p.Require("session_id"));
+        CheckReviewed(state, p);
         var receipt = Lookup(state.Id, p.Require("admission_id"));
         if (receipt.Status == "started") return receipt.Wire(ProfileId);
+        RequireDispatch();
         var turn = Queued(state, receipt, "send_next");
         EnsureCapacity(state);
         _registry.Prioritize(state.Id, receipt.AdmissionId);
@@ -121,11 +125,19 @@ internal sealed partial class SessionAuthority
     List<Dictionary<string, object?>> Pending(LiveSession state, string source)
     {
         var pending = new List<Dictionary<string, object?>>();
-        if (state.Current != null) pending.Add(state.Current.Receipt.Wire(ProfileId, state.Current.Text));
+        if (state.Current != null)
+        {
+            var current = state.Current.Receipt.Wire(ProfileId, state.Current.Text);
+            current["attachment_count"] = state.Current.Images.Length;
+            current["controls"] = Array.Empty<string>();
+            current["steering"] = false;
+            pending.Add(current);
+        }
         foreach (var turn in state.Pending)
         {
             var row = turn.Receipt.Wire(ProfileId, turn.Text);
             row["controls"] = Controls(turn, source);
+            row["attachment_count"] = turn.Images.Length;
             row["steering"] = turn.Receipt.Status == "started";
             pending.Add(row);
         }

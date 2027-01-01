@@ -126,6 +126,121 @@ public sealed class RemoteGatewayCommandTests
         Assert.Empty(f.Requests);
     }
 
+    [Theory]
+    [InlineData("inbox")]
+    [InlineData("read")]
+    [InlineData("unread")]
+    [InlineData("todos")]
+    public async Task RemoteActivityReportsOnlyAcknowledgedFields(string action)
+    {
+        using var f = new CliFixture();
+        var env = new Dictionary<string, string> { ["HERMES_REMOTE_SESSION_TOKEN"] = "remote-only-credential" };
+        await using var server = await TestGateway.StartAsync(app =>
+        {
+            app.MapGet("/api/status", () => new
+            {
+                version = "0.19.1", gateway_running = true, auth_required = true,
+                auth_providers = new[] { "session-token" }, auth_flows = new[] { "cookie" }
+            });
+            app.MapPost("/api/auth/ws-ticket", () => new { ticket = "activity-ticket", ttl_seconds = 30 });
+        });
+        string[] fields = action == "inbox" ? [] : ["room"];
+        var command = RunAsync(f, env, ["gateway", action, .. fields, "--remote", server.BaseUrl.AbsoluteUri]);
+        var peer = await server.HandshakeAsync("activity-ticket").WaitAsync(TimeSpan.FromSeconds(15), f.Token);
+        if (action == "inbox")
+        {
+            var call = await peer.RequestAsync("inbox.list");
+            Assert.Equal(50, call.Params.GetProperty("limit").GetInt32());
+            await peer.ResultAsync(call, new
+            {
+                unread_count = 1, items = new[] { new { session_id = "room", job_id = "job", job_name = "Nightly",
+                    preview = "Report", delivered_at = 3600, unread = true, running = false, details = "private-metadata" } }
+            });
+        }
+        else if (action == "todos")
+        {
+            var call = await peer.RequestAsync("session.resume");
+            Assert.True(call.Params.GetProperty("omit_messages").GetBoolean());
+            await peer.ResultAsync(call, new
+            {
+                session_id = "room", subscription_id = "sub", replay_epoch = "e", running = true,
+                revision = 4, last_sequence = 1, execution_generation = 2,
+                messages = new[] { new { role = "user", content = "private-message" } },
+                todo_state = new { revision = 6, todos = new object[]
+                {
+                    new { id = "build", content = "Build λ", status = "in_progress" },
+                    new { id = "check", content = "Run checks", status = "pending", parent = "build" }
+                } }
+            });
+        }
+        else
+        {
+            var call = await peer.RequestAsync("inbox.read");
+            Assert.Equal("room", call.Params.GetProperty("session_id").GetString());
+            Assert.Equal(action == "read", call.Params.GetProperty("read").GetBoolean());
+            await peer.ResultAsync(call, new { session_id = "room", unread = action == "unread", extra = "private-state" });
+        }
+        var result = await command.WaitAsync(TimeSpan.FromSeconds(15), f.Token);
+        Assert.True(result.Code == 0, result.Error);
+        Assert.DoesNotContain("private-", result.Out + result.Error);
+        Assert.DoesNotContain("activity-ticket", result.Out + result.Error);
+        if (action == "inbox")
+        {
+            Assert.Equal(1, result.Json.GetProperty("unreadCount").GetInt32());
+            var item = Assert.Single(result.Json.GetProperty("items").EnumerateArray());
+            Assert.Equal("room", item.GetProperty("sessionId").GetString());
+            Assert.True(item.GetProperty("unread").GetBoolean());
+            Assert.Equal("Report", item.GetProperty("preview").GetString());
+        }
+        else if (action == "todos")
+        {
+            Assert.Equal("room", result.Json.GetProperty("sessionId").GetString());
+            Assert.True(result.Json.GetProperty("running").GetBoolean());
+            Assert.Equal(6, result.Json.GetProperty("revision").GetInt32());
+            Assert.Equal("build", result.Json.GetProperty("todos")[1].GetProperty("parent").GetString());
+        }
+        else
+        {
+            Assert.Equal("room", result.Json.GetProperty("sessionId").GetString());
+            Assert.Equal(action == "unread", result.Json.GetProperty("unread").GetBoolean());
+        }
+    }
+
+    [Fact]
+    public async Task RemoteChatCannotChangeLocalPauseOrReceiveOperatorReasons()
+    {
+        using var f = new CliFixture();
+        await f.Ok("pause", "--reason", "operator-private");
+        await using var server = await TestGateway.StartAsync(app =>
+        {
+            app.MapGet("/api/status", () => new
+            {
+                version = "0.19.1", gateway_running = true, auth_required = true,
+                auth_providers = new[] { "session-token" }, auth_flows = new[] { "cookie" }
+            });
+            app.MapPost("/api/auth/ws-ticket", () => new { ticket = "pause-ticket", ttl_seconds = 30 });
+        });
+        using var source = new StringReader("/pause off\n/pause private note\n/quit\n");
+        using var output = new StringWriter();
+        using var log = new StringWriter();
+        var app = new CliApplication(source, output, log, terminal: true)
+        {
+            RemoteVariable = name => name == "HERMES_REMOTE_SESSION_TOKEN" ? "remote-only-credential" : null
+        };
+        var task = app.RunAsync(["--home", f.Root, "chat", "--gateway", "-r", "room", "--remote", server.BaseUrl.AbsoluteUri], f.Token);
+        var peer = await server.HandshakeAsync("pause-ticket").WaitAsync(TimeSpan.FromSeconds(15), f.Token);
+        var call = await peer.RequestAsync("session.resume");
+        await peer.ResultAsync(call, new
+        {
+            session_id = "room", subscription_id = "sub", replay_epoch = "e", running = false,
+            revision = 4, last_sequence = 1, execution_generation = 2, messages = Array.Empty<object>()
+        });
+        Assert.Equal(0, await task.WaitAsync(TimeSpan.FromSeconds(15), f.Token));
+        Assert.Equal(2, log.ToString().Split("No pause command was forwarded.").Length - 1);
+        Assert.DoesNotContain("operator-private", output.ToString() + log);
+        Assert.Equal("operator-private", (await f.Ok("pause", "status", "--json")).Json.GetProperty("reason").GetString());
+    }
+
     [Fact]
     public async Task ConflictsAndMissingCredentialsFailBeforeContactingAnyGateway()
     {

@@ -45,6 +45,8 @@ public sealed partial class AgentHostTests
         await host.SendAsync(chat.Id, "Override", cancellationToken: Token);
         Assert.Equal("explicit-key", Assert.Single(_routes).ApiKey);
         host.ConfigureTemporary(route with { BaseUrl = "https://other.invalid/v1" });
+        await Assert.ThrowsAsync<InvalidOperationException>(() => host.SendAsync(chat.Id, "Blocked", cancellationToken: Token));
+        host.ChooseChatModel(host.ReviewProvider(chat.Id), "offline", confirmProvider: true);
         await host.SendAsync(chat.Id, "Other provider", cancellationToken: Token);
         Assert.Null(_routes.Last().ApiKey);
         Assert.Equal(2, inference.Requests.Count);

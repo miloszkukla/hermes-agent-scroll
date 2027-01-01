@@ -3,13 +3,14 @@ using System.Text.Json;
 namespace Hermes.Mcp.Fixture;
 
 // A real JSON-RPC peer shared by the process and loopback transport tests.
-public static class FakeServer
+public static partial class FakeServer
 {
     public static async Task Main(string[] args)
     {
         if (args.Length != 1)
             throw new ArgumentException("Expected a single event log path.");
         var log = args[0];
+        var utilities = Environment.GetEnvironmentVariable("FIXTURE_UTILITIES");
         await File.AppendAllTextAsync(log, JsonSerializer.Serialize(new
         {
             started = Environment.ProcessId,
@@ -26,19 +27,22 @@ public static class FakeServer
                 continue;
             if (method == "tools/call" && request.GetProperty("params").GetProperty("name").GetString() == "disconnect")
                 return;
-            var response = Reply(request, Environment.GetEnvironmentVariable("FIXTURE_TOKEN"));
+            if (utilities == "block" && method == "resources/read") continue;
+            var response = Reply(request, Environment.GetEnvironmentVariable("FIXTURE_TOKEN"), utilities);
             if (response != null)
                 await Console.Out.WriteLineAsync(response);
         }
     }
 
-    public static string? Reply(JsonElement request, string? token = null)
+    public static string? Reply(JsonElement request, string? token = null, string? utilities = null)
     {
         if (!request.TryGetProperty("id", out var id))
             return null;
         var method = request.GetProperty("method").GetString();
         request.TryGetProperty("params", out var parameters);
         string ReplyWith(object result) => JsonSerializer.Serialize(new { jsonrpc = "2.0", id, result });
+        if (utilities != null && UtilityReply(request, utilities, token) is { } reply)
+            return ReplyWith(reply);
         switch (method)
         {
             case "initialize":

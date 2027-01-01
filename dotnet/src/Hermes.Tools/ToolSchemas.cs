@@ -18,20 +18,20 @@ internal static class ToolSchemas
         new(name, description, JsonSerializer.Serialize(new { type = "object", properties, required, additionalProperties = false }, SchemaOptions));
 
     internal static readonly ToolDefinition Read = Define("read_file",
-        "Read a workspace text file with 1-based line numbers or list a folder. Extracts notebook, PDF, DOCX, XLSX, PPTX and OpenDocument text. Continue with next_offset on truncated reads.",
+        "Read a workspace text file with 1-based line numbers or list a folder. Extracts notebook, PDF, DOCX, XLSX, PPTX and OpenDocument text. Closed SQLite snapshots show table and column names, types and row counts. Continue with next_offset on truncated reads.",
         new
         {
             path = Text("Relative path within the selected workspace."),
             offset = Number(-2_000, int.MaxValue, "First line, default 1. Negative values select the last N lines."),
-            limit = Number(1, 2000, "Maximum lines to return, default 500.")
+            limit = Number(1, 2000, "Maximum lines to return, default 2,000.")
         }, "path");
 
     internal static readonly ToolDefinition Write = Define("write_file",
-        "Write a complete text file in the workspace with user approval. Existing files require a current full read_file first. Creates parent folders.",
+        "Write a complete text file in the workspace with user approval. Read every page before replacing an existing file. Omit read_file line numbers. JSON and YAML must parse before saving. Creates parent folders.",
         new { path = Text("Workspace file path."), content = Text("Complete new text.") }, "path", "content");
 
     internal static readonly ToolDefinition Patch = Define("patch",
-        "Replace exact text at path with old_string and new_string. Use enough context to identify a unique match or set replace_all. Alternatively pass a complete V4A patch alone. Every change needs approval.",
+        "Replace exact text at path with old_string and new_string. Use unique context or set replace_all for exact matches. A single whole-line block can tolerate indentation or line-ending differences. Alternatively pass a complete V4A patch alone. Every change needs approval.",
         new
         {
             path = Text("Workspace file path."),
@@ -42,10 +42,10 @@ internal static class ToolSchemas
         });
 
     internal static readonly ToolDefinition Search = Define("search_files",
-        "Search workspace text using a regular expression or find filenames by glob. Skips links, credentials and generated folders.",
+        "Search workspace text by regular expression or find files and folders by glob. Broad searches skip hidden, ignored and generated paths. Select an allowed subfolder directly. Links and credentials stay excluded.",
         new
         {
-            pattern = Text("Regular expression for content or glob for filenames."),
+            pattern = Text("Regex for content or a glob relative to path. Use src/*.cs for direct names, src/**/*.cs for descendants and a trailing slash for folders only."),
             target = Options("content", "files"),
             path = Text("Workspace file or folder. Defaults to the selected workspace."),
             file_glob = Text("Optional filename glob for content search, e.g. *.cs."),

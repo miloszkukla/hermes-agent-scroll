@@ -38,7 +38,10 @@ public sealed class QueueTests
         var later = await client.SubmitInterruptingAsync(active, "later", "last", Token);
         Assert.Equal("queued", later.Status);
         Assert.False(api.Provider.Calls.Last().Token.IsCancellationRequested);
-        await client.CancelAsync(next, Token);
+        var stale = await Assert.ThrowsAsync<GatewayRpcException>(() => client.CancelAsync(next, Token));
+        Assert.Equal("admission_started", stale.Message);
+        Assert.False(api.Provider.Calls.Last().Token.IsCancellationRequested);
+        await client.CancelAsync(retry, Token);
         Assert.Equal(next.AdmissionId, (await events.NextAsync("message.complete")).ReceiptId);
         Assert.Equal(later.AdmissionId, (await events.NextAsync("message.complete")).ReceiptId);
         Assert.Equal(3, api.Provider.Calls.Count);

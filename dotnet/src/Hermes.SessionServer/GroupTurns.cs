@@ -17,7 +17,8 @@ internal sealed partial class GroupAuthority
             CancellationTokenSource cancellation;
             lock (_registry.Gate)
             {
-                if (_stopping.IsCancellationRequested || drive.Pending.Count == 0)
+                if (_registry.Host.Pause.IsPaused) HoldQueues();
+                if (_stopping.IsCancellationRequested || drive.Pending.Count == 0 || drive.HoldId != null)
                 {
                     drive.Worker = null;
                     return;

@@ -17,6 +17,9 @@ public sealed partial class MainWindow
         public bool Refreshing { get; set; }
         public bool Posting { get; set; }
         public bool CanDisband { get; set; }
+        public bool CanResume { get; set; }
+        public bool CanSend { get; set; }
+        public GatewayGroupState? Held { get; set; }
         public string? LastWarning { get; set; }
     }
 
@@ -104,7 +107,8 @@ public sealed partial class MainWindow
         if (request != _openRequest || owner != _gateway) return;
         if (!_rooms.TryGetValue(id, out var room)) _rooms[id] = room = new Room(id);
         var chat = room.Chat;
-        chat.CanPost = caps.Driver && caps.Methods.Contains("groups.send");
+        room.CanSend = caps.Driver && caps.Methods.Contains("groups.send");
+        room.CanResume = caps.Driver && caps.Methods.Contains("groups.resume");
         chat.CanStop = caps.Driver && caps.Methods.Contains("groups.stop");
         room.CanDisband = caps.Methods.Contains("groups.disband");
         await RefreshGroupAsync(room, owner);
@@ -144,10 +148,14 @@ public sealed partial class MainWindow
                     Timestamp: entry.Timestamp), member ? entry.Actor : null);
             }
             room.Since = state.LastSequence;
+            room.Held = state.HoldId == null ? null : state;
+            chat.CanPost = room.CanSend && room.Held == null;
+            chat.QueueLabel = room.Held == null ? null : $"Held · {state.Queued}";
             chat.Busy = state.Working || room.Posting;
             chat.Activity = chat.Busy ? "Group discussion in progress…" : "";
             if (chat.Warning == room.LastWarning || chat.Warning == null)
-                chat.Warning = room.LastWarning = state.Error ?? (state.Blocked ? "This group has a pending action on the gateway."
+                chat.Warning = room.LastWarning = state.Error ?? (room.Held != null ? "Review the held group messages before continuing."
+                    : state.Blocked ? "This group has a pending action on the gateway."
                     : !chat.CanPost ? "Group chat is read-only on this connection." : null);
             if (chat == _current)
             {
@@ -188,6 +196,8 @@ public sealed partial class MainWindow
             ("Group members", () => Run(() => ShowTextAsync(chat.Title, chat.Members))),
             ("Refresh", RefreshActiveGroup)
         };
+        if (room.Held != null)
+            options.Add(("Review held messages…", () => Run(() => ReviewGroupQueueAsync(chat))));
         if (room.CanDisband)
             options.Add(("Disband group…", () => Run(async () =>
             {

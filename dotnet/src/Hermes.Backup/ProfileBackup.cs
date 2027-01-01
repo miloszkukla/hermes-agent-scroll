@@ -65,6 +65,7 @@ internal sealed class BackupContents
         "Credential files, environment values, custom provider endpoints, gateway, SSH, Docker, MCP, media and code integrations are excluded.",
         "Messaging profiles, delivery receipts, workspace files, skill resources, logs, caches and runtime locks are excluded.",
         "Gateway drafts and draft workspace permissions are excluded. Unsent attachments in other open windows are unavailable.",
+        "Standing goals and recurring chat loops stay local. Previously sent prompts and replies remain in chat history.",
         "Restore starts in chat-only mode. Review history, identity, memory and skill instructions before use. Queued inputs stay held.",
         "Routines are paused, with workspace and delivery removed. Catch-up and automatic learning are disabled."
     ];

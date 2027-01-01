@@ -204,6 +204,25 @@ public sealed class AgentLoopTests
         Assert.Equal(3, provider.Requests[3].Count(r => r.Role == "tool" && r.IsError));
     }
 
+    [Theory]
+    [InlineData(0, 0)]
+    [InlineData(1, 1)]
+    [InlineData(3, 3)]
+    public async Task SignalsOnlyForcedWrapUpBeforeTheFinalRequest(int toolRounds, int expectedBoundary)
+    {
+        var call = toolRounds == 3 ? Read with { Name = "disabled" } : Read;
+        var provider = new ScriptedProvider([.. Enumerable.Repeat(new ChatMessage("assistant", "", [call]), toolRounds), Final]);
+        var boundaries = new List<int>();
+        await new AgentLoop(provider).RunAsync(Prompt, toolRounds == 0 ? [] : Tools,
+            (_, _) => Task.FromResult(new ToolResult("ok")), _ => Task.CompletedTask, _ => { },
+            maxIterations: toolRounds == 1 ? 1 : 25, cancellationToken: TestContext.Current.CancellationToken,
+            onWrapUp: () => boundaries.Add(provider.Requests.Count));
+
+        if (expectedBoundary == 0) Assert.Empty(boundaries);
+        else Assert.Equal(expectedBoundary, Assert.Single(boundaries));
+        Assert.Equal(0, provider.ToolCounts[^1]);
+    }
+
     [Fact]
     public async Task NoAdditionalToolsAfterGraceCall()
     {

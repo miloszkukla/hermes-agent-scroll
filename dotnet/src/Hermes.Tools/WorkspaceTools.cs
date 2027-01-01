@@ -1,4 +1,3 @@
-using System.Text;
 using System.Text.Json;
 using System.Text.RegularExpressions;
 using Hermes.Context;
@@ -76,6 +75,8 @@ public sealed class WorkspaceTools : IDisposable, IAsyncDisposable
     }
 
     public ChatActivity Activity() => new(_todos.Snapshot(), _terminal.BackgroundJobs().Select(j => j.Summary()).ToArray());
+
+    public void RestorePlan(SessionPlan? plan) => _todos.Restore(plan);
 
     private TerminalJob FindJob(string jobId) => _terminal.BackgroundJobs().FirstOrDefault(job => job.Id == jobId)
         ?? throw new KeyNotFoundException("The selected process is no longer available in this chat.");
@@ -170,32 +171,21 @@ public sealed class WorkspaceTools : IDisposable, IAsyncDisposable
 
     public void Dispose() => DisposeAsync().AsTask().GetAwaiter().GetResult();
 
-    public string BuildSystemPrompt(bool includeMemory = true, bool includeSkills = true)
+    public string BuildSystemPrompt(bool includeMemory = true, bool includeSkills = true) =>
+        BuildSystemPrompt(includeMemory, includeSkills, null);
+
+    public string BuildSystemPrompt(bool includeMemory, bool includeSkills, Action<string>? warning)
     {
         var sections = new List<string>();
         foreach (var target in includeMemory ? new[] { "memory", "user" } : [])
         {
-            var block = Memory.PromptBlock(target);
+            var block = Memory.PromptBlock(target, warning);
             if (block.Length > 0)
                 sections.Add(block);
         }
 
-        var skills = includeSkills ? Skills.List() : [];
-        if (skills.Count > 0)
-        {
-            var index = new StringBuilder("Available skills. Load a matching guide with skill_view before applying it.\n");
-            foreach (var skill in skills)
-            {
-                var description = skill.Description.ReplaceLineEndings(" ");
-                index.Append("- ").Append(skill.Name).Append(" — ").AppendLine(SecretRedactor.Redact(description));
-                if (index.Length > 6_000)
-                {
-                    index.AppendLine("Call skills_list for the complete catalog.");
-                    break;
-                }
-            }
-            sections.Add(index.ToString().TrimEnd());
-        }
+        if (includeSkills && SkillPrompt.Build(Skills.List()) is { Length: > 0 } index)
+            sections.Add(index);
         return string.Join("\n\n", sections);
     }
 }

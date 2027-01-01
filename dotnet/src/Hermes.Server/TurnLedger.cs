@@ -2,12 +2,17 @@ using Microsoft.Data.Sqlite;
 
 namespace Hermes.Server;
 
+internal sealed record SteerMark(int Offset, string? Retry, string? Signature);
+
 internal sealed record TurnState(
     string Id, TurnKind Kind, string Session, string Model, long Created,
     string Status = "in_progress", string Text = "", long Input = 0, long Output = 0,
-    long Sequence = 0, string? Error = null)
+    long Sequence = 0, string? Error = null, SteerMark[]? Steers = null, string? StreamText = null,
+    string? Delivery = null, bool WasQueued = false, bool Promoted = false,
+    string? Reason = null, string? SteerEvidence = null)
 {
     internal string MessageId => "msg_" + Id[(Id.IndexOfAny(['_', '-']) + 1)..];
+    internal string PublicStatus => Status is "in_progress" or "steering" ? "running" : Status;
     internal object Usage => new { input_tokens = Input, output_tokens = Output, total_tokens = Input + Output };
     internal object ChatUsage => new { prompt_tokens = Input, completion_tokens = Output, total_tokens = Input + Output };
 }
@@ -50,8 +55,14 @@ internal sealed class TurnLedger : IDisposable
                     identity TEXT PRIMARY KEY, created INTEGER NOT NULL
                 );
                 CREATE INDEX IF NOT EXISTS webhook_expiry ON webhook_receipts(created);
-                UPDATE turns SET snapshot=json_set(snapshot,'$.Status','failed','$.Error',
-                    'The server restarted before the turn finished.')
+                UPDATE turns SET snapshot=json_set(snapshot,'$.Status','failed','$.Reason','not_dispatched',
+                    '$.Error','The server restarted before this queued turn was dispatched.')
+                WHERE json_extract(snapshot,'$.Status')='queued';
+                UPDATE turns SET snapshot=json_set(snapshot,'$.Status','failed','$.Reason','delivery_uncertain',
+                    '$.SteerEvidence','unknown','$.Error','The server restarted before guidance delivery was confirmed.')
+                WHERE json_extract(snapshot,'$.Status')='steering';
+                UPDATE turns SET snapshot=json_set(snapshot,'$.Status','failed','$.Reason','execution_uncertain',
+                    '$.Error','The server restarted before the turn finished.')
                 WHERE json_extract(snapshot,'$.Status')='in_progress';
                 """);
             schema.ExecuteNonQuery();
@@ -126,7 +137,8 @@ internal sealed class TurnLedger : IDisposable
             """, ("id", state.Id), ("session", state.Session), ("created", state.Created), ("retry", retry),
             ("signature", signature), ("snapshot", JsonSerializer.Serialize(state)));
         write.Transaction = transaction;
-        write.ExecuteNonQuery();
+        if (write.ExecuteNonQuery() != 1)
+            throw new ApiError("The turn could not be recorded.", 503, "storage_unavailable", "server_error");
         transaction?.Commit();
     }
 
@@ -134,7 +146,7 @@ internal sealed class TurnLedger : IDisposable
     {
         using var write = Command("UPDATE turns SET snapshot=$snapshot WHERE id=$id",
             ("snapshot", JsonSerializer.Serialize(state)), ("id", state.Id));
-        write.ExecuteNonQuery();
+        if (write.ExecuteNonQuery() != 1) throw new InvalidDataException("Missing turn receipt.");
     }
 
     internal void Delete(string id)
@@ -157,7 +169,7 @@ internal sealed class TurnLedger : IDisposable
     internal void Prune()
     {
         using var erase = Command("""
-            DELETE FROM turns WHERE created < $cutoff;
+            DELETE FROM turns WHERE created < $cutoff AND json_extract(snapshot,'$.Status') NOT IN ('in_progress','queued','steering');
             DELETE FROM webhook_receipts WHERE created < $cutoff;
             """, ("cutoff", Cutoff));
         erase.ExecuteNonQuery();

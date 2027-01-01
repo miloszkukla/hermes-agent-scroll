@@ -1,6 +1,7 @@
 using System.Collections.ObjectModel;
 using CommunityToolkit.Mvvm.ComponentModel;
 using Hermes.Application;
+using Hermes.Context;
 using Hermes.Core;
 using Hermes.Gateway;
 using Hermes.Runtime;
@@ -9,9 +10,9 @@ using Hermes.Storage;
 namespace Hermes.Desktop.ViewModels;
 
 public sealed record ChatRow(string Id, string Title, DateTimeOffset Updated, bool Pinned, bool Active,
-    bool Running, string? Snippet = null, bool ApiManaged = false)
+    bool Running, string? Snippet = null, bool ApiManaged = false, bool Unread = false)
 {
-    public string Age { get; } = ApiManaged ? "API" : FormatAge(Updated, Running);
+    public string Age { get; } = ApiManaged ? "API" : Unread && !Running ? "NEW" : FormatAge(Updated, Running);
 
     private static string FormatAge(DateTimeOffset updated, bool running)
     {
@@ -30,11 +31,22 @@ public sealed partial class ChatItem : ObservableObject
 {
     public ChatMessage Source { get; }
     public bool IsUser => Source.Role == "user";
+    public bool IsAutomaticPrompt => IsUser && StandingGoalPrompt.IsAutomatic(Source.Content);
+    public bool HasWorkspaceContext => IsUser && !IsAutomaticPrompt && AttachedContext.IsExpanded(Source.Content) &&
+        WorkspaceReferences.HasReferences(AttachedContext.Original(Source.Content));
+    public string UserText => HasWorkspaceContext && !Expanded ? AttachedContext.Original(Source.Content) : Text;
+    public bool ShowUserContent => !IsAutomaticPrompt || Expanded;
+    public string AutomaticPromptLabel => Source.Content.StartsWith(StandingGoalPrompt.Wakeup, StringComparison.Ordinal)
+        ? "Recurring check" : Source.Content.StartsWith(StandingGoalPrompt.Start, StringComparison.Ordinal)
+        ? "Goal started" : Source.Content.StartsWith(StandingGoalPrompt.Recovery, StringComparison.Ordinal)
+            ? "Goal resumed" : "Goal continued";
     public bool IsAssistant => Source.Role == "assistant";
     public bool IsTool => Source.Role == "tool";
     public bool IsError => Source.IsError;
     public bool IsStreaming { get; }
-    public bool HasActions => !IsStreaming && !IsTool;
+    public bool HasActions => !IsStreaming && !IsTool && !Preview;
+    public bool Preview { get; init; }
+    public bool CanLoadFull { get; init; }
     public string? MarkdownText => IsAssistant && !IsStreaming ? Source.Content : null;
     public bool CanBranch { get; init; } = true;
     public bool CanEdit { get; init; }
@@ -45,9 +57,14 @@ public sealed partial class ChatItem : ObservableObject
     public bool HasAttachments => Source.Attachments?.Count > 0;
     public bool HasGeneratedImage { get; init; }
     public string ToolLabel => IsError ? $"Error · {Source.ToolName}" : Source.ToolName ?? "Tool result";
-    public string Details { get; }
+    public string Details { get; private set; }
     [ObservableProperty] public partial string Text { get; set; }
     [ObservableProperty] public partial bool Expanded { get; set; }
+    partial void OnExpandedChanged(bool value)
+    {
+        OnPropertyChanged(nameof(ShowUserContent));
+        OnPropertyChanged(nameof(UserText));
+    }
 
     public ChatItem(ChatMessage message, bool streaming = false, string? arguments = null)
     {
@@ -56,9 +73,16 @@ public sealed partial class ChatItem : ObservableObject
         Text = message.Content;
         Details = string.IsNullOrWhiteSpace(arguments) ? message.Content : arguments + "\n\n" + message.Content;
     }
+
+    internal void IncludeArguments(string arguments)
+    {
+        if (!IsTool || Details != Source.Content || string.IsNullOrWhiteSpace(arguments)) return;
+        Details = arguments + "\n\n" + Source.Content;
+        OnPropertyChanged(nameof(Details));
+    }
 }
 
-internal sealed record LocalQueuePermit(Preferences Settings, string? Model, string? Workspace, string? Personality, HashSet<string> Ids);
+internal sealed record LocalQueuePermit(Preferences Settings, string? Model, string? Workspace, string? Personality, List<string> Ids);
 
 public sealed partial class ChatViewModel : ObservableObject
 {
@@ -72,7 +96,23 @@ public sealed partial class ChatViewModel : ObservableObject
     public bool IsGroup => RoomId != null;
     public bool Remote { get; init; }
     public bool ApiManaged { get; init; }
-    public bool HasComposer => !Archived && !ApiManaged;
+    public bool HasComposer => !Archived && !ApiManaged && !Removed;
+    [ObservableProperty] public partial LocalModelSession? LocalModel { get; set; }
+    public bool RunsLocalModel => LocalModel != null;
+    public bool ShowComposerTools => !IsGroup && !RunsLocalModel;
+    public string LocalModelDetail => LocalModel is { } model
+        ? $"CPU  ·  {model.ContextLength:N0} context  ·  Text only" : "";
+    partial void OnLocalModelChanged(LocalModelSession? value)
+    {
+        OnPropertyChanged(nameof(RunsLocalModel));
+        OnPropertyChanged(nameof(ShowComposerTools));
+        OnPropertyChanged(nameof(LocalModelDetail));
+    }
+    public string DraftAction => Removed ? "Recover draft" : "Compare drafts";
+    internal long LastSequence { get; private set; }
+    internal long WorkerVersion { get; set; }
+    internal long? RemoteGeneration { get; set; }
+    internal (long Local, long External)? StoreMarker { get; set; }
     internal bool DraftChecked { get; set; }
     internal string? SavedText { get; set; }
     internal string? SavedWorkspace { get; set; }
@@ -80,6 +120,7 @@ public sealed partial class ChatViewModel : ObservableObject
     public TurnSteering? Steering { get; set; }
     public Task<ChatMessage?>? FollowUp { get; set; }
     public IReadOnlyList<GatewayPending> Pending { get; set; } = [];
+    internal GatewayTodoState? RemotePlan { get; set; }
     public bool QueueHeld { get; set; }
     internal IReadOnlyList<QueuedInput> LocalQueue { get; set; } = [];
     internal LocalQueuePermit? QueuePermit { get; set; }
@@ -90,7 +131,20 @@ public sealed partial class ChatViewModel : ObservableObject
 
     [ObservableProperty] public partial string Title { get; set; } = "New chat";
     [ObservableProperty] public partial string Draft { get; set; } = "";
+    [ObservableProperty] public partial bool DraftConflict { get; set; }
+    [ObservableProperty] public partial bool Removed { get; set; }
+    [ObservableProperty] public partial bool WorkingElsewhere { get; set; }
+    [ObservableProperty] public partial bool NeedsProviderReview { get; set; }
+    [ObservableProperty] public partial SessionGoal? Goal { get; set; }
+    [ObservableProperty] public partial SessionLoop? Loop { get; set; }
     [ObservableProperty] public partial bool Busy { get; set; }
+    [ObservableProperty] public partial string? WorkerLabel { get; set; }
+    public bool HasWorkers => WorkerLabel != null;
+    partial void OnWorkerLabelChanged(string? value) => OnPropertyChanged(nameof(HasWorkers));
+    partial void OnBusyChanged(bool value)
+    {
+        if (!value) WorkerLabel = null;
+    }
     [ObservableProperty] public partial bool CanPost { get; set; } = true;
     [ObservableProperty] public partial bool CanStop { get; set; } = true;
     [ObservableProperty] public partial bool CanSteer { get; set; }
@@ -105,30 +159,68 @@ public sealed partial class ChatViewModel : ObservableObject
     [ObservableProperty] public partial string? Warning { get; set; }
 
     public bool HasWarning => !string.IsNullOrEmpty(Warning);
+    public bool HasGoal => Goal != null;
+    public string GoalStatusLine => Goal is { } goal
+        ? $"Goal  ·  {(goal.Status == GoalStatus.Done ? "Model assessed complete" : goal.Status.ToString())}  ·  {goal.TurnsUsed}/{goal.MaxTurns} turns" : "";
+    public string GoalSummary => Goal?.Objective.ReplaceLineEndings(" ") ?? "";
+    public bool HasLoop => Loop != null;
+    public string LoopStatusLine => Loop is { } loop
+        ? $"Loop  ·  {LoopState(loop)}  ·  {loop.TicksUsed}/{loop.MaxTicks} checks" : "";
+    private static string LoopState(SessionLoop loop) => loop.Status != LoopStatus.Done ? loop.Status.ToString() :
+        loop.Until == null ? "Agent requested stop" : "Model assessed condition met";
+    public string LoopSummary => Loop?.Prompt.ReplaceLineEndings(" ") ?? "";
     public string Folder => string.IsNullOrWhiteSpace(Workspace) ? "Project" :
         Path.GetFileName(Workspace.TrimEnd('/', '\\')) is { Length: > 0 } name ? name : Workspace;
-    public string ModelLabel => string.IsNullOrWhiteSpace(Model) ? Remote ? "Gateway" : "Choose model" : Model;
+    public string ModelLabel => NeedsProviderReview ? "Review provider" :
+        string.IsNullOrWhiteSpace(Model) ? Remote ? "Gateway" : "Choose model" : Model;
     public string Usage => $"{InputTokens:N0} in  ·  {OutputTokens:N0} out";
 
     partial void OnWorkspaceChanged(string? value) => OnPropertyChanged(nameof(Folder));
     partial void OnArchivedChanged(bool value) => OnPropertyChanged(nameof(HasComposer));
+    partial void OnRemovedChanged(bool value)
+    {
+        NavigationChanged();
+        OnPropertyChanged(nameof(HasComposer));
+        OnPropertyChanged(nameof(DraftAction));
+    }
     partial void OnWarningChanged(string? value) => OnPropertyChanged(nameof(HasWarning));
     partial void OnModelChanged(string? value) => OnPropertyChanged(nameof(ModelLabel));
-
-    public void AddUsage(TokenUsage usage)
+    partial void OnNeedsProviderReviewChanged(bool value) => OnPropertyChanged(nameof(ModelLabel));
+    partial void OnGoalChanged(SessionGoal? value)
     {
-        InputTokens += usage.InputTokens;
-        OutputTokens += usage.OutputTokens;
+        OnPropertyChanged(nameof(HasGoal));
+        OnPropertyChanged(nameof(GoalStatusLine));
+        OnPropertyChanged(nameof(GoalSummary));
+    }
+    partial void OnLoopChanged(SessionLoop? value)
+    {
+        OnPropertyChanged(nameof(HasLoop));
+        OnPropertyChanged(nameof(LoopStatusLine));
+        OnPropertyChanged(nameof(LoopSummary));
+    }
+
+    internal void UpdateUsage(long input, long output)
+    {
+        if (input == InputTokens && output == OutputTokens) return;
+        InputTokens = input;
+        OutputTokens = output;
         OnPropertyChanged(nameof(Usage));
     }
 
-    public void Load(IReadOnlyList<ChatMessage> messages)
+    public void AddUsage(TokenUsage usage) =>
+        UpdateUsage(InputTokens + usage.InputTokens, OutputTokens + usage.OutputTokens);
+
+    public void Load(IReadOnlyList<ChatMessage> messages, IReadOnlySet<long>? previews = null,
+        IReadOnlyDictionary<string, string>? leading = null)
     {
         _arguments.Clear();
+        if (leading != null)
+            foreach (var (id, value) in leading) _arguments[id] = value;
         Items.Clear();
         _partial = null;
         Empty = true;
-        foreach (var message in messages) Commit(message);
+        LastSequence = 0;
+        foreach (var message in messages) Commit(message, preview: previews?.Contains(message.Sequence) == true);
         Activity = Busy ? "Working…" : "";
     }
 
@@ -145,8 +237,9 @@ public sealed partial class ChatViewModel : ObservableObject
         Activity = "Responding…";
     }
 
-    public void Commit(ChatMessage message, string? author = null)
+    public void Commit(ChatMessage message, string? author = null, bool preview = false)
     {
+        LastSequence = Math.Max(LastSequence, message.Sequence);
         if (message.Role is "system" or "developer") return;
         if (_partial != null)
         {
@@ -162,12 +255,16 @@ public sealed partial class ChatViewModel : ObservableObject
         }
         if (message.Role == "tool") Activity = "Working…";
         _arguments.Remove(message.ToolCallId ?? "", out var args);
-        Items.Add(new ChatItem(message, arguments: args)
-        {
-            Author = author, CanEdit = !Remote && message.Role == "user" && message.Sequence > 0,
-            CanBranch = !IsGroup && message.Sequence > 0,
-            HasGeneratedImage = !Remote && message is { Role: "tool", ToolName: "image_generate", IsError: false }
-        });
+        Items.Add(CreateItem(message, args, preview, author));
         Empty = false;
     }
+
+    private ChatItem CreateItem(ChatMessage message, string? args, bool preview, string? author = null) =>
+        new(message, arguments: args)
+        {
+            Preview = preview, CanLoadFull = preview && !Remote && message.Sequence > 0,
+            Author = author, CanEdit = !preview && !Remote && HasComposer && !RunsLocalModel && message.Role == "user" && message.Sequence > 0 && !StandingGoalPrompt.IsAutomatic(message.Content),
+            CanBranch = !preview && !IsGroup && message.Sequence > 0,
+            HasGeneratedImage = !preview && !Remote && message is { Role: "tool", ToolName: "image_generate", IsError: false }
+        };
 }

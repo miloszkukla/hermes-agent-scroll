@@ -68,10 +68,11 @@ public sealed partial class RoutineScheduler
     public int UnreadCount() => _store.Read(db => db.UnreadCount());
 
     /// <summary>Set or clear the read flag. Returns false for a missing or hidden result.</summary>
-    public bool MarkRead(string runId, bool read = true)
+    public bool MarkRead(string runId, bool read = true, string? expectedSessionId = null)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(runId);
-        return _store.Write(db => db.MarkRead(runId, read));
+        if (expectedSessionId != null && !RoutineExecution.ValidSession(expectedSessionId)) return false;
+        return _store.Write(db => db.MarkRead(runId, read, expectedSessionId));
     }
 
     public int MarkAllRead(string? routineId = null)

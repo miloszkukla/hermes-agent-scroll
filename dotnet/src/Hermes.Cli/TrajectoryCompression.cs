@@ -142,6 +142,7 @@ public sealed partial class CliApplication
                         eligible++;
                         if (!dryRun)
                         {
+                            _host.Pause.EnsureRunning();
                             provider ??= ResearchProvider(http, summary * 2);
                             try
                             {

@@ -70,12 +70,10 @@ internal static partial class PatchBody
 
     private sealed record Line(string Text, string Ending);
 
-    internal static string Update(string original, List<string> patch, CancellationToken token)
+    private static List<Line> SplitLines(string original)
     {
-        if (!patch.Any(line => line[0] is '+' or '-'))
-            throw new ArgumentException("An update needs at least one changed line.");
         if (original.Count('\n') > 300_000)
-            throw new ArgumentException("Use a single find-and-replace edit for files over 300,000 lines.");
+            throw new ArgumentException("Use an exact replacement for files over 300,000 lines.");
         var source = new List<Line>();
         for (var offset = 0; offset < original.Length;)
         {
@@ -89,6 +87,14 @@ internal static partial class PatchBody
             source.Add(new Line(original[offset..(crlf ? end - 1 : end)], crlf ? "\r\n" : "\n"));
             offset = end + 1;
         }
+        return source;
+    }
+
+    internal static string Update(string original, List<string> patch, CancellationToken token)
+    {
+        if (!patch.Any(line => line[0] is '+' or '-'))
+            throw new ArgumentException("An update needs at least one changed line.");
+        var source = SplitLines(original);
         var position = 0;
         var count = 0;
         while (position < patch.Count)
@@ -160,19 +166,20 @@ internal static partial class PatchBody
     }
 
     // Match whole lines, optionally tolerating trailing whitespace. Never choose between ambiguous locations.
-    private static int FindUnique(List<Line> lines, string[] before, bool trim, CancellationToken token)
+    private static int FindUnique(List<Line> lines, string[] before, bool trim, CancellationToken token, bool indent = false)
     {
-        static bool Equal(string a, string b, bool trim) => trim ? a.AsSpan().TrimEnd().SequenceEqual(b.AsSpan().TrimEnd()) : a == b;
+        bool Equal(string a, string b) => indent ? a.AsSpan().Trim(" \t").SequenceEqual(b.AsSpan().Trim(" \t")) :
+            trim ? a.AsSpan().TrimEnd().SequenceEqual(b.AsSpan().TrimEnd()) : a == b;
         var found = -1;
         var checks = 0;
         for (var i = 0; i <= lines.Count - before.Length; i++)
         {
             if ((i & 1023) == 0)
                 token.ThrowIfCancellationRequested();
-            if (!Equal(lines[i].Text, before[0], trim))
+            if (!Equal(lines[i].Text, before[0]))
                 continue;
             var offset = 1;
-            while (offset < before.Length && Equal(lines[i + offset].Text, before[offset], trim))
+            while (offset < before.Length && Equal(lines[i + offset].Text, before[offset]))
             {
                 if (++checks > 2_000_000)
                     throw new ArgumentException("Use a shorter, more distinctive patch context.");

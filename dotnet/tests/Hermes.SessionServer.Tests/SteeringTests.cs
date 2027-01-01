@@ -181,8 +181,10 @@ public sealed class SteeringTests
         var c = await client.SubmitAsync(id, "c", cancellationToken: Token);
         var d = await client.SubmitAsync(id, "d", cancellationToken: Token);
         await client.SteerQueuedAsync(b, Token);
-        await client.SteerQueuedAsync(d, Token);
-        Assert.Equal("cancelled", (await client.CancelAsync(d, Token)).Outcome);
+        var transfer = await client.SteerQueuedAsync(d, Token);
+        var stale = await Assert.ThrowsAsync<GatewayRpcException>(() => client.CancelAsync(d, Token));
+        Assert.Equal("admission_started", stale.Message);
+        Assert.Equal("cancelled", (await client.CancelAsync(transfer, Token)).Outcome);
         Assert.Equal(d.AdmissionId, (await events.NextAsync("message.complete")).ReceiptId);
         Assert.Equal("cancelled", (await client.CancelAsync(d, Token)).Outcome);
         await client.InterruptAsync(id, true, Token);

@@ -63,8 +63,13 @@ public sealed class FallbackChatProvider : IChatProvider
         _ => false
     };
 
-    public async Task<ChatMessage> CompleteAsync(IReadOnlyList<ChatMessage> messages, IReadOnlyList<ToolDefinition> tools,
-        Action<string> onText, Action<TokenUsage>? onUsage = null, CancellationToken cancellationToken = default)
+    public Task<ChatMessage> CompleteAsync(IReadOnlyList<ChatMessage> messages, IReadOnlyList<ToolDefinition> tools,
+        Action<string> onText, Action<TokenUsage>? onUsage = null, CancellationToken cancellationToken = default) =>
+        CompleteWithReplayAsync(messages, tools, onText, onUsage, cancellationToken, null);
+
+    internal async Task<ChatMessage> CompleteWithReplayAsync(IReadOnlyList<ChatMessage> messages,
+        IReadOnlyList<ToolDefinition> tools, Action<string> onText, Action<TokenUsage>? onUsage,
+        CancellationToken cancellationToken, ToolReplay? replay)
     {
         cancellationToken.ThrowIfCancellationRequested();
         if (Interlocked.Exchange(ref _inFlight, 1) != 0)
@@ -74,13 +79,16 @@ public sealed class FallbackChatProvider : IChatProvider
             while (true)
             {
                 cancellationToken.ThrowIfCancellationRequested();
+                // Keep typed reasoning local even if a custom fallback reads the message objects directly.
+                var input = _index > 0 && messages.Any(row => row.Reasoning != null)
+                    ? messages.Select(row => row with { Reasoning = null }).ToArray() : messages;
                 var attempt = new Attempt(onText, onUsage);
                 try
                 {
                     var reply = _active is HttpChatProvider http
-                        ? await http.CompleteObservedAsync(messages, tools, attempt.Text, attempt.Usage,
-                            cancellationToken, attempt.Accepted).ConfigureAwait(false)
-                        : await _active.CompleteAsync(messages, tools, attempt.Text, attempt.Usage,
+                        ? await http.CompleteObservedAsync(input, tools, attempt.Text, attempt.Usage,
+                            cancellationToken, attempt.Accepted, replay).ConfigureAwait(false)
+                        : await _active.CompleteAsync(input, tools, attempt.Text, attempt.Usage,
                             cancellationToken).ConfigureAwait(false);
                     cancellationToken.ThrowIfCancellationRequested();
                     return reply;
@@ -88,7 +96,8 @@ public sealed class FallbackChatProvider : IChatProvider
                 catch (HttpRequestException error)
                 {
                     cancellationToken.ThrowIfCancellationRequested();
-                    if (!attempt.Close() || _index == _fallbacks.Length || !Eligible(error))
+                    if (!attempt.Close() || _index == _fallbacks.Length || !Eligible(error) ||
+                        _active is HttpChatProvider { AllowsRequestRetries: false })
                         throw;
                 }
                 finally
@@ -105,6 +114,7 @@ public sealed class FallbackChatProvider : IChatProvider
                 var next = _createProvider(_fallbacks[_index]);
                 cancellationToken.ThrowIfCancellationRequested();
                 _active = next ?? throw new InvalidOperationException("The selected fallback provider is unavailable.");
+                replay?.Clear();
                 Volatile.Write(ref _index, _index + 1);
             }
         }

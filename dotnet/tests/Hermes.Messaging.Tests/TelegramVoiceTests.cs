@@ -73,6 +73,45 @@ public sealed class TelegramVoiceTests : IDisposable
         Assert.Null(Settings(env).VoiceRoute);
     }
 
+    [Theory]
+    [InlineData("intake", 0, 0, 0)]
+    [InlineData("lookup", 1, 0, 0)]
+    [InlineData("download", 1, 1, 0)]
+    [InlineData("transcribed", 1, 1, 1)]
+    public async Task Operator_pause_prevents_the_next_voice_step_without_losing_the_reply_route(
+        string when, int lookups, int downloads, int transcriptions)
+    {
+        using var ledger = new MessageLedger(Database);
+        var note = Update(group: -100, caption: "@ExampleBot confidential caption");
+        using var platform = new TelegramHttp { Updates = [note, note] };
+        using var provider = new SpeechHttp();
+        using var client = new HttpClient(platform);
+        using var speech = new SpeechClient(provider, _ => Secret);
+        using var stop = CancellationTokenSource.CreateLinkedTokenSource(Token);
+        int creates = 0, replies = 0;
+        bool IsPaused() => when switch
+        {
+            "lookup" => platform.Lookups > 0,
+            "download" => platform.Downloads > 0,
+            "transcribed" => provider.Calls > 0,
+            _ => true
+        };
+        var run = MessagingHost.RunConfiguredAsync([Settings()], ledger, client, (_, _) => Task.FromResult("chat" + ++creates),
+            (_, _, _) => Task.FromResult("answer" + ++replies), stop.Token, speech: speech, isPaused: IsPaused);
+        try { await platform.Sent.Task.WaitAsync(TimeSpan.FromSeconds(15), Token); }
+        finally { await stop.CancelAsync(); }
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => run);
+        Assert.Equal(lookups, platform.Lookups);
+        Assert.Equal(downloads, platform.Downloads);
+        Assert.Equal(transcriptions, provider.Calls);
+        Assert.Equal(0, creates);
+        Assert.Equal(0, replies);
+        var result = Assert.Single(platform.Replies);
+        Assert.Equal(MessagingHost.PausedReply, result.Text("text"));
+        Assert.Equal(-100, result.Number("chat_id"));
+        Assert.Equal(9, result.Number("message_thread_id"));
+    }
+
     [Fact]
     public async Task Host_admits_and_transcribes_once_before_delivering_to_the_original_forum_topic()
     {

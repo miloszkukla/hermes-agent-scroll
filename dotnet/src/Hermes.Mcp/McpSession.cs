@@ -9,10 +9,14 @@ using ModelContextProtocol.Protocol;
 namespace Hermes.Mcp;
 
 /// <summary>A turn-scoped catalog. The profile alone chooses servers, and the user approves every effect.</summary>
-public sealed class McpSession : IAsyncDisposable
+public sealed partial class McpSession : IAsyncDisposable
 {
-    private sealed record Connection(string Name, McpClient Client, HttpClient? Http, int Timeout, HashSet<string> Secrets);
-    private sealed record Entry(Connection Server, string OriginalName, ToolDefinition Definition);
+    private sealed record Connection(string Name, McpClient Client, HttpClient? Http, int Timeout, HashSet<string> Secrets)
+    {
+        internal readonly UtilityState Utilities = new();
+    }
+
+    private sealed record Entry(Connection Server, string OriginalName, ToolDefinition Definition, Utility Operation = Utility.None);
 
     private const int MaxTools = 96;
     private const int MaxResult = 64_000;
@@ -23,8 +27,9 @@ public sealed class McpSession : IAsyncDisposable
     private readonly HashSet<string> _ambiguous = new(StringComparer.Ordinal);
     private readonly List<Connection> _connections = [];
     private readonly List<string> _warnings = [];
+    private readonly CancellationTokenSource _shutdown = new();
     private readonly ApprovalHandler? _approve;
-    private bool _disposed;
+    private volatile bool _disposed;
 
     private McpSession(ApprovalHandler? approve) => _approve = approve;
 
@@ -78,6 +83,7 @@ public sealed class McpSession : IAsyncDisposable
                 }
                 await session.AddAsync(name, server, cancellationToken).ConfigureAwait(false);
             }
+            session.RemoveOrphans();
             session.Definitions = session._tools.Values.Select(entry => entry.Definition).ToArray();
             return session;
         }
@@ -116,7 +122,9 @@ public sealed class McpSession : IAsyncDisposable
             }, cancellationToken: timeout.Token).ConfigureAwait(false);
 
             var connection = new Connection(name, client, http, server.Timeout, secrets);
-            var discovered = await DiscoverAsync(connection, filter, timeout.Token).ConfigureAwait(false);
+            var discovered = client.ServerCapabilities.Tools == null
+                ? new List<Entry>() : await DiscoverAsync(connection, filter, timeout.Token).ConfigureAwait(false);
+            IncludeUtilities(connection, server.Tools, filter, discovered);
             timeout.Token.ThrowIfCancellationRequested();
             _connections.Add(connection);
             client = null;
@@ -234,31 +242,43 @@ public sealed class McpSession : IAsyncDisposable
             return new("Unknown or unavailable MCP tool.", true);
 
         Dictionary<string, JsonElement>? args;
+        UtilityRequest? utility;
         try
         {
-            if (call.Arguments.Length > 128_000)
+            if (call.Arguments is not { Length: <= 128_000 })
                 return new("MCP arguments exceed the 128,000 character limit.", true);
             args = JsonSerializer.Deserialize<Dictionary<string, JsonElement>>(call.Arguments, Arguments);
             if (args == null)
                 return new("MCP arguments must be a JSON object.", true);
+            utility = entry.Operation == Utility.None ? null : SelectUtility(entry, args);
         }
-        catch (JsonException)
+        catch (Exception ex) when (ex is JsonException or InvalidOperationException or ArgumentException)
         {
             return new("Use a JSON object with unique argument names.", true);
         }
 
         var server = entry.Server;
+        if (entry.Operation != Utility.None && utility == null)
+            return new("Invalid MCP arguments or expired reference. List entries on this server and use exact identifiers and declared string arguments.", true);
         var details = SecretRedactor.Redact(JsonSerializer.Serialize(args, Pretty), server.Secrets);
         var request = new ApprovalRequest(call.Name, $"Call {entry.OriginalName} on MCP server {server.Name}", details);
         var approved = await _approve(request, cancellationToken).ConfigureAwait(false);
         cancellationToken.ThrowIfCancellationRequested();
         if (!approved)
             return new("The user declined this MCP call. Do not retry.", true);
+        if (_disposed)
+            return new("MCP connection closed.", true);
 
-        using var timeout = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+        using var timeout = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, _shutdown.Token);
         timeout.CancelAfter(TimeSpan.FromSeconds(server.Timeout));
         try
         {
+            if (utility != null)
+            {
+                var response = await ExecuteUtilityAsync(entry, utility, timeout.Token).ConfigureAwait(false);
+                timeout.Token.ThrowIfCancellationRequested();
+                return response;
+            }
             var result = await server.Client.CallToolAsync(new CallToolRequestParams
             {
                 Name = entry.OriginalName,
@@ -270,6 +290,14 @@ public sealed class McpSession : IAsyncDisposable
         catch (Exception) when (cancellationToken.IsCancellationRequested)
         {
             throw new OperationCanceledException(cancellationToken);
+        }
+        catch (Exception) when (_disposed)
+        {
+            return new("MCP connection closed.", true);
+        }
+        catch (InvalidDataException) when (utility != null)
+        {
+            return new("The MCP utility returned an invalid, ambiguous or oversized response. No data was accepted.", true);
         }
         catch (Exception ex)
         {
@@ -334,11 +362,21 @@ public sealed class McpSession : IAsyncDisposable
         if (_disposed)
             return;
         _disposed = true;
+        await _shutdown.CancelAsync().ConfigureAwait(false);
         foreach (var server in _connections)
         {
             await CloseAsync(server.Client, server.Http).ConfigureAwait(false);
-            server.Secrets.Clear();
+            // Hold the redaction set until any in-flight metadata or result checks finish.
+            await server.Utilities.Gate.WaitAsync().ConfigureAwait(false);
+            try
+            {
+                server.Utilities.Resources = null;
+                server.Utilities.Prompts = null;
+                server.Secrets.Clear();
+            }
+            finally { server.Utilities.Gate.Release(); }
         }
+        _shutdown.Dispose();
         _connections.Clear();
         _tools.Clear();
         Definitions = [];

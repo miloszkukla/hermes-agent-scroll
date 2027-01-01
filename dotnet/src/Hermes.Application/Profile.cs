@@ -278,6 +278,24 @@ public sealed class Profile
         return info.Exists ? File.ReadAllText(info.FullName) : "";
     }
 
+    public void SaveConnection(string file, string json, string? expected)
+    {
+        int maximum = file switch
+        {
+            "mcp.json" or "pricing.json" => 256 * 1024,
+            "web.json" or "a2a.json" => 64 * 1024,
+            _ => throw new ArgumentException("Choose a supported connection file.")
+        };
+        if (System.Text.Encoding.UTF8.GetByteCount(json) > maximum) throw new InvalidDataException("Connection settings are too large.");
+        using var lease = LockSettings();
+        var path = Path.Combine(Home, file);
+        var current = new FileInfo(path);
+        if (current.LinkTarget != null || current.Exists && current.Length > maximum ||
+            (current.Exists ? File.ReadAllText(path) : null) != expected)
+            throw new IOException("The connection file changed. Reopen this editor to load the latest version.");
+        WriteAtomic(path, json);
+    }
+
     public static void WriteAtomic(string path, string content)
     {
         var temp = path + "." + Guid.NewGuid().ToString("N") + ".tmp";

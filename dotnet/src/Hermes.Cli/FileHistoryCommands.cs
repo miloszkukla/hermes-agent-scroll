@@ -24,7 +24,7 @@ public sealed partial class CliApplication
         string? destination = null;
         var (key, path) = SplitCommand(argument);
         string view = "";
-        if (command == "/diff" && key is "--before" or "--after")
+        if (command == "/checkpoint-diff" && key is "--before" or "--after")
         {
             view = key;
             (key, path) = SplitCommand(path);
@@ -37,7 +37,7 @@ public sealed partial class CliApplication
             (path, destination) = (parts[0], parts[1]);
         }
         if (key.Length == 0 || path.Length == 0)
-            throw new ArgumentException("Use /diff [--before|--after] ID PATH. Use latest for the last edit of this path.");
+            throw new ArgumentException("Use /checkpoint-diff [--before|--after] ID PATH. Use latest for the last edit of this path.");
         if (key == "latest")
             key = _host.FileHistory(sessionId, path).FirstOrDefault()?.CheckpointId
                 ?? throw new InvalidOperationException("No matching file edits in this live conversation.");
@@ -52,7 +52,7 @@ public sealed partial class CliApplication
         string text = view switch
         {
             "--before" => file.BeforeText ?? "The file did not exist before this edit.",
-            _ when !file.AfterAvailable => "The saved comparison is unavailable. Use /diff --before ID PATH to review the earlier contents.",
+            _ when !file.AfterAvailable => "The saved comparison is unavailable. Use /checkpoint-diff --before ID PATH to review the earlier contents.",
             "--after" => file.AfterText ?? "This edit removed the file.",
             _ => file.Diff ?? "No changes to display."
         };

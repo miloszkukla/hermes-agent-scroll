@@ -1,5 +1,4 @@
 using System.Diagnostics;
-using System.IO.Enumeration;
 using System.Text;
 using System.Text.Json;
 using System.Text.RegularExpressions;
@@ -15,7 +14,7 @@ internal sealed partial class WorkspaceFiles
     };
 
     private sealed record SearchHit(string Path, int Line, string Content);
-    private sealed record Ignore(string Folder, string Pattern, bool DirectoryOnly, bool Include);
+    private sealed record Ignore(string Folder, SearchGlob Pattern, bool Include);
 
     // Keep at most ten preceding and ten following lines. Repeated matches should not rescan the document.
     private sealed class ContextWindow(StringReader reader, int radius)
@@ -64,6 +63,8 @@ internal sealed partial class WorkspaceFiles
         private long _bytes;
         internal string? Reason { get; set; }
         internal int Skipped { get; set; }
+        internal int SkippedFolders { get; set; }
+        internal bool Excluded { get; set; }
 
         internal bool Available(long bytes = 0)
         {
@@ -75,39 +76,34 @@ internal sealed partial class WorkspaceFiles
         }
     }
 
-    private static bool Glob(string glob, string path)
-    {
-        var relative = path.Replace(Path.DirectorySeparatorChar, '/');
-        if (!glob.Contains('/'))
-            relative = Path.GetFileName(relative);
-        bool Match(string expression) => FileSystemName.MatchesSimpleExpression(expression, relative, OperatingSystem.IsWindows());
-        return Match(glob) || glob.StartsWith("**/", StringComparison.Ordinal) && Match(glob[3..]);
-    }
-
-    private IReadOnlyList<Ignore> IgnoreRules(string folder, IReadOnlyList<Ignore> inherited)
+    private IReadOnlyList<Ignore>? IgnoreRules(string folder, IReadOnlyList<Ignore> inherited, SearchBudget budget)
     {
         var path = Path.Join(folder, ".gitignore");
-        if (!File.Exists(path) || inherited.Count >= 256)
+        if (!File.Exists(path))
             return inherited;
         try
         {
             var rules = new List<Ignore>(inherited);
             foreach (var line in scope.ReadText(path, 64 * 1024).ReplaceLineEndings("\n").Split('\n'))
             {
-                var value = line.Trim();
-                if (value.Length is 0 or > 256 || value.StartsWith('#'))
+                var value = line.TrimEnd(' ');
+                if (line.Length > value.Length && value.EndsWith('\\')) value += " ";
+                if (value.Length == 0 || value.StartsWith('#'))
                     continue;
-                var pattern = value.TrimStart('!').Trim('/');
-                if (pattern.Length > 0)
-                    rules.Add(new(folder, pattern, value.EndsWith('/'), value.StartsWith('!')));
-                if (rules.Count == 256)
-                    break;
+                var include = value.StartsWith('!');
+                var pattern = include ? value[1..] : value;
+                if (pattern is "" or "/") continue;
+                if (rules.Count >= 512) throw new InvalidDataException();
+                if (!budget.Available()) return null;
+                rules.Add(new(folder, new SearchGlob(pattern, ignoreRule: true), include));
             }
             return rules;
         }
-        catch (Exception ex) when (ex is IOException or InvalidDataException or UnauthorizedAccessException)
+        catch (Exception ex) when (ex is IOException or InvalidDataException or UnauthorizedAccessException or ArgumentException)
         {
-            return inherited;
+            // Never silently widen a search when a subtree's ignore rules cannot be applied.
+            budget.SkippedFolders++;
+            return null;
         }
     }
 
@@ -116,46 +112,56 @@ internal sealed partial class WorkspaceFiles
         for (var i = rules.Count - 1; i >= 0; i--)
         {
             var rule = rules[i];
-            if (rule.DirectoryOnly && item is not DirectoryInfo)
-                continue;
-            var subject = rule.Pattern.Contains('/') ? Path.GetRelativePath(rule.Folder, item.FullName) : item.Name;
-            if (Glob(rule.Pattern, subject))
+            if (rule.Pattern.Matches(item, rule.Folder))
                 return !rule.Include;
         }
         return false;
     }
 
-    private IEnumerable<FileInfo> Candidates(string path, string glob, SearchBudget budget)
+    private IEnumerable<FileSystemInfo> Candidates(string path, SearchGlob glob, bool directories, SearchBudget budget)
     {
         if (!Directory.Exists(path))
         {
             if (!FileAccessPolicy.IsRegular(path))
                 throw new IOException("Choose a workspace directory or a regular file.");
-            if (Glob(glob, scope.Relative(path)))
-                yield return new FileInfo(path);
+            var file = new FileInfo(path);
+            if (glob.Matches(file, scope.Root))
+                yield return file;
             yield break;
         }
 
+        // Explicit roots may be hidden or ignored themselves. Their descendants still
+        // inherit filename filters from every .gitignore inside the selected workspace.
+        var parents = new Stack<string>();
+        for (var folder = path; folder != scope.Root;)
+        {
+            folder = Path.GetDirectoryName(folder) ?? throw new IOException("Invalid search root.");
+            parents.Push(folder);
+        }
+        IReadOnlyList<Ignore> inherited = [];
+        while (parents.TryPop(out var parent))
+        {
+            if (IgnoreRules(parent, inherited, budget) is not { } ancestorRules) yield break;
+            inherited = ancestorRules;
+        }
         var pending = new Stack<(string Folder, IReadOnlyList<Ignore> Rules)>();
-        pending.Push((path, []));
+        pending.Push((path, inherited));
         while (pending.TryPop(out var next))
         {
-            var rules = IgnoreRules(next.Folder, next.Rules);
+            if (IgnoreRules(next.Folder, next.Rules, budget) is not { } rules) continue;
             foreach (var entry in Entries(next.Folder))
             {
                 if (!budget.Available())
                     yield break;
-                if (Ignored(entry, rules))
+                if (entry.Name.StartsWith('.') || entry.Attributes.HasFlag(FileAttributes.Hidden) ||
+                    entry is DirectoryInfo && Pruned.Contains(entry.Name) || Ignored(entry, rules))
+                {
+                    budget.Excluded = true;
                     continue;
-                if (entry is DirectoryInfo)
-                {
-                    if (!Pruned.Contains(entry.Name))
-                        pending.Push((entry.FullName, rules));
                 }
-                else if (entry is FileInfo file && Glob(glob, scope.Relative(entry.FullName)))
-                {
-                    yield return file;
-                }
+                if (entry is DirectoryInfo) pending.Push((entry.FullName, rules));
+                if ((directories || entry is FileInfo) && glob.Matches(entry, path))
+                    yield return entry;
             }
         }
     }
@@ -179,7 +185,10 @@ internal sealed partial class WorkspaceFiles
         var regex = target == "files" ? null : new Regex(pattern,
             RegexOptions.NonBacktracking | RegexOptions.CultureInvariant, TimeSpan.FromMilliseconds(250));
         var budget = new SearchBudget(token);
-        var candidates = Candidates(path, glob, budget);
+        var filter = new SearchGlob(glob);
+        if (filter.DirectoryOnly && regex != null)
+            throw new ArgumentException("Use path to choose a folder and file_glob to filter file names.");
+        var candidates = Candidates(path, filter, regex == null, budget);
         if (order == "modified")
             candidates = candidates.OrderByDescending(file => file.LastWriteTimeUtc).ThenBy(file => file.FullName, StringComparer.Ordinal);
 
@@ -188,30 +197,35 @@ internal sealed partial class WorkspaceFiles
         var counts = new Dictionary<string, int>();
         var total = 0;
         var characters = 0;
-        bool TakeNext()
+        var full = false;
+        bool TakeNext(int length)
         {
-            if (++total > offset + limit || characters > OutputBudget)
+            if (++total <= offset) return false;
+            if (total > offset + limit || characters + length > OutputBudget)
             {
-                budget.Reason = "Result limit reached. Continue with offset or narrow the search.";
+                full = true;
+                budget.Reason ??= "Result limit reached. Continue with offset or narrow the search.";
                 return false;
             }
-            return total > offset;
+            characters += length;
+            return true;
         }
 
-        foreach (var file in candidates)
+        foreach (var entry in candidates)
         {
             token.ThrowIfCancellationRequested();
-            var relative = scope.Relative(file.FullName);
+            var relative = scope.Relative(entry.FullName);
             if (regex == null)
             {
-                if (TakeNext()) files.Add(relative);
-                if (budget.Reason != null) break;
+                if (TakeNext(relative.Length)) files.Add(relative);
+                if (full) break;
                 continue;
             }
+            if (entry is not FileInfo file) continue;
             string text;
             try
             {
-                if (file.Length > MaxFileBytes)
+                if (file.Length > MaxFileBytes || SqlitePreview.IsDatabase(file.FullName) || SqlitePreview.IsSidecar(file.FullName))
                 {
                     budget.Skipped++;
                     continue;
@@ -238,30 +252,34 @@ internal sealed partial class WorkspaceFiles
                 count++;
                 if (output == "files_only") break;
                 if (output == "count") continue;
-                if (TakeNext())
-                {
-                    var value = context == 0 ? line : window.Surrounding(lineNumber);
-                    if (value.Length > 4_000)
-                        value = value[..3999] + "…";
+                var value = total < offset || context == 0 ? line : window.Surrounding(lineNumber);
+                if (value.Length > 4_000)
+                    value = value[..(char.IsHighSurrogate(value[3998]) ? 3998 : 3999)] + "…";
+                if (TakeNext(value.Length + relative.Length))
                     matches.Add(new SearchHit(relative, lineNumber, value));
-                    characters += value.Length + relative.Length;
-                }
-                if (budget.Reason != null) break;
+                if (full) break;
             }
-            if (count > 0 && output != "content" && TakeNext())
+            if (count > 0 && output != "content" && TakeNext(relative.Length))
             {
                 if (output == "count") counts[relative] = count;
                 else files.Add(relative);
             }
-            if (budget.Reason != null) break;
+            if (full) break;
         }
+        var warnings = new List<string>();
+        if (budget.Skipped > 0)
+            warnings.Add($"Skipped {budget.Skipped} unreadable, binary or oversized files.");
+        if (budget.SkippedFolders > 0)
+            warnings.Add($"Skipped {budget.SkippedFolders} {(budget.SkippedFolders == 1 ? "folder" : "folders")} with unreadable, invalid or excessive ignore rules.");
+        if (total == 0 && budget.Excluded)
+            warnings.Add("Hidden, generated or ignored paths were excluded. Select an allowed file or folder directly to search it.");
         return ToolJson.Result(new
         {
             total_count = total, truncated = budget.Reason != null, limit_reason = budget.Reason,
             total_count_is_lower_bound = budget.Reason != null,
             matches = matches.Count > 0 ? matches : null, files = files.Count > 0 ? files : null,
             counts = counts.Count > 0 ? counts : null,
-            warning = budget.Skipped > 0 ? $"Skipped {budget.Skipped} unreadable, binary or oversized files." : null
+            warning = warnings.Count > 0 ? string.Join(' ', warnings) : null
         });
     }
 

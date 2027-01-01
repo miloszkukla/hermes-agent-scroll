@@ -149,12 +149,36 @@ public sealed partial class MemoryStore
         return content;
     }
 
-    internal string PromptBlock(string target)
+    internal string PromptBlock(string target, Action<string>? warning = null)
     {
-        var entries = Read(target).Where(entry => !UnsafeInstruction().IsMatch(entry.Normalize(NormalizationForm.FormKC)));
-        var content = SecretRedactor.Redact(string.Join(Separator, entries));
+        // Editors and older profiles can leave notes above the normal write limit. Bound the initial read
+        // separately so opening a chat cannot allocate or send an arbitrarily large profile file.
+        int limit = Limit(target);
+        string raw;
+        try
+        {
+            var path = FilePath(target);
+            if (!Path.Exists(path)) return "";
+            raw = _profile.ReadText(path, 32 * 1024);
+        }
+        catch (Exception ex) when (ex is IOException or InvalidDataException or UnauthorizedAccessException or NotSupportedException)
+        {
+            warning?.Invoke("Skipped a saved note file. Use a readable UTF-8 file without links, up to 32 KiB.");
+            return "";
+        }
+        var entries = Parse(raw);
+        var safe = entries.Where(entry => !UnsafeInstruction().IsMatch(entry.Normalize(NormalizationForm.FormKC))).ToArray();
+        if (safe.Length != entries.Length) warning?.Invoke("Skipped unsafe instructions in saved notes.");
+        var content = SecretRedactor.Redact(string.Join(Separator, safe));
         if (content.Length == 0)
             return "";
+        int count = content.EnumerateRunes().Count();
+        if (count > limit * 2)
+        {
+            warning?.Invoke("Skipped a saved note file exceeding twice its normal character limit. Shorten it before retrying.");
+            return "";
+        }
+        if (count > limit) warning?.Invoke("Included saved notes above their normal limit. Shorten them before adding more.");
         var title = target == "memory" ? "MEMORY (your personal notes)" : "USER PROFILE (who the user is)";
         var line = new string('═', 46);
         return $"{line}\n{title} [{Usage(target, content)}]\n{line}\n{content}";

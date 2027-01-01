@@ -2,6 +2,9 @@
   <ItemGroup>
     <InternalsVisibleTo Include="Hermes.Migration" />
     <InternalsVisibleTo Include="Hermes.Application" />
+    <InternalsVisibleTo Include="Hermes.SessionServer" />
+    <InternalsVisibleTo Include="Hermes.Storage.Tests" />
+    <ProjectReference Include="../Hermes.Context/Hermes.Context.csproj" />
     <ProjectReference Include="../Hermes.Core/Hermes.Core.csproj" />
     <PackageReference Include="Microsoft.Data.Sqlite" Version="11.0.1" />
   </ItemGroup>

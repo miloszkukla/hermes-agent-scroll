@@ -18,56 +18,77 @@ internal sealed partial class SessionAuthority
         return new(bytes, count);
     }
 
+    // Every pending row travels in the reconnect snapshot. Bound both the encoded
+    // text per session and retained inputs across this owner before admission.
+    (byte[] Payload, int TextBytes) PrepareInput(LiveSession state, HeldInput input, Turn? old)
+    {
+        var textBytes = JsonSerializer.SerializeToUtf8Bytes(input.Text).Length;
+        var pendingBytes = state.Pending.Sum(t => t.EncodedTextBytes) + (state.Current?.EncodedTextBytes ?? 0);
+        var payload = input.Encode();
+        if (pendingBytes - (old?.EncodedTextBytes ?? 0) + textBytes > 1_600_000 ||
+            !RetainedInput().Fits(state.Pending.Count, payload.Length, old?.InputSize))
+            throw new RpcFault("queue_full");
+        return (payload, textBytes);
+    }
+
     object Submit(Viewer viewer, JsonElement p, bool replacing = false)
     {
         if (replacing)
-            p.Allow("profile", "session_id", "text", "submission_id", "admission_id", "surface", "attachments");
+            p.Allow("profile", "session_id", "text", "submission_id", "admission_id", "surface", "attachments",
+                "execution_generation", "active_admission_id", "expected_admission_ids", "expected_queue_held");
         else
-            p.Allow("profile", "session_id", "text", "submission_id", "input_id", "surface", "attachments", "queued", "interrupt_admission_id");
+            p.Allow("profile", "session_id", "text", "submission_id", "input_id", "surface", "attachments", "queued", "interrupt_admission_id",
+                "execution_generation", "active_admission_id", "expected_admission_ids", "expected_queue_held");
         var id = p.Require("session_id");
         var state = Mounted(viewer, id);
         var text = p.Text("text", 256 * 1024) ?? throw new RpcFault("invalid_params");
         var replace = replacing ? p.Require("admission_id") : null;
         var interrupt = p.Text("interrupt_admission_id");
+        var enqueue = !replacing && (p.TryGetProperty("expected_admission_ids", out _) ||
+            p.TryGetProperty("execution_generation", out _) || p.TryGetProperty("active_admission_id", out _) ||
+            p.TryGetProperty("expected_queue_held", out _));
+        if (enqueue && (!p.Flag("queued", false) || !p.TryGetProperty("expected_admission_ids", out _) || interrupt != null))
+            throw new RpcFault("invalid_params");
         if (interrupt != null && string.IsNullOrWhiteSpace(interrupt)) throw new RpcFault("invalid_params");
         var submission = replacing ? p.Require("submission_id") : p.Text("submission_id") ?? p.Text("input_id") ?? Wire.Id();
         var uploads = p.Get("attachments");
         var images = viewer.Images(id, uploads);
-        // A submission consumes its staging handles, even if admission is refused.
-        // The sender retains the original bytes and stages them again on retry.
-        viewer.ReleaseImages(uploads);
         if (string.IsNullOrWhiteSpace(submission) || (string.IsNullOrWhiteSpace(text) && images.Length == 0))
+        {
+            viewer.ReleaseImages(uploads);
             throw new RpcFault("invalid_params");
+        }
 
         var signature = replacing ? Wire.Digest(new { text, images, replace }) :
             interrupt != null ? Wire.Digest(new { text, images, interrupt }) : Wire.Digest(new { text, images });
         if (_registry.Find(id, submissionId: submission) is { } prior)
         {
+            viewer.ReleaseImages(uploads);
             if (prior.Signature != signature) throw new RpcFault(replacing ? "admission_conflict" : "submission_conflict");
             return Observed(prior).Wire(ProfileId);
         }
 
+        CheckReviewed(state, p);
+        if (enqueue && state.Current == null && !state.Held) throw new RpcFault("queue_changed");
+        if (_host.Pause.IsPaused)
+        {
+            viewer.PauseImages(uploads);
+            throw new RpcFault("dispatch_paused");
+        }
+        viewer.ReleaseImages(uploads);
         if (_registry.HttpActive(id)) throw new RpcFault("session_busy");
         if (Find(id).Archived) throw new RpcFault("session_archived");
-        if (!replacing && state.Hold == QueueHold.Recovered) throw new RpcFault("queue_held");
+        if (!replacing && !enqueue && state.Hold == QueueHold.Recovered) throw new RpcFault("queue_held");
         if (images.Length != 0 && !_host.Settings.Vision) throw new RpcFault("vision_disabled");
         var old = replace == null ? null : Queued(state, Lookup(id, replace), "replace");
         if (_workers.Count >= 32 && state.Current == null && old == null)
             throw new RpcFault("queue_full");
-        // A reconnect snapshot includes every pending input. Bound both its encoded text and
-        // the total in-memory image payload across the owner before recording the admission.
-        var textBytes = JsonSerializer.SerializeToUtf8Bytes(text).Length;
-        var pendingBytes = state.Pending.Sum(t => t.EncodedTextBytes) + (state.Current?.EncodedTextBytes ?? 0);
-        var payload = new HeldInput(text, images).Encode();
-        var size = payload.Length;
-        if (pendingBytes - (old?.EncodedTextBytes ?? 0) + textBytes > 1_600_000 ||
-            !RetainedInput().Fits(state.Pending.Count, size, old?.InputSize))
-            throw new RpcFault("queue_full");
+        var (payload, textBytes) = PrepareInput(state, new HeldInput(text, images), old);
 
         var receipt = _registry.Accept(id, submission, signature, payload, replace);
-        var input = new Turn(receipt, text, images, textBytes, size);
+        var input = new Turn(receipt, text, images, textBytes, payload.Length);
         if (old != null) state.Pending.Remove(old);
-        else state.Hold = QueueHold.None;
+        else if (!enqueue) state.Hold = QueueHold.None;
         state.Pending.Add(input);
         // Only a new, successful admission may interrupt its named predecessor.
         if (interrupt != null && state.Current?.Receipt.AdmissionId == interrupt)
@@ -88,9 +109,15 @@ internal sealed partial class SessionAuthority
     object Cancel(Viewer viewer, JsonElement p)
     {
         var state = Mounted(viewer, p.Require("session_id"));
+        CheckReviewed(state, p);
         var receipt = p.Text("admission_id") is { } id
             ? _registry.Find(state.Id, id) : _registry.Find(state.Id, submissionId: p.Require("input_id"));
         if (receipt == null) throw new RpcFault("not_found");
+        var queuedOnly = p.Flag("queued_only", false) || p.TryGetProperty("expected_admission_ids", out _);
+        if (queuedOnly && receipt.Status != "queued" && receipt.Outcome != "cancelled")
+            throw new RpcFault("admission_started");
+        if (!queuedOnly && p.TryGetProperty("execution_generation", out _) && receipt.Generation != state.Generation)
+            throw new RpcFault("generation_conflict");
         if (state.Pending.FirstOrDefault(t => t.Receipt.AdmissionId == receipt.AdmissionId) is { } turn)
         {
             if (receipt.Status == "started")
@@ -117,6 +144,11 @@ internal sealed partial class SessionAuthority
     {
         if (state.Held || state.Current != null || state.Pending.Count == 0 || _stopping.IsCancellationRequested)
             return;
+        if (_host.Pause.IsPaused)
+        {
+            state.Hold = QueueHold.Recovered;
+            return;
+        }
         var turn = state.Pending[0];
         turn.Receipt = _registry.Start(turn.Receipt);
         state.Generation = turn.Receipt.Generation!.Value;
@@ -150,14 +182,19 @@ internal sealed partial class SessionAuthority
             var callbacks = new TurnCallbacks(
                 Committed: row => Committed(state, turn, row),
                 Delta: text => Stream(state, turn, text),
-                Approve: (request, token) => ApproveAsync(state, request, token),
+                Approve: (request, token) => ApproveAsync(state, turn, request, token),
                 Ask: (question, token) => AskAsync(state, question, token),
                 Usage: usage =>
                 {
                     lock (_registry.Gate)
                         Emit(state, "session.usage", new { input_tokens = usage.InputTokens, output_tokens = usage.OutputTokens });
-                }, Steering: turn.Steering);
-            response = await _host.SendAsync(state.Id, turn.Text, callbacks, turn.Images, cancellation.Token,
+                }, Steering: turn.Steering)
+            {
+                AllowDelegation = _allowDelegation,
+                WorkerScope = _allowDelegation ? turn.WorkerScope : null,
+                WorkerChanged = _allowDelegation ? worker => WorkerChanged(state, turn, worker) : null
+            };
+            response = await _host.SendAdmittedAsync(state.Id, turn.Text, callbacks, turn.Images, cancellation.Token,
                 unattended: false, accessOverride: _workspace == null ? AccessMode.Chat : AccessMode.Ask, workspaceOnly: true,
                 modelOverride: _host.Settings.Model, expectedWorkspace: _workspace);
         }
@@ -258,11 +295,20 @@ internal sealed partial class SessionAuthority
                             turn.Steering!.TryWithdraw(correction.Committed);
                     break;
                 case "tool":
+                    if (_allowDelegation && row.ToolName == "delegate_task")
+                    {
+                        // A fast batch can finish before its asynchronous lifecycle
+                        // notifications. Settle each worker before the parent tool.
+                        foreach (var worker in _host.Workers(state.Id, turn.WorkerScope))
+                            if (worker.FinishedAt != null) WorkerChanged(state, turn, worker);
+                    }
                     Emit(state, "tool.complete", new
                     {
                         tool_id = row.ToolCallId, name = row.ToolName, result_text = row.Content,
                         result = new { is_error = row.IsError }
                     });
+                    if (!row.IsError && row.ToolName is "todo_list" or "todo" && TodoState(state.Id) is { } plan)
+                        Emit(state, "todo.updated", plan);
                     break;
             }
         }
@@ -280,15 +326,20 @@ internal sealed partial class SessionAuthority
         turn.Partial.Clear();
     }
 
-    async Task<bool> ApproveAsync(LiveSession state, ApprovalRequest request, CancellationToken token)
+    async Task<bool> ApproveAsync(LiveSession state, Turn turn, ApprovalRequest request, CancellationToken token)
     {
-        if (_workspace == null || request.ToolName is not ("write_file" or "patch")) return false;
+        var delegation = request.ToolName == "delegate_task";
+        if (_workspace == null || (delegation ? !_allowDelegation : request.ToolName is not ("write_file" or "patch")))
+            return false;
+        if (delegation && _host.Pause.IsPaused) return false;
         var answer = await QuestionAsync(state, "approval", id => new
         {
             kind = "approval", prompt_id = id, execution_generation = state.Generation, choices = new[] { "once", "deny" },
             title = request.ToolName, description = request.Description, command = request.Details, timeout_s = 300
-        }, token);
-        return answer == "once";
+        }, token, turn);
+        if (answer != "once") return false;
+        lock (_registry.Gate)
+            return Active(state, turn) && !token.IsCancellationRequested && (!delegation || !_host.Pause.IsPaused);
     }
 
     Task<string?> AskAsync(LiveSession state, Question question, CancellationToken token) =>
@@ -298,12 +349,14 @@ internal sealed partial class SessionAuthority
             choices = question.Choices, multi_select = question.Multiple, timeout_s = 300
         }, token);
 
-    async Task<string?> QuestionAsync(LiveSession state, string kind, Func<string, object> payload, CancellationToken token)
+    async Task<string?> QuestionAsync(LiveSession state, string kind, Func<string, object> payload, CancellationToken token,
+        Turn? turn = null)
     {
         var id = Wire.Id();
         var prompt = new Prompt(id, kind, payload(id), new TaskCompletionSource<string>(TaskCreationOptions.RunContinuationsAsynchronously));
         lock (_registry.Gate)
         {
+            if (token.IsCancellationRequested || state.Question != null || (turn != null && !Active(state, turn))) return null;
             state.Question = prompt;
             Emit(state, kind + ".request", prompt.Payload);
         }

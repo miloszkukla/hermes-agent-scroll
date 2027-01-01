@@ -44,7 +44,7 @@ public sealed class WorkspaceTests
         Assert.Contains(events.All, e => e.Type == "approval.settled");
         Assert.Contains(events.All, e => e.Type == "tool.complete");
         var names = api.Provider.Calls.First().Tools.Select(t => t.Name).Order().ToArray();
-        Assert.Equal(["clarify", "patch", "read_file", "search_files", "write_file"], names);
+        Assert.Equal(["clarify", "patch", "read_file", "search_files", "todo_list", "write_file"], names);
         Assert.DoesNotContain(api.Provider.Calls.First().Messages, m => m.Content.Contains("private-instructions"));
         Assert.DoesNotContain(api.Provider.Calls.First().Messages, m => m.Content.Contains("private-parent-instructions"));
         await Assert.ThrowsAsync<InvalidOperationException>(() => client.RespondAsync(prompt, "once", Token));

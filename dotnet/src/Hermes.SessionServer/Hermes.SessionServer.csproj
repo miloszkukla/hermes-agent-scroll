@@ -1,5 +1,6 @@
 <Project Sdk="Microsoft.NET.Sdk">
   <ItemGroup>
+    <InternalsVisibleTo Include="Hermes.Server" />
     <InternalsVisibleTo Include="Hermes.SessionServer.Tests" />
     <FrameworkReference Include="Microsoft.AspNetCore.App" />
     <ProjectReference Include="../Hermes.Application/Hermes.Application.csproj" />

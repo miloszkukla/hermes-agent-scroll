@@ -45,6 +45,11 @@ public sealed partial class WindowTests
         public TaskCompletionSource Finish { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
         public bool SuggestMemory { get; set; }
         public bool FailNextRequest { get; set; }
+        public bool WaitForGoalCheck { get; set; }
+        public bool WaitForSide { get; set; }
+        public TaskCompletionSource<string> SideStarted { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        public TaskCompletionSource SideCancelled { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        public int SideCount { get; private set; }
         public ToolCall? NextAction { get; set; }
 
         public async Task<ChatMessage> CompleteAsync(IReadOnlyList<ChatMessage> messages,
@@ -55,6 +60,36 @@ public sealed partial class WindowTests
             {
                 FailNextRequest = false;
                 throw new HttpRequestException("Temporary failure", null, System.Net.HttpStatusCode.ServiceUnavailable);
+            }
+            if (messages[^1].Content.StartsWith("Conversation snapshot\n", StringComparison.Ordinal))
+            {
+                Assert.Empty(tools);
+                SideCount++;
+                SideStarted.TrySetResult(messages[^1].Content);
+                if (WaitForSide)
+                {
+                    try { await Finish.Task.WaitAsync(cancellationToken); }
+                    catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+                    {
+                        SideCancelled.TrySetResult();
+                        throw;
+                    }
+                }
+                onUsage?.Invoke(new(18, 12));
+                return new("assistant", SideAnswer);
+            }
+            if (messages[0].Content.StartsWith("Evaluate the user's standing goal", StringComparison.Ordinal))
+            {
+                Assert.Empty(tools);
+                if (WaitForGoalCheck)
+                {
+                    Streaming.TrySetResult();
+                    await Finish.Task.WaitAsync(cancellationToken);
+                }
+                onUsage?.Invoke(new(10, 4));
+                return new("assistant", """
+                    {"verdict":"done","reason":"The tools and runtime were identified.","evidence":["The project uses **.NET 11** and Avalonia."]}
+                    """);
             }
             if (NextAction is { } call)
             {
@@ -312,13 +347,19 @@ public sealed partial class WindowTests
     }, host => host.Configure(host.Settings with { Theme = Appearance.Light }));
 
     [AvaloniaFact]
-    public Task LongHistoryIsVirtualizedAndRestoresDraft() => WithWindowAsync((window, _) =>
+    public Task LongHistoryIsVirtualizedAndRestoresDraft() => WithWindowAsync(async (window, _) =>
     {
         Frame(window, "long");
-        Assert.Equal(2000, window.Chat.Transcript.ItemCount);
+        var chat = window.CurrentChat;
+        Assert.Equal(2000, window.Host.Store.Get(chat.Id!)!.MessageCount);
+        Assert.Equal(80, window.Chat.Transcript.ItemCount);
+        Assert.Equal("Message number 2000", chat.Items[^1].Text);
+        Assert.True(window.Chat.Earlier.IsEffectivelyVisible);
+        await window.ReadHistoryAsync(chat);
+        Assert.Equal(160, window.Chat.Transcript.ItemCount);
+        Assert.Equal("Message number 1841", chat.Items[0].Text);
         Assert.Equal("Continue later", window.Chat.Composer.Text);
         Assert.InRange(window.Chat.Transcript.GetVisualDescendants().OfType<ListBoxItem>().Count(), 1, 100);
-        return Task.CompletedTask;
     }, host =>
     {
         var chat = host.CreateChat("Long session");

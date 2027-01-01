@@ -73,6 +73,42 @@ public sealed class InboxTests : IDisposable
     }
 
     [Fact]
+    public async Task AdmissionGateKeepsInFlightAndCompletedReceiptsWithoutClaimingRefusedMessages()
+    {
+        bool paused = false;
+        int calls = 0;
+        var release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        await using var inbox = new Inbox(_home.FullName, "profile", Configure(), async (_, token) =>
+        {
+            Interlocked.Increment(ref calls);
+            await release.Task.WaitAsync(token);
+            return "answer";
+        }, Token, () =>
+        {
+            if (paused) throw new InvalidOperationException("Paused.");
+        });
+        var original = inbox.Submit("alice", "m1", "ctx", "accepted");
+        paused = true;
+        try
+        {
+            Assert.Same(original.Completion, inbox.Submit("alice", "m1", "ctx", "accepted").Completion);
+            Assert.Throws<PeerError>(() => inbox.Submit("alice", "m1", "ctx", "changed"));
+            Assert.Throws<InvalidOperationException>(() => inbox.Submit("alice", "m2", "ctx", "later"));
+            var records = JsonSerializer.SerializeToElement(inbox.List("alice", null, null, 0, 100, true));
+            Assert.Equal(1, records.GetProperty("totalSize").GetInt32());
+        }
+        finally { release.TrySetResult(); }
+        var completed = await original.Completion.WaitAsync(Token);
+        Assert.Equal(Protocol.Completed, completed.State);
+        Assert.Equal(completed, inbox.Submit("alice", "m1", "ctx", "accepted").Snapshot);
+        Assert.Equal(1, calls);
+        paused = false;
+        var next = inbox.Submit("alice", "m2", "ctx", "later");
+        Assert.Equal(Protocol.Completed, (await next.Completion.WaitAsync(Token)).State);
+        Assert.Equal(2, calls);
+    }
+
+    [Fact]
     public async Task RepeatedInFlightRequestJoinsOneTaskAndCancellationWinsOverALateReply()
     {
         var release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);

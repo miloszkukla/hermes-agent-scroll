@@ -61,6 +61,9 @@ public sealed class FallbackTests
         Assert.Empty(f.Requests);
         var id = (await f.Ok("sessions", "branch", original.Id, "--json")).Json.GetProperty("id").GetString()!;
         Assert.False(store.Get(id)!.ApiManaged);
+        Assert.NotEqual(0, (await f.Run("-z", "Unconfirmed", "--resume", id)).Code);
+        Assert.Empty(f.Requests);
+        await f.Ok("sessions", "model", id, "--model", f.Profile.Load().Model, "--yes");
         await f.Ok("-z", "Personal note", "--resume", id);
         Assert.Single(f.Requests);
         Assert.Equal("Shared prompt", Assert.Single(store.Messages(original.Id)).Content);

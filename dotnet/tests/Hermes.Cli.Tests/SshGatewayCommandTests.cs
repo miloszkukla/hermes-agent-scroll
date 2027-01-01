@@ -30,6 +30,135 @@ public sealed class SshGatewayCommandTests
     }
 
     [Theory]
+    [InlineData("inbox")]
+    [InlineData("read")]
+    [InlineData("unread")]
+    [InlineData("plan")]
+    [InlineData("controls")]
+    public async Task GatewayActivityUsesTextWithoutLeakingTheHistoryOrOpeningALocalChat(string action)
+    {
+        using var f = new CliFixture();
+        await using var server = await TestGateway.StartAsync();
+        var routes = new List<CliApplication.SshRoute>();
+        string[] fields = action == "inbox" ? ["--limit", "3"] : ["chat"];
+        var command = RunAsync(f, routes, server, ["gateway", action, .. fields, "--ssh", "test@lab"]);
+        var peer = await server.HandshakeAsync("ssh-unit-ticket").WaitAsync(TimeSpan.FromSeconds(15), f.Token);
+        string expected;
+        if (action == "inbox")
+        {
+            var call = await peer.RequestAsync("inbox.list");
+            Assert.Equal(3, call.Params.GetProperty("limit").GetInt32());
+            await peer.ResultAsync(call, new
+            {
+                items = new[] { new { session_id = "chat", job_id = "build", job_name = "Nightly",
+                    preview = "Build\nready", delivered_at = 3600, unread = true, running = true } },
+                unread_count = 5
+            });
+            expected = "chat  Build ready";
+        }
+        else if (action is "plan" or "controls")
+        {
+            var call = await peer.RequestAsync("session.resume");
+            Assert.True(call.Params.GetProperty("omit_messages").GetBoolean());
+            Assert.Equal("chat", call.Params.GetProperty("session_id").GetString());
+            await peer.ResultAsync(call, new
+            {
+                session_id = "chat", subscription_id = "sub", replay_epoch = "e", running = true,
+                revision = 4, last_sequence = 1, execution_generation = 2,
+                messages_omitted = true, message_count = 10000, info = new { title = "profile-private" },
+                todo_state = new { revision = 2, todos = new[] { new { id = "build", status = "in_progress", content = "Build λ" } } }
+            });
+            expected = "[in_progress] build  Build λ";
+            if (action == "controls")
+            {
+                var read = await peer.RequestAsync("session.control.read");
+                Assert.Equal("chat", read.Params.GetProperty("session_id").GetString());
+                await peer.ResultAsync(read, new
+                {
+                    control = new
+                    {
+                        revision = "r1", updated_at = 3600, goal = (object?)null, loop = (object?)null,
+                        heartbeat = new { prompt = "Check on release", status = "active", interval_seconds = 600,
+                            created_at = 1000, last_fired_at = 3000, fire_count = 2 }
+                    }
+                });
+                expected = "Heartbeat · Active · Every 10m · 2 checks";
+            }
+        }
+        else
+        {
+            var call = await peer.RequestAsync("inbox.read");
+            Assert.Equal("chat", call.Params.GetProperty("session_id").GetString());
+            Assert.Equal(action == "read", call.Params.GetProperty("read").GetBoolean());
+            await peer.ResultAsync(call, new { session_id = "chat", unread = action == "unread" });
+            expected = $"Marked chat as {action}.";
+        }
+        var result = await command.WaitAsync(TimeSpan.FromSeconds(15), f.Token);
+        Assert.True(result.Code == 0, result.Error);
+        Assert.Contains(expected, result.Out);
+        if (action == "inbox")
+        {
+            Assert.Contains("5 unread", result.Out);
+            Assert.Contains("Nightly (running)", result.Out);
+        }
+        Assert.Single(routes);
+        Assert.Empty(f.Requests);
+    }
+
+    [Fact]
+    public async Task InteractivePlanReadsTheLatestLiveUpdateAndLeavesTodosForwardingAlone()
+    {
+        using var f = new CliFixture();
+        await using var server = await TestGateway.StartAsync();
+        var routes = new List<CliApplication.SshRoute>();
+        var command = RunAsync(f, routes, server, ["gateway", "chat", "--ssh", "test@lab", "--interactive"],
+            "/activity\n/todos\n/activity\n/quit\n");
+        var peer = await server.HandshakeAsync("ssh-unit-ticket").WaitAsync(TimeSpan.FromSeconds(15), f.Token);
+        await peer.ReplySnapshotAsync(await peer.RequestAsync("session.create"));
+        var submit = await peer.RequestAsync("prompt.submit");
+        Assert.Equal("/todos", submit.Params.GetProperty("text").GetString());
+        await peer.ResultAsync(submit, new
+        {
+            admission_id = "accepted", @ref = new { profile_id = "default", session_id = "chat" }, status = "queued"
+        });
+        await peer.EventAsync(new
+        {
+            type = "todo.updated", session_id = "chat", replay_epoch = "epoch", execution_generation = 1, seq = 1,
+            payload = new { revision = 4, todos = new[] { new { id = "build", status = "completed", content = "Build λ" } } }
+        });
+        await peer.EventAsync(new
+        {
+            type = "message.complete", session_id = "chat", replay_epoch = "epoch", execution_generation = 1, seq = 2,
+            admission_id = "accepted", payload = new { text = "Reply λ", status = "complete" }
+        });
+        var result = await command.WaitAsync(TimeSpan.FromSeconds(15), f.Token);
+        Assert.True(result.Code == 0, result.Error);
+        Assert.Contains("no available plan", result.Out);
+        Assert.Contains("[completed] build  Build λ", result.Out);
+        Assert.Empty(f.Requests);
+    }
+
+    [Fact]
+    public async Task GatewayActivityFailsBeforeAnExplicitStartupOnInvalidRequests()
+    {
+        using var f = new CliFixture();
+        var routes = new List<CliApplication.SshRoute>();
+        string[][] cases =
+        [
+            ["inbox", "extra"], ["inbox", "--limit", "0"], ["inbox", "--limit", "201"], ["inbox", "--limit", "many"],
+            ["read"], ["read", "a", "b"], ["read", "a\nb"], ["unread", " "], ["unread", "a", "--limit", "2"],
+            ["todos", "a", "--format", "stream-json"], ["plan"], ["plan", "a", "--query", "bad"],
+            ["agents"], ["agents", "a b"], ["agents", "a", "watch", "--json"], ["tasks", "a", "stop", "b", "c"],
+            ["agents", "a", "steer", "b"], ["agents", "a", "steer", "b", new string('a', 4001)],
+            ["agents", "a", "steer", "b", new string('界', 2731)], ["agents", "a", "pause"], ["agents", "a", "--all"]
+        ];
+        foreach (var args in cases)
+            Assert.Equal(2, (await RunAsync(f, routes, null, ["gateway", .. args, "--ssh", "test@lab", "--start"])).Code);
+        Assert.Empty(routes);
+        Assert.Empty(f.Requests);
+    }
+
+    [Theory]
     [InlineData(true)]
     [InlineData(false)]
     public async Task SshProfileAndStartupAreIndependentOfLocalPreferences(bool custom)

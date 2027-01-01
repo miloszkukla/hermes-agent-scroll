@@ -126,6 +126,29 @@ public sealed partial class CliApplication
         {
             case "show" or "history":
                 return History(session);
+            case "plan":
+                return ShowPlan(RequirePrivate(session).Id);
+            case "agents" or "tasks":
+                if (_args.Get("format") is not (null or "text" or "json"))
+                    throw new ArgumentException("Use text or JSON for worker reports.");
+                return NativeWorkerRead(RequirePrivate(session).Id, WorkerCommand.Parse(_args.Join(offset + 1)));
+            case "goal":
+                return SessionGoalCommand(RequirePrivate(session).Id, _args.Join(offset + 1));
+            case "loop":
+                return SessionLoopCommand(RequirePrivate(session).Id, _args.Join(offset + 1));
+            case "model":
+                RequirePrivate(session);
+                var target = _host.ReviewProvider(session.Id);
+                if (_args.Get("model") is not { Length: > 0 } selected)
+                    return Print(new { session.Id, session.Model, target.PreviousOrigin, target.Endpoint, target.Protocol,
+                        target.KeyVariable, target.NeedsConfirmation },
+                        $"Model  {session.Model}\nPrevious provider  {target.PreviousOrigin ?? "Unknown"}\n" +
+                        $"Profile destination  {target.Endpoint}  ·  {target.Protocol}\n" +
+                        (target.NeedsConfirmation ? "Review required. Select a model with --model ID." : "Provider matches."));
+                if (target.NeedsConfirmation && !await ConfirmAsync(ProviderWarning(target, selected), token))
+                    return 1;
+                _host.ChooseChatModel(target, selected, confirmProvider: target.NeedsConfirmation);
+                break;
             case "rename":
                 _args.Require(offset + 1, "Supply a new title.");
                 _host.Store.Rename(RequirePrivate(session).Id, _args.Join(offset + 1));
@@ -134,7 +157,7 @@ public sealed partial class CliApplication
                 _host.Store.Pin(session.Id, action == "pin");
                 break;
             case "archive" or "restore":
-                _host.Store.Archive(session.Id, action == "archive");
+                _host.ArchiveChat(session.Id, action == "archive");
                 break;
             case "branch" or "fork":
                 session = _host.Store.Branch(session.Id, _args.Number("through"));
@@ -163,6 +186,10 @@ public sealed partial class CliApplication
         var updated = _host.Store.Get(session.Id)!;
         return Print(Overview(updated), Label(updated));
     }
+
+    private static string ProviderWarning(ChatProviderChoice target, string model) =>
+        $"Switch this conversation from {target.PreviousOrigin ?? "an unknown provider"} to {target.Endpoint} " +
+        $"({target.Protocol}, model {model})? Future turns may share history, attachments and tool results with this provider.";
 
     private async Task<int> ExportAsync(string id, string? destination, CancellationToken token)
     {

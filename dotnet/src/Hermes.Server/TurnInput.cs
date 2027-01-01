@@ -1,4 +1,5 @@
 using System.Text;
+using System.Text.Json.Serialization;
 using Hermes.Application;
 using Hermes.Core;
 
@@ -16,7 +17,9 @@ internal sealed record TurnInput(
     ChatMessage Prompt,
     bool Stream,
     bool Store,
-    string? RetryKey)
+    string? RetryKey,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    string? IfBusy = null)
 {
     internal string Fingerprint() => ApiInput.Hash(JsonSerializer.Serialize(this with { Stream = false }));
 
@@ -35,6 +38,15 @@ internal sealed record TurnInput(
         bool store = body.Boolean("store") ?? true;
         if (kind == TurnKind.Run && stream)
             throw new ApiError("Subscribe to the run events endpoint for streaming.");
+        string? ifBusy = null;
+        if (!body.Field("if_busy").Empty())
+        {
+            var policy = body.Field("if_busy");
+            if (kind != TurnKind.Run || policy.ValueKind != JsonValueKind.String ||
+                policy.GetString() is not ("queue" or "steer" or "interrupt"))
+                throw new ApiError("Use queue, steer or interrupt on POST /v1/runs.", 400, "invalid_if_busy");
+            ifBusy = policy.GetString();
+        }
 
         string? explicitId = kind == TurnKind.Session ? context.Route() : body.String("session_id");
         string? headerId = context.Header("X-Hermes-Session-Id");
@@ -149,7 +161,7 @@ internal sealed record TurnInput(
         turns.RemoveAt(turns.Count - 1);
         return new(kind, session, conversation, previous,
             instructions.Count == 0 ? null : string.Join("\n\n", instructions),
-            turns, prompt, forceStream || stream, store, retry);
+            turns, prompt, forceStream || stream, store, retry, ifBusy);
     }
 
     private static async Task<ChatAttachment> ReadImageAsync(string? url, int number, CancellationToken token)

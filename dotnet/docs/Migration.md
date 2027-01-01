@@ -39,6 +39,8 @@ Add the same exclusions to both commands. For example, `--no-identity --no-memor
 | `--no-skills` | `skills/NAME/SKILL.md` and `skills/CATEGORY/NAME/SKILL.md` | Unique, compatible Markdown guides with valid headers |
 | `--no-sessions` | `state.db` and its write-ahead log when present | Visible sessions, branches, dates, usage, pins, archives, tool calls and responses |
 
+Preview checks the selected messages as well as the session count. An invalid row stops migration before a new profile is created. For direct imports, compaction, rewind handling and recovery steps, see [Conversation storage and recovery](Storage.md).
+
 ## OpenClaw import
 
 Select a single OpenClaw home explicitly. The first command previews the default agent. The second repeats the preview and imports it into a new native profile named `bridge`.

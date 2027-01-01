@@ -12,20 +12,52 @@
       <TextBlock x:Name="Identity" Grid.Column="1" Classes="signal" VerticalAlignment="Center"
                  TextTrimming="CharacterEllipsis" MaxLines="1"/>
     </Grid>
-    <Grid Grid.Row="1" IsVisible="{Binding !Empty}">
-      <ListBox Classes="flat" x:Name="Transcript" ItemsSource="{Binding Items}" AutomationProperties.Name="Conversation"
+    <Grid Grid.Row="1" RowDefinitions="Auto,*" IsVisible="{Binding !Empty}">
+      <StackPanel IsVisible="{Binding ShowNavigation}" IsEnabled="{Binding !LoadingHistory}" Spacing="8" Margin="4,0,4,6"
+                  Orientation="Horizontal" HorizontalAlignment="Center">
+        <Button Classes="outline" x:Name="Earlier" IsVisible="{Binding HasEarlier}" Click="ReadEarlier"
+                ToolTip.Tip="Load earlier messages" AutomationProperties.Name="Load earlier messages">
+          <StackPanel Orientation="Horizontal" Spacing="6">
+            <ic:SymbolIcon Symbol="ChevronUp" FontSize="13"/>
+            <TextBlock Text="Earlier"/>
+          </StackPanel>
+        </Button>
+        <Button Classes="outline" x:Name="Later" IsVisible="{Binding HasLater}" Click="ReadLater"
+                Content="Newer" ToolTip.Tip="Read the next page"/>
+        <Button Classes="compact" x:Name="ReturnToLive" IsVisible="{Binding ReadingHistory}" Click="JumpToEnd"
+                Content="Back to latest" ToolTip.Tip="Return to the live chat"/>
+        <ProgressBar Width="32" Height="3" IsIndeterminate="{Binding LoadingHistory}" IsVisible="{Binding LoadingHistory}"/>
+      </StackPanel>
+      <ListBox Grid.Row="1" Classes="flat" x:Name="Transcript" ItemsSource="{Binding DisplayedItems}" AutomationProperties.Name="Conversation"
                HorizontalAlignment="Stretch" MaxWidth="990" AutoScrollToSelectedItem="False">
         <ListBox.ItemTemplate>
           <DataTemplate x:DataType="vm:ChatItem">
             <StackPanel Margin="28,8" Spacing="6">
+              <StackPanel Orientation="Horizontal" Spacing="10" IsVisible="{Binding Preview}">
+                <TextBlock Classes="muted" VerticalAlignment="Center" Text="Large message · preview"/>
+                <Button Classes="outline" Click="ReadFull" IsVisible="{Binding CanLoadFull}" Content="Load full message"/>
+              </StackPanel>
               <Border IsVisible="{Binding IsUser}" HorizontalAlignment="Right" Background="{DynamicResource Surface}"
                       Padding="14,10" Margin="40,0,0,0" CornerRadius="10,10,3,10">
                 <StackPanel Spacing="4">
                   <Button Classes="outline" IsVisible="{Binding HasAttachments}" Click="PreviewFile" ToolTip.Tip="Preview attachments">
                     <TextBlock Text="{Binding AttachmentNames}" TextTrimming="CharacterEllipsis"/>
                   </Button>
-                  <SelectableTextBlock Text="{Binding Text}" TextWrapping="Wrap" FontSize="{DynamicResource ChatTextSize}"
+                  <Button Classes="compact" Click="ToggleDetail" IsVisible="{Binding IsAutomaticPrompt}" ToolTip.Tip="Show or hide the automatic prompt">
+                    <StackPanel Orientation="Horizontal" Spacing="8">
+                      <TextBlock Text="{Binding AutomaticPromptLabel}"/>
+                      <ic:SymbolIcon Symbol="ChevronDown" FontSize="12"/>
+                    </StackPanel>
+                  </Button>
+                  <SelectableTextBlock IsVisible="{Binding ShowUserContent}" Text="{Binding UserText}" TextWrapping="Wrap" FontSize="{DynamicResource ChatTextSize}"
                                        FontFamily="{DynamicResource ChatFont}" LineHeight="{DynamicResource ChatLineHeight}"/>
+                  <Button Classes="compact" Click="ToggleDetail" IsVisible="{Binding HasWorkspaceContext}" ToolTip.Tip="Show or hide the saved workspace snapshot">
+                    <StackPanel Orientation="Horizontal" Spacing="8">
+                      <ic:SymbolIcon Symbol="Attach" FontSize="14"/>
+                      <TextBlock Text="Workspace snapshot"/>
+                      <ic:SymbolIcon Symbol="ChevronDown" FontSize="12"/>
+                    </StackPanel>
+                  </Button>
                 </StackPanel>
               </Border>
               <StackPanel IsVisible="{Binding IsAssistant}" Spacing="8">
@@ -79,17 +111,21 @@
           </DataTemplate>
         </ListBox.ItemTemplate>
       </ListBox>
-      <Button x:Name="Jump" Classes="icon" Click="JumpToEnd" Background="{DynamicResource Solid}" Margin="0,0,0,10"
+      <Button Grid.Row="1" x:Name="Jump" Classes="icon" Click="JumpToEnd" Background="{DynamicResource Solid}" Margin="0,0,0,10"
               VerticalAlignment="Bottom" HorizontalAlignment="Center" IsVisible="False"
               ToolTip.Tip="Jump to latest" AutomationProperties.Name="Jump to latest">
         <ic:SymbolIcon Symbol="ArrowDown"/>
       </Button>
     </Grid>
+    <TextBlock Grid.Row="2" Margin="20,4" Classes="muted" IsVisible="{Binding WorkingElsewhere}"
+               Text="In use by another client. Saved messages will appear here." TextWrapping="Wrap"/>
     <Border Grid.Row="2" x:Name="Feedback" Margin="20,4" IsVisible="{Binding Busy}">
-      <StackPanel Orientation="Horizontal" Spacing="10">
-        <ProgressBar Width="54" Height="3" IsIndeterminate="{Binding Busy}" Foreground="{DynamicResource AccentInk}"/>
-        <TextBlock Classes="muted" Text="{Binding Activity}" TextTrimming="CharacterEllipsis" MaxLines="1"/>
-      </StackPanel>
+      <Grid ColumnDefinitions="Auto,*,Auto" ColumnSpacing="10">
+        <ProgressBar Width="54" Height="3" VerticalAlignment="Center" IsIndeterminate="{Binding Busy}" Foreground="{DynamicResource AccentInk}"/>
+        <TextBlock Grid.Column="1" Classes="muted" Text="{Binding Activity}" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" MaxLines="1"/>
+        <Button Grid.Column="2" Classes="compact" x:Name="WorkerButton" IsVisible="{Binding HasWorkers}"
+                Click="OpenWorkers" AutomationProperties.Name="Inspect subagents" Content="{Binding WorkerLabel}"/>
+      </Grid>
     </Border>
     <StackPanel x:Name="Entry" Grid.Row="3" VerticalAlignment="Bottom" Margin="20,0" MaxWidth="960" Spacing="14">
       <TextBlock x:Name="Greeting" Text="Welcome to Hermes Agent" IsVisible="False" FontSize="31"
@@ -103,6 +139,39 @@
           </Button>
         </Grid>
       </Border>
+      <Border IsVisible="{Binding RunsLocalModel}" Background="{DynamicResource Surface}" Padding="14,9" CornerRadius="10">
+        <Grid ColumnDefinitions="*,Auto" ColumnSpacing="12">
+          <StackPanel Spacing="3" VerticalAlignment="Center">
+            <TextBlock Classes="signal" Text="{Binding LocalModelDetail}" TextTrimming="CharacterEllipsis" MaxLines="1"/>
+            <TextBlock Text="{Binding Model}" ToolTip.Tip="{Binding Model}" TextTrimming="CharacterEllipsis" MaxLines="1"/>
+          </StackPanel>
+          <Button Grid.Column="1" Classes="outline" Content="Stop model" VerticalAlignment="Center" Click="StopModel"/>
+        </Grid>
+      </Border>
+      <Border IsVisible="{Binding HasGoal}" Background="{DynamicResource Surface}" Padding="14,9" CornerRadius="10">
+        <Grid ColumnDefinitions="*,Auto" ColumnSpacing="12">
+          <StackPanel Spacing="3" VerticalAlignment="Center">
+            <TextBlock Classes="signal" Text="{Binding GoalStatusLine}" TextTrimming="CharacterEllipsis" MaxLines="1"/>
+            <TextBlock Text="{Binding GoalSummary}" TextTrimming="CharacterEllipsis" MaxLines="1"
+                       ToolTip.Tip="{Binding GoalSummary}"/>
+          </StackPanel>
+          <Button Grid.Column="1" x:Name="ReviewGoal" Classes="outline" Content="Manage goal"
+                  VerticalAlignment="Center" Click="ManageGoal"/>
+        </Grid>
+      </Border>
+      <Border IsVisible="{Binding HasLoop}" Background="{DynamicResource Surface}" Padding="14,9" CornerRadius="10">
+        <Grid ColumnDefinitions="*,Auto" ColumnSpacing="12">
+          <StackPanel Spacing="3" VerticalAlignment="Center">
+            <TextBlock Classes="signal" Text="{Binding LoopStatusLine}" TextTrimming="CharacterEllipsis" MaxLines="1"/>
+            <TextBlock Text="{Binding LoopSummary}" TextTrimming="CharacterEllipsis" MaxLines="1"
+                       ToolTip.Tip="{Binding LoopSummary}"/>
+          </StackPanel>
+          <Button Grid.Column="1" x:Name="ReviewLoop" Classes="outline" Content="Manage loop"
+                  VerticalAlignment="Center" Click="ManageLoop"/>
+        </Grid>
+      </Border>
+      <Button x:Name="CompareDrafts" Classes="outline" Content="{Binding DraftAction}" HorizontalAlignment="Center"
+              IsVisible="{Binding DraftConflict}" Click="ReviewDrafts"/>
       <Button Classes="outline" Content="Restore archived chat" IsVisible="{Binding Archived}" Click="Restore" HorizontalAlignment="Center"/>
       <Border IsVisible="{Binding ApiManaged}" Background="{DynamicResource Solid}" Padding="16,12" CornerRadius="10">
         <Grid ColumnDefinitions="*,Auto" ColumnSpacing="12">
@@ -119,7 +188,7 @@
                 BorderThickness="1,1,1,0" CornerRadius="12,12,0,0" Padding="14,8,14,10"
                 BoxShadow="0 8 26 0 #14000010">
           <StackPanel Spacing="4">
-            <Grid ColumnDefinitions="*,*" ColumnSpacing="8">
+            <Grid ColumnDefinitions="*,*" ColumnSpacing="8" IsVisible="{Binding !RunsLocalModel}">
               <TextBlock Classes="muted" Grid.ColumnSpan="2" VerticalAlignment="Center" IsVisible="{Binding IsGroup}"
                          Text="{Binding Members}" TextTrimming="CharacterEllipsis" MaxLines="1"/>
               <StackPanel Orientation="Horizontal" Spacing="3">
@@ -175,13 +244,13 @@
               </Border>
             </Popup>
             <Grid ColumnDefinitions="Auto,Auto,Auto,*,Auto,Auto" ColumnSpacing="2">
-              <Button Classes="icon" Click="Attach" IsVisible="{Binding !IsGroup}" ToolTip.Tip="Attach files" AutomationProperties.Name="Attach files">
+              <Button Classes="icon" Click="Attach" IsVisible="{Binding ShowComposerTools}" ToolTip.Tip="Attach files" AutomationProperties.Name="Attach files">
                 <ic:SymbolIcon Symbol="Add" FontSize="22"/>
               </Button>
-              <Button Grid.Column="1" Classes="icon" Click="Transcribe" ToolTip.Tip="Record or transcribe a voice note" AutomationProperties.Name="Voice notes">
+              <Button Grid.Column="1" Classes="icon" Click="Transcribe" IsVisible="{Binding !RunsLocalModel}" ToolTip.Tip="Record or transcribe a voice note" AutomationProperties.Name="Voice notes">
                 <ic:SymbolIcon Symbol="Mic" FontSize="18"/>
               </Button>
-              <Button Grid.Column="2" Classes="icon" Click="Commands" IsVisible="{Binding !IsGroup}" ToolTip.Tip="Commands and skills" AutomationProperties.Name="Commands and skills">
+              <Button Grid.Column="2" Classes="icon" Click="Commands" IsVisible="{Binding ShowComposerTools}" ToolTip.Tip="Commands and skills" AutomationProperties.Name="Commands and skills">
                 <ic:SymbolIcon Symbol="SlashForward" FontSize="18"/>
               </Button>
               <Button Grid.Column="3" x:Name="QueueButton" Classes="compact" HorizontalAlignment="Right"

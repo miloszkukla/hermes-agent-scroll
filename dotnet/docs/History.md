@@ -40,6 +40,8 @@ Use the returned `session_id` or `@session:profile/id` link in place of `…`. T
 - Discovery uses the SQLite trigram index for matching text and also checks conversation titles. Short terms such as `CI` can use a literal scan. Set `sort` to `newest` or `oldest` for chronological results. Set `limit` from 1 through 10.
 - `after` includes the given start time. `before` excludes it. Both apply to the conversation's creation time. A date like `2026-07-01` means midnight UTC. ISO timestamps with offsets and relative durations such as `24h`, `7d` and `2w` also work.
 - `role_filter` defaults to `user,assistant`. To read tool text, explicitly include `tool`, for example `"user,assistant,tool"`. Keep the same role filter when following a message ID.
+- A user-role message marked `automatic_goal: true` contains a recognized standing-goal reminder. It stays visible in the transcript. Hermes excludes marked rows from the optional model summary request.
+- The transcript includes approved [local workspace references](WorkspaceReferences.md). Hermes removes those attached sections before selecting source text for an optional model summary.
 - With `detail` set to `adaptive`, the top result includes context around the match and short excerpts from the ends of the chat. Other results include their anchors. Choose `full` to request context for every result. An oversized response can reduce excerpts and context to keep each anchor available.
 
 ## Branches and compaction

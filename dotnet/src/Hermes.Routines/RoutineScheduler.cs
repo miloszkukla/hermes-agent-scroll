@@ -3,6 +3,12 @@ using Microsoft.Data.Sqlite;
 
 namespace Hermes.Routines;
 
+/// <summary>The host is temporarily refusing new manual and timed starts.</summary>
+public sealed class RoutinePausedException : InvalidOperationException
+{
+    public RoutinePausedException() : base("Routine starts are paused.") { }
+}
+
 /// <summary>
 /// A profile-local scheduler. The host supplies the agent invocation and controls
 /// the polling lifetime. Creating a scheduler never starts an agent or timer.
@@ -10,11 +16,13 @@ namespace Hermes.Routines;
 public sealed partial class RoutineScheduler
 {
     private const int MaxParallelRuns = 4;
+    private static readonly int[] FinishRetryMilliseconds = [100, 400, 1600];
     private readonly RoutineStore _store;
     private readonly Func<Routine, RoutineExecution, CancellationToken, Task<string>> _execute;
     private readonly TimeProvider _clock;
     private readonly HashSet<(string Id, DateTimeOffset Due)> _deferred = [];
     private DateTimeOffset? _unavailableSince;
+    private string? _definitionError;
 
     public RoutineScheduler(string databasePath, Func<Routine, CancellationToken, Task<string>> execute,
         TimeProvider? clock = null) : this(databasePath, Wrap(execute), clock) { }
@@ -37,6 +45,15 @@ public sealed partial class RoutineScheduler
     }
 
     public string? LastTickError { get; private set; }
+
+    /// <summary>
+    /// Optional host gate for each new run. Called under the claim transaction before any
+    /// schedule or ledger changes. Keep this probe quick and do not reenter the scheduler.
+    /// Refusals leave timed slots due and throw RoutinePausedException for manual starts.
+    /// </summary>
+    public Func<bool>? CanStartRun { get; init; }
+
+    internal bool UsesDatabase(string path) => _store.UsesDatabase(path);
 
     /// <summary>Default for recurring jobs without an explicit catch-up policy or grace window.</summary>
     public bool CatchUpMissed { get; set; } = true;
@@ -83,7 +100,7 @@ public sealed partial class RoutineScheduler
             {
                 // A one-shot's automatic limit is not an explicit recurring limit.
                 if (!schedule.Once && !repeatSpecified && definition.Repeat == 1 &&
-                    job.Draft.Repeat == 1 && Parse(job.Draft).Once)
+                    job.Draft.Repeat == 1 && job.IsOneShot)
                     definition = definition with { Repeat = null };
                 job = job with
                 {
@@ -168,7 +185,7 @@ public sealed partial class RoutineScheduler
         try
         {
             var processed = await TickCoreAsync(cancellationToken).ConfigureAwait(false);
-            LastTickError = null;
+            LastTickError = _definitionError;
             return processed;
         }
         catch (Exception ex) when (ex is SqliteException or IOException or UnauthorizedAccessException)
@@ -215,7 +232,7 @@ public sealed partial class RoutineScheduler
                         foreach (var id in due.Take(MaxParallelRuns - running.Count))
                             running.Add(Task.Run(() => TryRunAsync(id, false, lifetime.Token), lifetime.Token));
                     }
-                    LastTickError = null;
+                    LastTickError = _definitionError;
                 }
                 catch (Exception ex) when (ex is SqliteException or IOException or UnauthorizedAccessException)
                 {
@@ -247,7 +264,8 @@ public sealed partial class RoutineScheduler
     {
         RecoverInterruptedRuns();
         var now = _clock.GetUtcNow();
-        var due = _store.Read(db => db.Due(now));
+        var (due, unreadable) = _store.Read(db => db.Due(now));
+        _definitionError = unreadable == 0 ? null : "A stored routine definition could not be read. Review the routine database.";
         lock (_deferred)
         {
             // A one-shot due during an observed store outage gets one chance on
@@ -266,9 +284,17 @@ public sealed partial class RoutineScheduler
         }
         // Filter delayed starts before taking the parallelism limit. Other jobs
         // with the same due time should be able to start immediately.
-        return due
-            .Where(job => !(job.Draft.JitterSeconds > 0 && Parse(job.Draft).Holds(job, job.NextRunAt!.Value, now)))
-            .Select(job => job.Id);
+        return due.Where(job => !WaitingForJitter(job, now)).Select(job => job.Id);
+    }
+
+    private bool WaitingForJitter(Routine job, DateTimeOffset now)
+    {
+        if (job.Draft.JitterSeconds is not > 0) return false;
+        try { return Parse(job.Draft).Holds(job, job.NextRunAt!.Value, now); }
+        catch (Exception ex) when (ex is ArgumentException or InvalidTimeZoneException)
+        {
+            return false; // Claim rechecks the schedule under the write lock and pauses it if still invalid.
+        }
     }
 
     private void RecordStoreFailure(Exception error)
@@ -348,7 +374,20 @@ public sealed partial class RoutineScheduler
         cancellationToken.ThrowIfCancellationRequested();
         var runId = Guid.NewGuid().ToString("N");
         using var lease = _store.Lease(runId);
-        var claim = _store.Write(db => Claim(db, id, runId, manual, expected));
+        var claim = _store.Write(db =>
+        {
+            // A request may have waited for a concurrent claim. Check admission here,
+            // including before missed occurrences can be counted or a slot consumed.
+            cancellationToken.ThrowIfCancellationRequested();
+            var admitted = CanStartRun?.Invoke() ?? true;
+            cancellationToken.ThrowIfCancellationRequested();
+            if (!admitted)
+            {
+                if (manual) throw new RoutinePausedException();
+                return null;
+            }
+            return Claim(db, id, runId, manual, expected);
+        });
         if (claim is null)
             return null;
 
@@ -391,7 +430,18 @@ public sealed partial class RoutineScheduler
         }
 
         run = run with { FinishedAt = _clock.GetUtcNow() };
-        return _store.Write(db => Finish(db, run));
+        // Keep the original lease through transient storage failures. Only retry
+        // the transaction, never the callback or any delivery it performed.
+        for (int attempt = 0; ; attempt++)
+        {
+            try { return _store.Write(db => Finish(db, run)); }
+            catch (Exception ex) when (attempt < FinishRetryMilliseconds.Length &&
+                ex is IOException or SqliteException { SqliteErrorCode: 5 or 6 or 10 or 14 })
+            {
+                var delay = TimeSpan.FromMilliseconds(FinishRetryMilliseconds[attempt]);
+                await Task.Delay(delay, _clock, CancellationToken.None).ConfigureAwait(false);
+            }
+        }
     }
 
     private async Task WatchCancellationAsync(string runId, CancellationTokenSource execution, CancellationToken stop)
@@ -435,16 +485,37 @@ public sealed partial class RoutineScheduler
             return null;
         }
 
-        var schedule = Parse(job.Draft);
-        if (!manual && schedule.Holds(job, due, now))
-            return null;
         var extra = manual && due > now;
-        var next = extra ? due : schedule.Once ? (DateTimeOffset?)null : schedule.Next(now);
-        if (!manual && now - due > schedule.Grace(due, job.Draft.GraceMinutes) &&
-            !(schedule.Once && Deferred(id, due)))
+        RoutineSchedule schedule;
+        DateTimeOffset? next;
+        int slots;
+        try
+        {
+            schedule = Parse(job.Draft);
+            if (!manual && schedule.Holds(job, due, now))
+                return null;
+            next = extra ? due : schedule.Once ? null : schedule.Next(now);
+            slots = !manual && now - due > schedule.Grace(due, job.Draft.GraceMinutes) &&
+                !(schedule.Once && Deferred(id, due)) ? schedule.CountMissed(due, now) : 0;
+        }
+        catch (Exception ex) when (!manual && ex is ArgumentException or InvalidTimeZoneException)
+        {
+            // A schedule can become unreadable after a move to a system with
+            // different time zones. Keep its slot and repeat budget for repair.
+            var invalid = new RoutineRun(runId, id, due, now, null, RoutineRunStatus.Running, false)
+                { RoutineName = RoutineInbox.Label(job.Name) };
+            db.Add(invalid);
+            db.Finish(invalid with
+            {
+                FinishedAt = now, Status = RoutineRunStatus.Failed,
+                Error = "This schedule or time zone is unavailable. Edit the routine before resuming."
+            });
+            db.Save(job with { Draft = job.Draft with { Paused = true } });
+            return null;
+        }
+        if (slots > 0)
         {
             bool catchUp = job.Draft.CatchUp ?? (!schedule.Once && job.Draft.GraceMinutes is null && CatchUpMissed);
-            var slots = schedule.CountMissed(due, now);
             var missed = slots - (catchUp ? 1 : 0);
             if (missed > 0)
             {

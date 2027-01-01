@@ -16,7 +16,7 @@ internal sealed partial class MigrationSource : IDisposable
     private readonly CancellationToken _token;
     private readonly IncrementalHash _hash = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
     private readonly HashSet<string> _secrets = new(StringComparer.Ordinal);
-    private DirectoryInfo? _snapshot;
+    private HermesSnapshot? _snapshot;
     private long _totalText;
 
     internal string SourceHome => _source.Root;
@@ -36,7 +36,7 @@ internal sealed partial class MigrationSource : IDisposable
     internal string? Provider { get; private set; }
     internal Dictionary<string, string> Documents { get; } = new(StringComparer.Ordinal);
     internal int Sessions { get; private set; }
-    internal string? Database => _snapshot == null ? null : Path.Join(_snapshot.FullName, "state.db");
+    internal string? Database => _snapshot?.Database;
     internal List<string> Warnings { get; } = [];
     internal byte[] Fingerprint { get; private set; } = [];
 
@@ -140,7 +140,7 @@ internal sealed partial class MigrationSource : IDisposable
         if (Options.Sessions && File.Exists(_source.Resolve("state.db")))
         {
             CopyDatabase();
-            Sessions = SessionStore.CountForMigration(Database!, _token);
+            Sessions = SessionStore.CountForMigration(Database!, Redact, _token);
             if (Sessions > 0)
                 Warnings.Add("Sessions omit original system instructions, workspace paths, private reasoning and binary attachments.");
         }
@@ -284,6 +284,6 @@ internal sealed partial class MigrationSource : IDisposable
     public void Dispose()
     {
         _hash.Dispose();
-        _snapshot?.Delete(recursive: true);
+        _snapshot?.Dispose();
     }
 }

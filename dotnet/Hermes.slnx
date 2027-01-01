@@ -15,6 +15,7 @@
     <Project Path="src/Hermes.History/Hermes.History.csproj" />
     <Project Path="src/Hermes.Images/Hermes.Images.csproj" />
     <Project Path="src/Hermes.Learning/Hermes.Learning.csproj" />
+    <Project Path="src/Hermes.LocalModels/Hermes.LocalModels.csproj" />
     <Project Path="src/Hermes.Mcp/Hermes.Mcp.csproj" />
     <Project Path="src/Hermes.Messaging/Hermes.Messaging.csproj" />
     <Project Path="src/Hermes.Migration/Hermes.Migration.csproj" />
@@ -44,6 +45,7 @@
     <Project Path="tests/Hermes.History.Tests/Hermes.History.Tests.csproj" />
     <Project Path="tests/Hermes.Images.Tests/Hermes.Images.Tests.csproj" />
     <Project Path="tests/Hermes.Learning.Tests/Hermes.Learning.Tests.csproj" />
+    <Project Path="tests/Hermes.LocalModels.Tests/Hermes.LocalModels.Tests.csproj" />
     <Project Path="tests/Hermes.Mcp.Tests/Hermes.Mcp.Tests.csproj" />
     <Project Path="tests/Hermes.Messaging.Tests/Hermes.Messaging.Tests.csproj" />
     <Project Path="tests/Hermes.Migration.Tests/Hermes.Migration.Tests.csproj" />
@@ -61,6 +63,7 @@
   </Folder>
   <Folder Name="/tests/Fixtures/">
     <Project Path="tests/Hermes.Gateway.Tests/Fixture/Hermes.Gateway.Fixture.csproj" />
+    <Project Path="tests/Hermes.LocalModels.Tests/Fixture/Hermes.LocalModels.Fixture.csproj" />
     <Project Path="tests/Hermes.Mcp.Tests/Fixture/Hermes.Mcp.Fixture.csproj" />
   </Folder>
 </Solution>

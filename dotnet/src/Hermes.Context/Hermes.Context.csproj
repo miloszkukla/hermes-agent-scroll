@@ -1,5 +1,6 @@
 <Project Sdk="Microsoft.NET.Sdk">
   <ItemGroup>
+    <InternalsVisibleTo Include="Hermes.Learning" />
     <EmbeddedResource Include="SOUL.md" />
     <ProjectReference Include="../Hermes.Core/Hermes.Core.csproj" />
   </ItemGroup>

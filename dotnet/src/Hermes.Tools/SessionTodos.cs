@@ -6,6 +6,30 @@ namespace Hermes.Tools;
 
 public sealed record PlanEntry(string Id, string Content, string Status, string? Parent);
 
+public sealed record SessionPlan(IReadOnlyList<PlanEntry> Items, int Revision)
+{
+    public static SessionPlan? FromReceipt(ToolCall call, string result)
+    {
+        if (ToolCallEnvelope.TryUnwrap(call, out var inner)) call = inner;
+        if (call.Name is not ("todo_list" or "todo")) return null;
+        try
+        {
+            using var document = JsonDocument.Parse(result, new() { AllowDuplicateProperties = false, MaxDepth = 12 });
+            var root = document.RootElement;
+            if (root.ValueKind != JsonValueKind.Object || !root.TryGetProperty("todos", out var todos) ||
+                todos.ValueKind != JsonValueKind.Array || todos.GetArrayLength() > 256) return null;
+            int revision = root.Number("revision", 0, 0, int.MaxValue - 1);
+            if (todos.GetArrayLength() == 0 && revision == 0) return null;
+            var items = SessionTodos.Decode(todos);
+            return items.Count != todos.GetArrayLength() ? null : new(items.AsReadOnly(), revision);
+        }
+        catch (Exception ex) when (ex is JsonException or InvalidOperationException or ArgumentException)
+        {
+            return null;
+        }
+    }
+}
+
 internal sealed class SessionTodos
 {
     private readonly Lock _sync = new();
@@ -15,6 +39,22 @@ internal sealed class SessionTodos
     internal IReadOnlyList<Item> Snapshot()
     {
         lock (_sync) return _items.ToArray();
+    }
+
+    internal static List<Item> Decode(JsonElement todos)
+    {
+        var items = new SessionTodos().Update(todos, false);
+        ResolveParents(items);
+        return items;
+    }
+
+    internal void Restore(SessionPlan? plan)
+    {
+        lock (_sync)
+        {
+            _items = plan == null ? [] : [.. plan.Items];
+            _revision = plan?.Revision ?? 0;
+        }
     }
 
     internal ToolResult Execute(JsonElement args)

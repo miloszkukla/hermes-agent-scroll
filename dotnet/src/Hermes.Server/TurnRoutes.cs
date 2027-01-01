@@ -2,7 +2,7 @@ namespace Hermes.Server;
 
 internal static class TurnRoutes
 {
-    internal static void Map(WebApplication app, TurnService turns)
+    internal static void Map(WebApplication app, TurnService turns, Action ensureRunning)
     {
         app.MapPost("/v1/chat/completions", context => SubmitAsync(context, turns, TurnKind.Chat));
         app.MapPost("/api/sessions/{id}/chat", context => SubmitAsync(context, turns, TurnKind.Session));
@@ -21,17 +21,46 @@ internal static class TurnRoutes
             context.Response.WriteAsJsonAsync(Run(turns.Find(context.Route(), TurnKind.Run).Snapshot())));
         app.MapGet("/v1/runs/{id}/events", context =>
             new TurnStream(context, turns.Find(context.Route(), TurnKind.Run), asRun: true).SendAsync());
-        foreach (var action in new[] { "stop", "cancel" })
-            app.MapPost("/v1/runs/{id}/" + action, context =>
+        app.MapPost("/v1/runs/{id}/steer", async context =>
+        {
+            string? key = context.Header("Idempotency-Key", 255);
+            if (key?.Contains(' ') == true) throw new ApiError("Invalid Idempotency-Key header.");
+            var input = SteerText(await context.BodyAsync());
+            var turn = turns.Find(context.Route(), TurnKind.Run);
+            if (turn.Steer(input, key, ensureRunning)) context.Response.Headers["Idempotency-Replayed"] = "true";
+            await context.Response.WriteAsJsonAsync(new
             {
-                var turn = turns.Find(context.Route(), TurnKind.Run);
-                if (!turn.Completion.IsCompleted) turn.Cancel();
-                return context.Response.WriteAsJsonAsync(new
-                {
-                    run_id = turn.Initial.Id,
-                    status = turn.Completion.IsCompleted ? turn.Snapshot().Status : "stopping"
-                });
+                @object = "hermes.run.steer", run_id = turn.Initial.Id, accepted = true
             });
+        });
+        app.MapPost("/v1/runs/{id}/stop", context =>
+            context.Response.WriteAsJsonAsync(Run(turns.Stop(context.Route(), withdraw: false))));
+        app.MapPost("/v1/runs/{id}/cancel", context =>
+            context.Response.WriteAsJsonAsync(Run(turns.Stop(context.Route(), withdraw: true))));
+    }
+
+    private static string SteerText(JsonElement body)
+    {
+        const int limit = 262144;
+        static ApiError Invalid() => new("Provide one non-empty text input, message or text field.", 400, "invalid_steer_input");
+        body.AllowOnly("input", "message", "text");
+        var fields = body.EnumerateObject().ToArray();
+        if (fields.Length != 1) throw Invalid();
+        var field = fields[0];
+        string? text;
+        if (field.Value.ValueKind == JsonValueKind.Array)
+        {
+            var builder = new System.Text.StringBuilder();
+            foreach (var part in field.Value.EnumerateArray())
+            {
+                if (part.String("type") is not ("text" or "input_text")) throw Invalid();
+                part.AllowOnly("type", "text");
+                builder.Append(part.String("text", limit - builder.Length) ?? throw Invalid());
+            }
+            text = builder.ToString();
+        }
+        else text = body.String(field.Name, limit);
+        return string.IsNullOrWhiteSpace(text) ? throw Invalid() : text.Trim();
     }
 
     private static async Task SubmitAsync(HttpContext context, TurnService turns, TurnKind kind, bool stream = false)
@@ -49,11 +78,14 @@ internal static class TurnRoutes
         if (kind == TurnKind.Run)
         {
             response.StatusCode = 202;
-            await response.WriteAsJsonAsync(new
+            var admitted = turn.Initial;
+            var receipt = new Dictionary<string, object?>
             {
-                run_id = turn.Initial.Id, status = replayed ? turn.Snapshot().Status : "started",
-                session_id = turn.Initial.Session, replayed
-            });
+                ["run_id"] = admitted.Id, ["status"] = replayed ? turn.Snapshot().PublicStatus : "started",
+                ["session_id"] = admitted.Session, ["replayed"] = replayed
+            };
+            if (admitted.Delivery != null) receipt["delivery"] = admitted.Delivery;
+            await response.WriteAsJsonAsync(receipt);
             return;
         }
         if (input.Stream)
@@ -101,11 +133,22 @@ internal static class TurnRoutes
         error = state.Error is null ? null : new { message = state.Error, code = state.Status }
     };
 
-    private static object Run(TurnState state) => new
+    internal static void AddDisposition(Dictionary<string, object?> fields, TurnState state)
     {
-        @object = "hermes.run", run_id = state.Id, session_id = state.Session,
-        status = state.Status == "in_progress" ? "running" : state.Status,
-        created_at = state.Created, state.Model, output = state.Text, state.Error,
-        usage = state.Usage, runtime = Runtime(state)
-    };
+        if (state.Delivery != null) fields["delivery"] = state.Delivery;
+        if (state.Reason != null) fields["reason"] = state.Reason;
+        if (state.SteerEvidence != null) fields["steer_evidence"] = state.SteerEvidence;
+    }
+
+    private static object Run(TurnState state)
+    {
+        var fields = new Dictionary<string, object?>
+        {
+            ["object"] = "hermes.run", ["run_id"] = state.Id, ["session_id"] = state.Session,
+            ["status"] = state.PublicStatus, ["created_at"] = state.Created, ["model"] = state.Model,
+            ["output"] = state.Text, ["error"] = state.Error, ["usage"] = state.Usage, ["runtime"] = Runtime(state)
+        };
+        AddDisposition(fields, state);
+        return fields;
+    }
 }

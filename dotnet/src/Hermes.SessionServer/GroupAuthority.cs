@@ -17,7 +17,7 @@ internal sealed partial class GroupAuthority : IAsyncDisposable
     static readonly string[] Methods =
     [
         "groups.capabilities", "groups.list", "groups.create", "groups.state", "groups.log", "groups.send",
-        "groups.stop", "groups.disband"
+        "groups.stop", "groups.resume", "groups.disband"
     ];
 
     readonly ApiSessionRegistry _registry;
@@ -49,7 +49,8 @@ internal sealed partial class GroupAuthority : IAsyncDisposable
         internal CancellationTokenSource? Cancellation;
         internal Task? Worker;
         internal string? Error;
-        internal bool Working => Current is { Cancelled: false } || Pending.Count > 0;
+        internal string? HoldId;
+        internal bool Working => Current is { Cancelled: false } || HoldId == null && Pending.Count > 0;
     }
 
     internal GroupAuthority(AgentHost host, ApiSessionRegistry registry, string[] profiles,
@@ -110,6 +111,7 @@ internal sealed partial class GroupAuthority : IAsyncDisposable
             "groups.log" => Log(room, p),
             "groups.send" => Send(room, p),
             "groups.stop" => Stop(room, p),
+            "groups.resume" => Resume(room, p),
             "groups.disband" => Disband(room),
             _ => throw new RpcFault("unknown_method", -32601)
         };
@@ -184,12 +186,16 @@ internal sealed partial class GroupAuthority : IAsyncDisposable
     object State(HostedRoom room)
     {
         var drive = _drives.GetValueOrDefault(room.Id);
+        var paused = _registry.Host.Pause.IsPaused;
         return new
         {
             room = Project(room), change_events = true,
             driver_status = new
             {
-                running = true, working = drive?.Working ?? false, blocked = false, last_error = drive?.Error,
+                running = true, working = drive?.Working ?? false, last_error = drive?.Error,
+                blocked = drive?.HoldId != null || paused, hold_id = drive?.HoldId,
+                can_resume = !paused && drive is { HoldId: not null, Pending.Count: > 0 } && HasCapacity(drive),
+                queued_input_seqs = drive?.Pending.Select(input => input.Sequence).ToArray() ?? [],
                 counts = new { queued = drive?.Pending.Count ?? 0, running = drive?.Current == null ? 0 : 1 },
                 pending_actions = Array.Empty<object>(), peer_routes = Array.Empty<object>(), max_rounds = 1
             }
@@ -226,8 +232,10 @@ internal sealed partial class GroupAuthority : IAsyncDisposable
                 throw new RpcFault("request_conflict");
             return Acknowledge(prior);
         }
+        if (_registry.Host.Pause.IsPaused) throw new RpcFault("dispatch_paused");
         if (!_drives.TryGetValue(room.Id, out var drive)) _drives.Add(room.Id, drive = new());
-        if (drive.Pending.Count >= 12 || (drive.Worker == null && _drives.Values.Count(d => d.Worker != null) >= 8))
+        if (drive.HoldId != null) throw new RpcFault("queue_held");
+        if (drive.Pending.Count >= 12 || !HasCapacity(drive))
             throw new RpcFault("queue_full");
         var mentions = Regex.Matches(text, "@([A-Za-z0-9][A-Za-z0-9._:-]*)")
             .Select(m => m.Groups[1].Value).ToHashSet(StringComparer.OrdinalIgnoreCase);
@@ -241,6 +249,36 @@ internal sealed partial class GroupAuthority : IAsyncDisposable
         return Acknowledge(entry);
 
         object Acknowledge(JsonElement ev) => new { @event = ev, client_event_id = key, accepted = true, driver_started = true };
+    }
+
+    bool HasCapacity(Drive drive) => drive.Worker != null || _drives.Values.Count(d => d.Worker != null) < 8;
+
+    internal bool HasWaitingInputs => _drives.Values.Any(d => d.Pending.Count > 0 && d.HoldId == null);
+
+    internal void HoldQueues()
+    {
+        foreach (var (id, drive) in _drives)
+            if (drive.Pending.Count > 0 && drive.HoldId == null)
+            {
+                drive.HoldId = Wire.Id();
+                _changed(id);
+            }
+    }
+
+    object Resume(HostedRoom room, JsonElement p)
+    {
+        p.Allow("room_id", "hold_id");
+        var hold = p.Require("hold_id", 32);
+        if (_registry.Host.Pause.IsPaused) throw new RpcFault("dispatch_paused");
+        // A stale viewer must never release a different room or a newer batch.
+        if (!_drives.TryGetValue(room.Id, out var drive) || drive.HoldId != hold || drive.Pending.Count == 0)
+            throw new RpcFault("queue_changed");
+        if (!HasCapacity(drive)) throw new RpcFault("queue_full");
+        var resumed = drive.Pending.Count;
+        drive.HoldId = null;
+        drive.Worker ??= Task.Run(() => DriveAsync(room, drive));
+        _changed(room.Id);
+        return new { room_id = room.Id, resumed };
     }
 
     object Stop(HostedRoom room, JsonElement p)
@@ -274,6 +312,7 @@ internal sealed partial class GroupAuthority : IAsyncDisposable
             Mark(queued);
             drive.Pending.Dequeue();
         }
+        drive.HoldId = null;
         return count;
     }
 

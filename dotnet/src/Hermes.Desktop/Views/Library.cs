@@ -50,6 +50,7 @@ public sealed partial class MainWindow
     internal async Task SwitchProfileAsync(string choice)
     {
         if (choice == _host.Profile.Name) return;
+        RequireStoppedModel();
         RequireStoppedApi();
         if (_gateway != null) throw new InvalidOperationException("Return to this device before switching agents.");
         if (_messagingTask is { IsCompleted: false })

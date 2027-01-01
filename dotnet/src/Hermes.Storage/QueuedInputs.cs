@@ -6,7 +6,17 @@ using Microsoft.Data.Sqlite;
 namespace Hermes.Storage;
 
 public sealed record QueuedInput(string Id, string Text, IReadOnlyList<string> FileNames);
-public sealed record QueueClaim(string InputId, string? Model, string? Workspace);
+public sealed record QueueClaim(string InputId, string? Model, string? Workspace,
+    IReadOnlyList<string>? ExpectedOrder = null)
+{
+    // Freeze the approval. A mutable queue changing underneath a sender cannot extend its authority.
+    public IReadOnlyList<string> ExpectedOrder { get; } = Array.AsReadOnly(ExpectedOrder?.ToArray() ?? [InputId]);
+
+    public bool Matches(IReadOnlyList<QueuedInput> queue) => MatchesOrder(queue.Select(item => item.Id));
+
+    internal bool MatchesOrder(IEnumerable<string> ids) => ExpectedOrder.Count > 0 && InputId == ExpectedOrder[0] &&
+        ExpectedOrder.SequenceEqual(ids, StringComparer.Ordinal);
+}
 
 public sealed partial class SessionStore
 {
@@ -15,6 +25,7 @@ public sealed partial class SessionStore
 
     private static void CheckInput(string text, int fileCount)
     {
+        ArgumentNullException.ThrowIfNull(text);
         if (fileCount == 0 && string.IsNullOrWhiteSpace(text))
             throw new ArgumentException("Enter a message or attach a file.");
         if (text.Contains('\0') || Encoding.UTF8.GetByteCount(text) > 128 * 1024)
@@ -22,20 +33,24 @@ public sealed partial class SessionStore
     }
 
     /// <summary>Save the payload before clearing the corresponding draft. Items have no permission to run on their own.</summary>
-    public QueuedInput EnqueueInput(string sessionId, string text, IReadOnlyList<ChatAttachment> files, string? expectedDraft = null)
+    public QueuedInput EnqueueInput(string sessionId, string text, IReadOnlyList<ChatAttachment> files,
+        string? expectedDraft = null, IReadOnlyList<string>? expectedOrder = null)
     {
-        CheckInput(text, files.Count);
-        if (files.Count > 5 || files.Any(file => file.Name.Length > 1024 || file.MediaType.Length > 128 ||
+        var review = expectedOrder?.ToArray();
+        var attachments = files.Take(6).ToArray();
+        CheckInput(text, attachments.Length);
+        if (attachments.Length > 5 || attachments.Any(file => file.Name.Length > 1024 || file.MediaType.Length > 128 ||
             file.DataBase64.Length > 6_990_508))
             throw new ArgumentException("Queue at most five attachments of 5 MiB each.");
-        var payload = JsonSerializer.Serialize(files);
-        var item = new QueuedInput(Guid.NewGuid().ToString("N"), text, files.Select(file => file.Name).ToArray());
+        var payload = JsonSerializer.Serialize(attachments);
+        var item = new QueuedInput(Guid.NewGuid().ToString("N"), text,
+            Array.AsReadOnly(attachments.Select(file => file.Name).ToArray()));
         var bytes = Encoding.UTF8.GetByteCount(payload);
         return Write(tx =>
         {
-            var session = Require(tx, sessionId);
-            if (session.ApiManaged) throw new InvalidOperationException("Branch this shared API chat before queuing private messages.");
+            var session = PrivateQueue(tx, sessionId);
             if (session.Archived) throw new InvalidOperationException("Restore this archived chat before adding messages.");
+            if (review != null) QueueOrder(tx, sessionId, review);
             if (expectedDraft != null && session.Draft != expectedDraft)
                 throw new InvalidOperationException("This draft changed in another window. Reopen the conversation first.");
             using (var usage = Command(tx, """
@@ -62,76 +77,160 @@ public sealed partial class SessionStore
 
     public IReadOnlyList<QueuedInput> QueuedInputs(string sessionId) => Read(tx =>
     {
-        Require(tx, sessionId);
+        if (Require(tx, sessionId).ApiManaged) return Array.Empty<QueuedInput>();
         using var select = Command(tx, """
             SELECT id, content, names FROM queued_inputs WHERE session_id=$session ORDER BY priority, seq
             """, ("session", sessionId));
         using var row = select.ExecuteReader();
         var result = new List<QueuedInput>();
         while (row.Read())
-            result.Add(new(row.GetString(0), row.GetString(1), JsonSerializer.Deserialize<string[]>(row.GetString(2))!));
-        return result;
+            result.Add(new(row.GetString(0), row.GetString(1),
+                Array.AsReadOnly(JsonSerializer.Deserialize<string[]>(row.GetString(2))!)));
+        return (IReadOnlyList<QueuedInput>)result.AsReadOnly();
     });
 
-    public ChatMessage QueuedMessage(string sessionId, string inputId) => Read(tx =>
+    public ChatMessage QueuedMessage(string sessionId, string inputId, IReadOnlyList<string>? expectedOrder = null)
     {
-        Require(tx, sessionId);
+        var review = expectedOrder?.ToArray();
+        return Read(tx =>
+        {
+            PrivateQueue(tx, sessionId);
+            if (review != null) QueueOrder(tx, sessionId, review);
+            using var select = Command(tx, """
+                SELECT content, attachments FROM queued_inputs WHERE session_id=$session AND id=$input
+                """, ("session", sessionId), ("input", inputId));
+            using var row = select.ExecuteReader();
+            if (!row.Read()) throw QueueChanged();
+            var files = JsonSerializer.Deserialize<ChatAttachment[]>(row.GetString(1)) ?? throw QueueChanged();
+            return new ChatMessage("user", row.GetString(0), Attachments: Array.AsReadOnly(files));
+        });
+    }
+
+    private SessionInfo PrivateQueue(SqliteTransaction tx, string id)
+    {
+        var session = Require(tx, id);
+        if (session.ApiManaged)
+            throw new InvalidOperationException("Branch this shared API chat before queuing private messages.");
+        return session;
+    }
+
+    private static List<string> QueueOrder(SqliteTransaction tx, string id, IReadOnlyList<string>? review)
+    {
         using var select = Command(tx, """
-            SELECT content, attachments FROM queued_inputs WHERE session_id=$session AND id=$input
-            """, ("session", sessionId), ("input", inputId));
+            SELECT id FROM queued_inputs WHERE session_id=$id ORDER BY priority,seq LIMIT $limit
+            """, ("id", id), ("limit", QueueLimit + 1));
         using var row = select.ExecuteReader();
-        if (!row.Read()) throw QueueChanged();
-        return new ChatMessage("user", row.GetString(0), Attachments: JsonSerializer.Deserialize<ChatAttachment[]>(row.GetString(1)));
-    });
+        var ids = new List<string>();
+        while (row.Read()) ids.Add(row.GetString(0));
+        if (ids.Count > QueueLimit || review != null && !ids.SequenceEqual(review, StringComparer.Ordinal))
+            throw QueueChanged();
+        return ids;
+    }
 
-    public string EditQueuedInput(string sessionId, string inputId, string text) => Write(tx =>
+    private T ChangeQueue<T>(string id, IReadOnlyList<string>? expectedOrder,
+        Func<SqliteTransaction, List<string>, T> change)
     {
-        Require(tx, sessionId);
-        using var count = Command(tx, "SELECT json_array_length(names) FROM queued_inputs WHERE session_id=$session AND id=$input",
-            ("session", sessionId), ("input", inputId));
-        if (count.ExecuteScalar() is not long fileCount) throw QueueChanged();
-        CheckInput(text, (int)fileCount);
-        // Any in-memory approval for the old content must cease to match.
-        var next = Guid.NewGuid().ToString("N");
-        using var update = Command(tx, "UPDATE queued_inputs SET content=$text, id=$next WHERE session_id=$session AND id=$input",
-            ("session", sessionId), ("input", inputId), ("next", next), ("text", text));
-        if (update.ExecuteNonQuery() != 1) throw QueueChanged();
-        return next;
-    });
+        var review = expectedOrder?.ToArray();
+        return Write(tx =>
+        {
+            PrivateQueue(tx, id);
+            return change(tx, QueueOrder(tx, id, review));
+        });
+    }
 
-    public void PrioritizeInput(string sessionId, string inputId) => Write(tx =>
-    {
-        Require(tx, sessionId);
-        using var update = Command(tx, """
-            UPDATE queued_inputs SET priority=(SELECT MIN(priority)-1 FROM queued_inputs WHERE session_id=$session)
-            WHERE session_id=$session AND id=$input
-            """, ("input", inputId), ("session", sessionId));
-        if (update.ExecuteNonQuery() != 1) throw QueueChanged();
-    });
+    public string EditQueuedInput(string sessionId, string inputId, string text, IReadOnlyList<string>? expectedOrder = null) =>
+        ChangeQueue(sessionId, expectedOrder, (tx, _) =>
+        {
+            using var count = Command(tx, "SELECT json_array_length(names) FROM queued_inputs WHERE session_id=$session AND id=$input",
+                ("session", sessionId), ("input", inputId));
+            if (count.ExecuteScalar() is not long fileCount) throw QueueChanged();
+            CheckInput(text, (int)fileCount);
+            // Any in-memory approval for the old content must cease to match.
+            var next = Guid.NewGuid().ToString("N");
+            using var update = Command(tx, "UPDATE queued_inputs SET content=$text, id=$next WHERE session_id=$session AND id=$input",
+                ("session", sessionId), ("input", inputId), ("next", next), ("text", text));
+            if (update.ExecuteNonQuery() != 1) throw QueueChanged();
+            return next;
+        });
 
-    public void RemoveQueuedInput(string sessionId, string inputId) => Write(tx =>
+    public void PrioritizeInput(string sessionId, string inputId, IReadOnlyList<string>? expectedOrder = null) =>
+        MoveInput(sessionId, inputId, 0, expectedOrder);
+
+    /// <summary>Move to a zero-based final position in the exact queue the operator reviewed.</summary>
+    public void MoveQueuedInput(string sessionId, string inputId, int targetIndex, IReadOnlyList<string> expectedOrder)
     {
-        Require(tx, sessionId);
-        using var remove = Command(tx, "DELETE FROM queued_inputs WHERE session_id=$session AND id=$input",
-            ("session", sessionId), ("input", inputId));
-        if (remove.ExecuteNonQuery() != 1) throw QueueChanged();
-    });
+        ArgumentNullException.ThrowIfNull(expectedOrder);
+        MoveInput(sessionId, inputId, targetIndex, expectedOrder);
+    }
+
+    private void MoveInput(string sessionId, string inputId, int targetIndex, IReadOnlyList<string>? expectedOrder) =>
+        ChangeQueue(sessionId, expectedOrder, (tx, ids) =>
+        {
+            int prior = ids.IndexOf(inputId);
+            if (prior < 0) throw QueueChanged();
+            if ((uint)targetIndex >= (uint)ids.Count) throw new ArgumentOutOfRangeException(nameof(targetIndex));
+            if (prior == targetIndex) return false;
+            ids.RemoveAt(prior);
+            ids.Insert(targetIndex, inputId);
+            // Keep the reordered prefix strictly negative so default priority inserts stay last.
+            using var move = Command(tx, """
+                UPDATE queued_inputs SET priority=$priority WHERE session_id=$session AND id=$input
+                """, ("session", sessionId), ("priority", 0), ("input", inputId));
+            for (int i = 0; i < ids.Count; i++)
+            {
+                move.Parameters["$priority"].Value = i - ids.Count;
+                move.Parameters["$input"].Value = ids[i];
+                if (move.ExecuteNonQuery() != 1) throw QueueChanged();
+            }
+            return true;
+        });
+
+    public void RemoveQueuedInput(string sessionId, string inputId, IReadOnlyList<string>? expectedOrder = null) =>
+        ChangeQueue(sessionId, expectedOrder, (tx, _) =>
+        {
+            using var remove = Command(tx, "DELETE FROM queued_inputs WHERE session_id=$session AND id=$input",
+                ("session", sessionId), ("input", inputId));
+            if (remove.ExecuteNonQuery() != 1) throw QueueChanged();
+            return true;
+        });
+
+    public int ClearQueuedInputs(string sessionId, IReadOnlyList<string> expectedOrder)
+    {
+        ArgumentNullException.ThrowIfNull(expectedOrder);
+        return ChangeQueue(sessionId, expectedOrder, (tx, ids) =>
+        {
+            using var clear = Command(tx, "DELETE FROM queued_inputs WHERE session_id=$session", ("session", sessionId));
+            if (clear.ExecuteNonQuery() != ids.Count) throw QueueChanged();
+            return ids.Count;
+        });
+    }
 
     private static InvalidOperationException QueueChanged() =>
         new("The queue changed. Review the remaining messages before continuing.");
 
-    private void ConsumeQueuedInput(SqliteTransaction tx, string id, QueueClaim claim, IReadOnlyList<ChatMessage> messages)
+    private IReadOnlyList<ChatMessage> ConsumeQueuedInput(SqliteTransaction tx, string id, QueueClaim claim,
+        IReadOnlyList<ChatMessage> messages)
     {
-        var session = Require(tx, id);
+        var session = PrivateQueue(tx, id);
         if (session.Archived || session.Model != claim.Model || session.Workspace != claim.Workspace ||
-            messages.Count == 0 || messages[^1].Role != "user")
+            !claim.MatchesOrder(QueueOrder(tx, id, null)) || messages.Count is < 1 or > 2)
             throw QueueChanged();
+        // Compare and append the same immutable payload, even when a caller supplied mutable buffers.
+        var input = messages[^1];
+        if (input.Role != "user" || input.IsError || input.Reasoning != null || input.ToolCalls != null ||
+            input.ToolCallId != null || input.ToolName != null) throw QueueChanged();
+        var files = input.Attachments?.ToArray() ?? [];
         using var consume = Command(tx, """
             DELETE FROM queued_inputs
             WHERE session_id=$session AND id=$input AND content=$text AND attachments=$files
-            AND seq=(SELECT seq FROM queued_inputs WHERE session_id=$session ORDER BY priority, seq LIMIT 1)
-            """, ("session", id), ("input", claim.InputId), ("text", messages[^1].Content),
-            ("files", JsonSerializer.Serialize(messages[^1].Attachments ?? [])));
+            """, ("session", id), ("input", claim.InputId), ("text", input.Content),
+            ("files", JsonSerializer.Serialize(files)));
         if (consume.ExecuteNonQuery() != 1) throw QueueChanged();
+        var committed = input with { Attachments = Array.AsReadOnly(files) };
+        if (messages.Count == 1) return [committed];
+        var prefix = messages[0];
+        if (prefix.Role is not ("system" or "developer"))
+            throw new ArgumentException("Only a system prompt may precede the queued input.", nameof(messages));
+        return [prefix, committed];
     }
 }

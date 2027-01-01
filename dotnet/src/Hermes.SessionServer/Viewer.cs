@@ -11,7 +11,7 @@ namespace Hermes.SessionServer;
 internal sealed class Viewer(SessionAuthority owner, WebSocket socket)
 {
     readonly Channel<byte[]> _out = Channel.CreateBounded<byte[]>(new BoundedChannelOptions(4096) { SingleReader = true });
-    readonly Dictionary<string, (string SessionId, ChatAttachment Attachment)> _staged = [];
+    readonly Dictionary<string, (string SessionId, ChatAttachment Attachment, bool Paused)> _staged = [];
     int _backlog;
     internal bool ContextBudget { get; set; }
 
@@ -92,6 +92,7 @@ internal sealed class Viewer(SessionAuthority owner, WebSocket socket)
             {
                 "image.attach_bytes" => await StageAsync(parameters, token),
                 "session.context_breakdown" => owner.ContextBreakdown(this, parameters, token),
+                "session.transcript" => owner.Transcript(this, parameters, token),
                 _ => owner.Dispatch(this, method, parameters)
             };
             var bytes = JsonSerializer.SerializeToUtf8Bytes(new { jsonrpc = "2.0", id, result });
@@ -113,7 +114,12 @@ internal sealed class Viewer(SessionAuthority owner, WebSocket socket)
         p.Allow("session_id", "filename", "content_base64");
         var session = p.Require("session_id");
         owner.RequireMounted(this, session);
-        if (_staged.Count >= Attachments.Limit) throw new RpcFault("too_many_attachments");
+        // A paused request may reuse its original handles. A client which uploads
+        // the files again must also be able to retry a full batch on this socket.
+        string? replace = null;
+        if (_staged.Count >= Attachments.Limit)
+            replace = _staged.FirstOrDefault(e => e.Value.Paused && e.Value.SessionId == session).Key
+                ?? throw new RpcFault("too_many_attachments");
         var name = p.Require("filename");
         if (name.Contains('/') || name.Contains('\\')) throw new RpcFault("invalid_filename");
         var bytes = Convert.FromBase64String(p.Require("content_base64", Wire.FrameLimit));
@@ -121,7 +127,8 @@ internal sealed class Viewer(SessionAuthority owner, WebSocket socket)
         var image = await Attachments.ReadAsync(name, stream, token);
         if (!image.MediaType.StartsWith("image/", StringComparison.Ordinal)) throw new RpcFault("invalid_image");
         var path = "upload:" + Wire.Id();
-        _staged.Add(path, (session, image));
+        if (replace != null) _staged.Remove(replace);
+        _staged.Add(path, (session, image, false));
         return new { path, mime = image.MediaType, filename = image.Name, size = bytes.Length };
     }
 
@@ -138,6 +145,17 @@ internal sealed class Viewer(SessionAuthority owner, WebSocket socket)
                 throw new RpcFault("invalid_attachment");
             return item.Attachment;
         }).ToArray();
+    }
+
+    internal void PauseImages(JsonElement attachments)
+    {
+        if (attachments.ValueKind != JsonValueKind.Array) return;
+        foreach (var reference in attachments.EnumerateArray())
+        {
+            var path = reference.Require("path");
+            var item = _staged[path];
+            _staged[path] = (item.SessionId, item.Attachment, true);
+        }
     }
 
     internal void ReleaseImages(JsonElement attachments)

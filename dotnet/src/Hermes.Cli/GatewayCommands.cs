@@ -19,6 +19,8 @@ public sealed partial class CliApplication
     {
         await using var client = new GatewayClient();
         var action = _args.Command == "gateway" ? _args.Action : "chat";
+        if (_args.GatewayActivity)
+            ValidateGatewayActivity();
         if (action == "context")
         {
             _args.Require(2, "Use gateway context SESSION_ID.");
@@ -68,6 +70,8 @@ public sealed partial class CliApplication
                 await client.ConnectNativeAsync(Origin(), ApiKey(), token);
         }
 
+        if (_args.GatewayActivity)
+            return await GatewayActivityAsync(client, token);
         switch (action)
         {
             case "status":
@@ -86,7 +90,7 @@ public sealed partial class CliApplication
                 var (text, files) = request ?? await GatewayInputAsync(token);
                 return await GatewayChatAsync(client, text, files, token);
             default:
-                throw new ArgumentException("Choose gateway status, list, show, context, chat, run or attach.");
+                throw new ArgumentException("Choose gateway status, list, show, context, inbox, read, unread, todos, controls, agents, chat, run or attach.");
         }
     }
 
@@ -106,18 +110,26 @@ public sealed partial class CliApplication
 
     private async Task<int> GatewayChatAsync(GatewayClient client, string? text, List<ChatAttachment> files, CancellationToken token)
     {
-        UseEditor(gateway: true);
+        _gatewayWatch = false;
+        _reviewedWorkers.Clear();
+        using var questions = new TerminalSideQuestions(diagnostics, token);
+        UseEditor(gateway: true, questions);
         string? id = _args.Resume;
         if (id == "latest")
             id = (await client.ListAsync(cancellationToken: token)).MaxBy(s => s.LastActiveAt)?.Id ??
                 throw new KeyNotFoundException("No gateway sessions to resume.");
         var snapshot = id != null ? await client.ResumeAsync(id, token) :
             await client.CreateAsync(_args.Get("workspace"), _args.Get("model"), cancellationToken: token);
-        if (snapshot.IsRunning || snapshot.Pending.Count > 0)
+        var queue = new ConnectedQueue(snapshot);
+        if (queue.Busy && (!Interactive || !LocalTerminal || text != null))
             throw new InvalidOperationException("The selected conversation is busy. Resume after the current turn finishes.");
         if (Interactive)
         {
-            diagnostics.WriteLine("Gateway • " + Clean(snapshot.Title) + "   /quit to exit");
+            diagnostics.WriteLine("Gateway • " + Clean(snapshot.Title) + "   /agents for workers   /quit to exit");
+            if (queue.Busy)
+                diagnostics.WriteLine("This chat is active or has pending work. Review /q before taking action.");
+            if (!client.PrivateSideReplies)
+                diagnostics.WriteLine("Other clients of this gateway may see /btw questions and answers.");
             foreach (var row in snapshot.Messages.Where(m => m.Role is "assistant" or "user" or "tool"))
                 output.WriteLine(Clean(Display(row)));
         }
@@ -127,9 +139,63 @@ public sealed partial class CliApplication
             if (Interactive && text == null)
             {
                 text = await PromptAsync(token);
-                if (text == null || text.Trim() is "/quit" or "/exit" or "/q")
+                if (text == null || text.Trim() is "/quit" or "/exit")
                     break;
-                var (command, argument) = SplitCommand(text);
+                bool literal = QueueCommand.IsCommand(text);
+                if (literal)
+                {
+                    text = await GatewayQueueCommandAsync(client, queue, text, files.Count > 0, token);
+                    if (text == null) continue;
+                }
+                var (command, argument) = literal ? ("", "") : SplitCommand(text);
+                if (command == "/btw")
+                {
+                    await SideQuestionAsync(questions, snapshot.Id, argument, client);
+                    text = null;
+                    continue;
+                }
+                if (command is "/agents" or "/tasks")
+                {
+                    await GatewayWorkersSlashAsync(client, snapshot.Id, argument, token);
+                    text = null;
+                    continue;
+                }
+                if (command == "/pause")
+                {
+                    diagnostics.WriteLine("Use /pause in a private local chat. No pause command was forwarded.");
+                    text = null;
+                    continue;
+                }
+                if (command is "/controls" or "/goal" or "/subgoal" or "/loop" or "/heartbeat")
+                {
+                    if (argument is not ("" or "show" or "status" or "list"))
+                        diagnostics.WriteLine("This client displays connected controls. Use the desktop activity panel to change them.");
+                    else
+                    {
+                        try { await GatewayControlsAsync(client, snapshot.Id, token); }
+                        catch (Exception ex) when (!token.IsCancellationRequested && ex is not OutOfMemoryException)
+                        {
+                            diagnostics.WriteLine(SafeError(ex));
+                        }
+                    }
+                    text = null;
+                    continue;
+                }
+                if (command == "/plan")
+                {
+                    diagnostics.WriteLine("Use /plan in a private local project chat. Use /activity for this gateway’s task list.");
+                    text = null;
+                    continue;
+                }
+                if (command == "/activity")
+                {
+                    if (argument.Length > 0)
+                        diagnostics.WriteLine("Use /activity to view this conversation's current plan.");
+                    else
+                        output.WriteLine(Clean(RenderGatewayPlan(client.CurrentPlan(snapshot.Id))));
+                    text = null;
+                    continue;
+                }
                 if (command is "/context" or "/ctx")
                 {
                     try
@@ -144,25 +210,34 @@ public sealed partial class CliApplication
                     text = null;
                     continue;
                 }
-                if (command is "/file-history" or "/diff" or "/save-version")
+                if (command is "/file-history" or "/checkpoint-diff" or "/diff" or "/save-version")
                 {
                     diagnostics.WriteLine("File history is available only in a live local chat.");
                     text = null;
                     continue;
                 }
-                if (text.Trim() == "/help")
+                if (!literal && text.Trim() == "/help")
                 {
-                    output.WriteLine("Type a message, /context or /quit. Use gateway list and --resume ID to change conversations.");
+                    output.WriteLine("Type a message, /context, /activity, /controls, /agents or /quit. Use gateway list and --resume ID to change conversations.");
+                    output.WriteLine(QueueCommand.Help);
+                    output.WriteLine(WorkerCommand.Usage);
+                    output.WriteLine(SideUsage);
                     text = null;
                     continue;
                 }
             }
             if (!string.IsNullOrWhiteSpace(text) || files.Count > 0)
             {
+                if (queue.Busy)
+                {
+                    diagnostics.WriteLine("Check the active or held gateway queue with /q. No message was sent.");
+                    text = null;
+                    continue;
+                }
                 int code = await RunTurnAsync(snapshot.Id, snapshot.Model ?? "",
-                    (callbacks, ct) => GatewayTurnAsync(client, snapshot.Id, text ?? "", files, callbacks, ct), first, token);
+                    (callbacks, ct) => GatewayTurnAsync(client, queue, text ?? "", files, callbacks, ct), first, token);
                 first = false;
-                if (!Interactive || code != 0)
+                if (!Interactive || code != 0 && (code != 130 || questions.Pending == null))
                     return code;
             }
             text = null;
@@ -172,9 +247,11 @@ public sealed partial class CliApplication
         return token.IsCancellationRequested ? 130 : 0;
     }
 
-    private async Task<string> GatewayTurnAsync(GatewayClient client, string id, string text,
-        IReadOnlyList<ChatAttachment> files, TurnCallbacks callbacks, CancellationToken token)
+    private async Task<string> GatewayTurnAsync(GatewayClient client, ConnectedQueue queue, string text,
+        IReadOnlyList<ChatAttachment> files, TurnCallbacks callbacks, CancellationToken token,
+        GatewayQueueSnapshot? resume = null)
     {
+        string id = queue.Mount.Id;
         var events = Channel.CreateUnbounded<GatewayEvent>();
         void Receive(GatewayEvent item)
         {
@@ -185,21 +262,56 @@ public sealed partial class CliApplication
         void End(Exception problem) => events.Writer.TryComplete(problem);
 
         GatewayReceipt? receipt = null;
+        queue.Follow.Clear();
+        queue.Stopping = false;
         client.Received += Receive;
         client.Disconnected += End;
         try
         {
-            receipt = files.Count == 0 ? await client.SubmitAsync(id, text, cancellationToken: token) :
-                await client.SubmitImagesAsync(id, text, files, cancellationToken: token);
+            if (resume != null)
+            {
+                // Subscribe before releasing work. A fast owner may finish before the RPC returns.
+                await client.ResumeQueueAsync(resume, token);
+                receipt = resume.Queued[0].AsReceipt(id);
+                queue.Seen = queue.Seen?.Where(key => key != receipt.AdmissionId).ToArray();
+                queue.Follow.AddRange(resume.Queued.Skip(1).Select(row => row.AsReceipt(id)));
+            }
+            else
+                receipt = files.Count == 0 ? await client.SubmitAsync(id, text, cancellationToken: token) :
+                    await client.SubmitImagesAsync(id, text, files, cancellationToken: token);
             if (receipt.Status is "rejected" or "cancelled" or "failed")
                 throw new InvalidOperationException("The gateway declined this submission.");
             var answer = new StringBuilder();
-            await foreach (var item in events.Reader.ReadAllAsync(token))
+            var updates = new WorkerUpdates(diagnostics);
+            string[]? secrets = null;
+            while (await NextGatewayEventAsync(client, queue, receipt, events.Reader, token) is { } item)
             {
+                if (item.IsQueueSettlement && item.ReceiptId != receipt.AdmissionId)
+                {
+                    queue.Follow.RemoveAll(row => row.AdmissionId == item.ReceiptId);
+                    queue.Seen = queue.Seen?.Where(key => key != item.ReceiptId).ToArray();
+                    continue;
+                }
+                if (item.QueueHeld == true)
+                    queue.Follow.Clear();
+                if (item.Pending != null && queue.Follow.Count > 1)
+                {
+                    // A second viewer may have reordered the same admissions. Never adopt its new inputs.
+                    var positions = item.Pending.Select(row => row.AdmissionId).ToArray();
+                    if (queue.Follow.All(row => positions.Contains(row.AdmissionId)))
+                        queue.Follow.Sort((a, b) => Array.IndexOf(positions, a.AdmissionId).CompareTo(Array.IndexOf(positions, b.AdmissionId)));
+                }
                 if ((item.IsQueueSettlement || item.ReceiptId != null) && item.ReceiptId != receipt.AdmissionId)
                     continue;
+                if (item.Subagent is { } worker)
+                {
+                    if (_editor != null && !item.Replayed)
+                        updates.Show([GatewayWorkerEvent(worker, secrets ??= TerminalSecrets())], _gatewayWatch);
+                    continue;
+                }
                 if (item.Prompt is { } prompt)
                 {
+                    _editor?.DiscardTypeahead();
                     await GatewayQuestionAsync(client, prompt, token);
                     continue;
                 }
@@ -210,10 +322,30 @@ public sealed partial class CliApplication
                         callbacks.Delta?.Invoke(item.Text);
                         break;
                     case "message.complete":
+                        queue.Seen = queue.Seen?.Where(key => key != receipt.AdmissionId).ToArray();
                         var status = JsonField(item.Payload, "status");
+                        if (queue.Stopping || item.IsQueueSettlement)
+                        {
+                            diagnostics.WriteLine("Gateway turn ended. Check /q for remaining messages.");
+                            queue.Busy = true;
+                            return answer.ToString();
+                        }
                         if (status is "error" or "failed" or "interrupted" or "cancelled")
                             throw new InvalidOperationException("Gateway turn " + status + ".");
-                        return item.Text.Length != 0 ? item.Text : answer.ToString();
+                        string final = item.Text.Length != 0 ? item.Text : answer.ToString();
+                        if (queue.Follow.Count == 0)
+                        {
+                            queue.Busy = queue.Seen is { Length: > 0 };
+                            return final;
+                        }
+                        if (_args.Has("no-stream") || answer.Length == 0) output.WriteLine(Clean(final));
+                        callbacks.Committed?.Invoke(new ChatMessage("user", ""));
+                        answer.Clear();
+                        receipt = queue.Follow[0];
+                        queue.Follow.RemoveAt(0);
+                        queue.Seen = queue.Seen?.Where(key => key != receipt.AdmissionId).ToArray();
+                        diagnostics.WriteLine("Following the next queued gateway message.");
+                        break;
                     case "session.snapshot" when item.Snapshot is { IsRunning: false } recovered:
                         return recovered.Messages.LastOrDefault(m => m.Role == "assistant")?.Content ??
                             throw new IOException("Resume the conversation to inspect its outcome.");
@@ -229,7 +361,17 @@ public sealed partial class CliApplication
         catch (OperationCanceledException) when (token.IsCancellationRequested && receipt != null)
         {
             using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(4));
-            try { await client.CancelAsync(receipt, timeout.Token); }
+            try
+            {
+                if (client.SupportsQueueUpdates)
+                {
+                    var state = await client.ReadQueueAsync(id, timeout.Token);
+                    if (state.ActiveAdmissionId == receipt.AdmissionId)
+                        await client.InterruptAsync(state, holdQueue: true, timeout.Token);
+                    else callbacks.Warning?.Invoke("The original turn is no longer active. No interrupt was sent.");
+                }
+                else await client.CancelAsync(receipt, timeout.Token);
+            }
             catch (Exception ex) when (ex is not OutOfMemoryException)
             {
                 callbacks.Warning?.Invoke("Could not confirm cancellation. Check the gateway before retrying.");

@@ -68,6 +68,7 @@ public sealed partial class MainWindow : Window
         _draftTimer.Tick += (_, _) => { _draftTimer.Stop(); Run(() => SaveDraftAsync(_current)); };
         _queryTimer.Tick += (_, _) => { _queryTimer.Stop(); Run(RefreshAsync); };
         _refreshTimer.Tick += (_, _) => Run(RefreshAsync);
+        _observationTimer.Tick += (_, _) => Run(ObservePanesAsync);
         _groupTimer.Tick += (_, _) => RefreshActiveGroup();
         AddHandler(KeyDownEvent, Shortcuts, RoutingStrategies.Tunnel);
         AddHandler(DragDrop.DropEvent, Dropped);
@@ -103,6 +104,7 @@ public sealed partial class MainWindow : Window
         }
         ApplyTrayPreference();
         _refreshTimer.Start();
+        _observationTimer.Start();
         _polling = PollAsync(_host, _lifetime.Token);
     }
 
@@ -156,6 +158,7 @@ public sealed partial class MainWindow : Window
         _closing = true;
         RemoveTray();
         _refreshTimer.Stop();
+        _observationTimer.Stop();
         _groupTimer.Stop();
         _draftTimer.Stop();
         _queryTimer.Stop();
@@ -164,6 +167,7 @@ public sealed partial class MainWindow : Window
         {
             foreach (var chat in _open.Values) chat.Turn?.Cancel();
             await _lifetime.CancelAsync();
+            if (_ownedModel is { } model) await ReleaseLocalModelAsync(model, false);
             await DisposeApiAsync();
             if (_gateway != null) await _gateway.DisposeAsync();
             if (_messagingTask != null) await _messagingTask;
@@ -274,13 +278,22 @@ public sealed partial class MainWindow : Window
         _draftTimer.Start();
     }
 
-    private Task SaveDraftAsync(ChatViewModel chat)
+    private Task SaveDraftAsync(ChatViewModel chat, bool fromQueue = false)
     {
-        if (!_ready || chat.Remote || chat.ApiManaged || chat.SavedText == chat.Draft &&
-            (chat.Draft.Length == 0 || chat.Id != null || chat.SavedWorkspace == chat.Workspace)) return Task.CompletedTask;
-        if (chat.Id is { } id && _host.Store.Get(id) is { } info)
+        // EnqueueInput compares the saved draft and clears it in the same transaction. An
+        // autosave in between taking that snapshot and committing it is a false conflict.
+        if (!fromQueue && chat.SavingInput is { IsCompleted: false } pending)
+            return SaveAfterQueueAsync(chat, pending);
+        if (chat.Removed)
         {
-            if (info.Draft != chat.Draft) _host.Store.SaveDraft(id, chat.Draft);
+            if (chat.DraftConflict) throw new InvalidOperationException(RecoverMissingDraft);
+            return Task.CompletedTask;
+        }
+        if (!_ready || chat.Remote || chat.ApiManaged || SideDraft(chat.Draft) || !chat.DraftConflict && chat.SavedText == chat.Draft &&
+            (chat.Draft.Length == 0 || chat.Id != null || chat.SavedWorkspace == chat.Workspace)) return Task.CompletedTask;
+        if (chat.Id is { } id)
+        {
+            if (!TrySaveEditor(chat)) throw new InvalidOperationException(DraftChangedElsewhere);
         }
         else if (chat.Id == null && chat == _fresh)
         {
@@ -291,6 +304,13 @@ public sealed partial class MainWindow : Window
         return Task.CompletedTask;
     }
 
+    private async Task SaveAfterQueueAsync(ChatViewModel chat, Task pending)
+    {
+        var host = _host;
+        await pending;
+        if (host == _host && !_closing) await SaveDraftAsync(chat);
+    }
+
     private void RefreshHeader()
     {
         string profile = _current.Remote ? _gateway?.ProfileId ?? "default" : _host.Profile.Name;
@@ -298,14 +318,17 @@ public sealed partial class MainWindow : Window
         Device.Text = _current.Remote ? "Hermes gateway" : "This device";
         Connection.Text = _current.Remote ? _gateway?.IsConnected == true ? "CONNECTED" : "OFFLINE" : "LOCAL";
         UpdatePaneLabels(profile);
-        Status.Text = _current.ApiManaged ? "Shared with API clients" : _current.Workspace ?? (_current.Remote ? "Hermes gateway" : "Local agent");
+        ModelIndicator.IsVisible = _ownedModel != null && !_current.RunsLocalModel;
+        ShowDispatchState(!_current.Remote && _host.Pause.IsPaused);
+        Status.Text = _current.RunsLocalModel ? "Private local chat" :
+            _current.ApiManaged ? "Shared with API clients" : _current.Workspace ?? (_current.Remote ? "Hermes gateway" : "Local agent");
         Title = _current.Title + " · Hermes";
         AgentCount.Text = _current.Remote ? "" : _host.Profile.Names().Count().ToString();
         ArchiveButton.IsVisible = ImportButton.IsVisible = ProjectsButton.IsVisible = !_current.Remote;
         ProjectFilter.IsVisible = !_current.Remote;
-        InboxButton.IsVisible = !_current.Remote;
+        InboxButton.IsVisible = true;
         HistoryFilter.IsVisible = !_current.Remote;
-        ActivityButton.IsVisible = !_current.Remote;
+        ActivityButton.IsVisible = !_current.IsGroup;
         GroupButton.IsVisible = _current.Remote;
         RecordTab(_current);
     }
@@ -327,8 +350,10 @@ public sealed partial class MainWindow : Window
         {
             if (!client.IsConnected) return;
             var list = await client.ListAsync(query.Length == 0 ? null : query, _lifetime.Token);
+            if (request != _listRequest || _gateway != client || _closing) return;
+            if (query.Length == 0) GatewayUnread(list.Any(s => s.Unread));
             rows = list.Select(s => new ChatRow(s.Id, s.Title, s.LastActiveAt, s.IsPinned,
-                s.Id == _current.Id, s.IsRunning)).ToList();
+                s.Id == _current.Id, s.IsRunning, Unread: s.Unread)).ToList();
         }
         else
         {
@@ -344,7 +369,7 @@ public sealed partial class MainWindow : Window
             });
             more = list.Count > limit;
             rows = list.Take(limit).Select(r => new ChatRow(r.Id, r.Title, r.Updated, r.Pinned,
-                r.Id == _current.Id, _open.GetValueOrDefault(r.Id)?.Busy == true, r.Snippet, r.ApiManaged)).ToList();
+                r.Id == _current.Id, _open.GetValueOrDefault(r.Id) is { Busy: true } or { WorkingElsewhere: true }, r.Snippet, r.ApiManaged)).ToList();
         }
         if (request != _listRequest || _closing) return;
         if (_gateway == null) RefreshUnread();

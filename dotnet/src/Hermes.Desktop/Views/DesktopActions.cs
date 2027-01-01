@@ -67,8 +67,11 @@ public sealed partial class MainWindow
                     case "files" when chat.Workspace != null && _host.Settings.Allows(Toolset.Files):
                         if (_inspector != "Project files") await ProjectFilesAsync();
                         break;
-                    case "terminal" or "review" when chat.Workspace != null && _host.Settings.Allows(Toolset.Terminal):
-                        await ShellAsync(request.Action == "review", runImmediately: false);
+                    case "terminal" when chat.Workspace != null && _host.Settings.Allows(Toolset.Terminal):
+                        await ShellAsync();
+                        break;
+                    case "review" when chat.Workspace != null && _host.Settings.Allows(Toolset.Files):
+                        await ShowChangesAsync(read: false);
                         break;
                     default: return No("This pane requires an enabled toolset and an existing project.");
                 }

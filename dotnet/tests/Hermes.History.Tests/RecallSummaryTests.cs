@@ -76,6 +76,47 @@ public sealed partial class SessionSearchTests
     }
 
     [Fact]
+    public async Task AttachedWorkspaceDataIsRemovedBeforeSummarizationAndClipping()
+    {
+        var id = Chat("Plan", Decision + AttachedContext.Marker + new string('a', 8_000) + "Sensitive payload.");
+        var local = Assert.Single(Messages(Search(new { session_id = id })));
+        Assert.Contains("Attached Context", Content(local));
+        var result = await Recall(new { session_id = id, summarize = true });
+        Assert.False(result.IsError, result.Content);
+        var prompt = Assert.Single(_model.Inputs)[1].Content;
+        Assert.Contains(Decision, prompt);
+        Assert.DoesNotContain("Attached Context", prompt);
+        Assert.DoesNotContain("aaaaaaaa", prompt);
+        var search = await Recall(new { session_id = id, query = "Sensitive", summarize = true });
+        Assert.True(search.IsError);
+        Assert.Single(_summaryPrompts);
+        Assert.Single(_model.Inputs);
+        Assert.Contains("Sensitive payload.", Assert.Single(_store.Messages(id)).Content);
+    }
+
+    [Fact]
+    public async Task GoalRemindersStayVisibleInTranscriptsAndAreOmittedFromSummaryRequests()
+    {
+        var id = Chat("Automated task", Decision, "Noted.", StandingGoalPrompt.Start + "\nGoal\nAutomatic kickoff.",
+            "Working.", StandingGoalPrompt.Recovery + "\nGoal\nAutomatic recovery.", "Continuing.",
+            StandingGoalPrompt.Continuation + "\nGoal\nAutomatic step.");
+        var rows = Messages(Search(new { session_id = id }));
+        Assert.Equal(7, rows.Length);
+        Assert.False(rows[0].TryGetProperty("automatic_goal", out _));
+        foreach (int i in new[] { 2, 4, 6 })
+        {
+            Assert.True(rows[i].GetProperty("automatic_goal").GetBoolean());
+            Assert.Contains("Automatic", Content(rows[i]));
+        }
+        var result = await Recall(new { session_id = id, summarize = true });
+        Assert.False(result.IsError, result.Content);
+        var request = Assert.Single(_model.Inputs)[1].Content;
+        Assert.Contains(Decision, request);
+        Assert.DoesNotContain("Automatic", request);
+        Assert.DoesNotContain("Automatic", Assert.Single(_summaryPrompts).Details);
+    }
+
+    [Fact]
     public async Task EverySummaryPointHasAnExactQuoteAndALocallyResolvedMessage()
     {
         var id = Chat("Release", Decision, "I will prepare a clean build.");

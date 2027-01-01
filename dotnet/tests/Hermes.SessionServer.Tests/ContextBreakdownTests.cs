@@ -25,7 +25,7 @@ public sealed class ContextBreakdownTests
         Assert.Equal("local_estimate", cold.ContextSource);
         Assert.Equal(api.Host.Settings.ContextWindow, cold.ContextMax);
         Assert.Equal(cold.ContextMax - api.Host.Settings.OutputTokens, cold.InputWindow);
-        Assert.Equal(workspace ? 5 : 0, cold.ToolCount);
+        Assert.Equal(workspace ? 6 : 0, cold.ToolCount);
         Assert.Equal(0, cold.VisibleMessages);
         Assert.Empty(api.Host.Store.Messages(id));
         Assert.Empty(api.Provider.Calls);

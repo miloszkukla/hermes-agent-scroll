@@ -38,7 +38,7 @@ public sealed partial class MainWindow
         }
     }
 
-    internal async Task CheckpointsAsync(bool latest)
+    internal async Task CheckpointsAsync(bool latest, string? target = null)
     {
         if (_current.Remote)
             throw new InvalidOperationException("File checkpoints are available in local agent chats.");
@@ -54,12 +54,20 @@ public sealed partial class MainWindow
         }
 
         string? selected = latest ? entries[0].Id : null;
+        if (target != null)
+        {
+            selected = entries.FirstOrDefault(e => e.Id == target)?.Id;
+            if (selected == null && int.TryParse(target, out int index) && index > 0 && index <= entries.Count)
+                selected = entries[index - 1].Id;
+            if (selected == null) throw new InvalidOperationException("No matching checkpoint. Use /checkpoints to review available file edits.");
+        }
         if (!latest)
         {
             var dialog = new Sheet("File checkpoints", null, 660, 570);
             bool history = false;
             dialog.Actions.Children.Insert(0, Ui.Button("File history", (_, _) => { history = true; dialog.Close(); }, "outline"));
             dialog.Form.Children.Add(Ui.Label("Select the first edit to undo. Hermes includes newer edits and shows the combined changes for confirmation.", "muted"));
+            int position = 0;
             foreach (var entry in entries)
             {
                 var choose = Ui.Button("Review undo", (_, _) =>
@@ -68,7 +76,7 @@ public sealed partial class MainWindow
                     dialog.Close();
                 }, "outline");
                 var panel = new StackPanel { Spacing = 6 };
-                panel.Children.Add(Ui.Label(entry.CreatedAt.ToLocalTime().ToString("g"), "signal"));
+                panel.Children.Add(Ui.Label($"#{++position}   ·   {entry.CreatedAt.ToLocalTime():g}", "signal"));
                 panel.Children.Add(Ui.Label(entry.Description, "section"));
                 panel.Children.Add(Ui.Label(string.Join(", ", entry.Paths), "muted"));
                 dialog.Form.Children.Add(Ui.Columns(panel, choose, "*,Auto"));

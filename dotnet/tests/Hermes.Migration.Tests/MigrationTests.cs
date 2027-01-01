@@ -201,17 +201,18 @@ public sealed class MigrationTests : IDisposable
     }
 
     [Fact]
-    public void Invalid_late_rows_do_not_publish_a_partial_profile_or_leave_staging_folders_behind()
+    public void Preview_rejects_invalid_late_rows_before_creating_a_destination()
     {
         using var source = OpenSource();
         Write("SOUL.md", "Should not be published.");
         using var change = source.CreateCommand();
         change.CommandText = "UPDATE messages SET role='unsupported' WHERE id=5";
         change.ExecuteNonQuery();
-        var preview = Preview();
-        Assert.Throws<InvalidDataException>(() => HermesMigration.Import(preview, Token));
+        var error = Assert.Throws<InvalidDataException>(() => Preview());
+        Assert.Contains("conversation 1, message row 5", error.Message);
+        Assert.DoesNotContain("Finished", error.Message);
         Assert.False(Directory.Exists(Destination));
-        Assert.Empty(Directory.GetFileSystemEntries(Path.Join(Root, "profiles")));
+        Assert.False(Directory.Exists(Root));
     }
 
     [Fact]

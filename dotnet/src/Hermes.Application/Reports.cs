@@ -40,7 +40,7 @@ public sealed partial class AgentHost
         try
         {
             execution.LinkSession(chat.Id);
-            var answer = await SendAsync(chat.Id, prompt, cancellationToken: token, unattended: true, accessOverride: mode,
+            var answer = await SendAdmittedAsync(chat.Id, prompt, cancellationToken: token, unattended: true, accessOverride: mode,
                 workspaceOnly: true, expectedWorkspace: routine.Workspace, expectedSettings: route).ConfigureAwait(false);
             token.ThrowIfCancellationRequested();
             if (answer.IsError) throw new InvalidOperationException("The agent could not prepare the report.");

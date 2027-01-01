@@ -110,10 +110,11 @@ internal sealed partial class RoutineStore
             return Convert.ToInt32(command.ExecuteScalar());
         }
 
-        internal bool MarkRead(string runId, bool read)
+        internal bool MarkRead(string runId, bool read, string? expectedSessionId)
         {
             using var command = Command("UPDATE routine_inbox SET unread = $unread WHERE run_id IN (SELECT i.run_id" +
-                Filed + " AND i.run_id = $id)", ("$unread", !read), ("$id", runId));
+                Filed + " AND i.run_id = $id AND ($chat IS NULL OR i.session_id = $chat))",
+                ("$unread", !read), ("$id", runId), ("$chat", expectedSessionId));
             return command.ExecuteNonQuery() == 1;
         }
 

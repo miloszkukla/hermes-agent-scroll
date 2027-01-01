@@ -91,6 +91,7 @@ public sealed partial class CliApplication
             throw new ArgumentException("Choose a different input file. Generation replaces the combined dataset on resume.");
         bool dryRun = _args.Has("dry-run");
         bool resume = _args.Has("resume");
+        if (!dryRun) _host.Pause.EnsureRunning();
         using var sourceFile = source == "-" ? null : File.OpenText(source);
         using var http = HttpChatProvider.CreateClient();
         IChatProvider? provider = dryRun || resume ? null : ResearchProvider(http);
@@ -179,6 +180,7 @@ public sealed partial class CliApplication
             }
             if (dryRun)
                 return;
+            _host.Pause.EnsureRunning();
             provider ??= ResearchProvider(http);
             using var timeout = CancellationTokenSource.CreateLinkedTokenSource(token);
             if (budget != null)

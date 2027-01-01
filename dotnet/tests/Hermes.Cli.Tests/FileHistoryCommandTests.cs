@@ -27,9 +27,9 @@ public sealed class FileHistoryCommandTests
             edit
             y
             /file-history Daily Log.md
-            /diff latest Daily Log.md
-            /diff --before latest Daily Log.md
-            /diff --after latest Daily Log.md
+            /checkpoint-diff latest Daily Log.md
+            /checkpoint-diff --before latest Daily Log.md
+            /checkpoint-diff --after latest Daily Log.md
             /save-version latest Daily Log.md --as Earlier Copy.md
             {answer}
             /quit
@@ -62,7 +62,7 @@ public sealed class FileHistoryCommandTests
             y
             /save-version latest Daily Log.md --as previous.md
             /save-version latest Daily Log.md --as ../escape.md
-            /diff missing Daily Log.md
+            /checkpoint-diff missing Daily Log.md
             /save-version latest Daily Log.md
             /quit
             """, true, "chat");

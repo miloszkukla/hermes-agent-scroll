@@ -1,3 +1,4 @@
+using Hermes.Context;
 using Hermes.Core;
 using Hermes.Storage;
 
@@ -42,8 +43,12 @@ internal sealed partial class HistorySearch(SessionStore.HistoryReader database,
         return request.Summarize ? RecallSummary.RedactPersonal(clean) : clean;
     }
 
-    private HistoryMessage Clean(HistoryMessage message) =>
-        message.Content == null ? message : message with { Content = Clean(message.Content) };
+    private HistoryMessage Clean(HistoryMessage message)
+    {
+        if (message.Content == null) return message;
+        var text = request.Summarize && message.Role == "user" ? AttachedContext.Original(message.Content) : message.Content;
+        return message with { Content = Clean(text) };
+    }
 
     private string[] Lineage(string id)
     {

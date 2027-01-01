@@ -34,6 +34,21 @@ internal sealed class GatewayConnection : IAsyncDisposable
     public bool IsOpen => Volatile.Read(ref _closed) == 0 && _socket.State == WebSocketState.Open;
     public void Abort() => _socket.Abort();
     public JsonElement Ready { get; private set; }
+    internal bool TranscriptPaging { get; set; }
+    internal readonly object MountIdentity = new();
+    internal volatile int SubagentReads;
+    internal bool NativeSubagents { get; set; }
+    internal bool NativeSideQuestions { get; set; }
+    internal bool NativeQueue { get; set; }
+    internal volatile int SideQuestions;
+    internal Action<GatewayConnection, JsonElement>? SideArriving { get; init; }
+    internal Action<GatewayConnection>? SideClosed { get; init; }
+    internal volatile int ControlReads;
+    internal volatile int ControlActions;
+    internal Action<JsonElement>? SessionChanging { get; init; }
+    internal Action<JsonElement>? SubagentChanging { get; init; }
+    internal Action<string>? ControlArriving { get; init; }
+    internal Action<string, string, long>? HoldArriving { get; init; }
 
     internal GatewayConnection(SshGateway? ssh = null)
     {
@@ -140,8 +155,38 @@ internal sealed class GatewayConnection : IAsyncDisposable
             while (!_stop.IsCancellationRequested)
             {
                 var (frame, bytes) = await ReceiveAsync(_stop.Token).ConfigureAwait(false);
-                if (frame.String("method") is not null)
+                if (frame.String("method") is { } method)
                 {
+                    // A control update can already be on the wire while the projection worker
+                    // is still delivering an earlier event. Fence pending writes immediately.
+                    var parameters = frame.Get("params");
+                    if (method == "event" && parameters.Get("type") is { ValueKind: JsonValueKind.String } kind)
+                    {
+                        if (kind.ValueEquals("btw.complete"))
+                        {
+                            SideArriving?.Invoke(this, parameters);
+                            // Native replies are private and unsequenced. Main's events still
+                            // occupy a parent stream slot even for viewers who did not ask.
+                            if (parameters.Long("seq") == null) continue;
+                        }
+                        if (kind.ValueEquals("session.updated") || kind.ValueEquals("session.info") ||
+                            kind.ValueEquals("message.start") || kind.ValueEquals("message.complete"))
+                        {
+                            SessionChanging?.Invoke(parameters);
+                            SubagentChanging?.Invoke(parameters);
+                        }
+                        else if (kind.ValueEquals("subagent.start") || kind.ValueEquals("subagent.spawn_requested") ||
+                                 kind.ValueEquals("subagent.complete"))
+                            SubagentChanging?.Invoke(parameters);
+                        if (kind.ValueEquals("session.control.update") && parameters.String("session_id") is { } id)
+                            ControlArriving?.Invoke(id);
+                        // New input lifts an upstream queue hold. Block continuations as soon as a
+                        // hold arrives, but only allow a release after ordered event projection.
+                        else if (kind.ValueEquals("session.info") && parameters.Get("payload").Flag("queue_held") &&
+                            parameters.String("session_id") is { } session && parameters.String("replay_epoch") is { } epoch &&
+                            parameters.Long("seq") is { } sequence)
+                            HoldArriving?.Invoke(session, epoch, sequence);
+                    }
                     if (Interlocked.Add(ref _backlog, bytes) > BacklogLimit || !_events.Writer.TryWrite((frame, bytes)))
                         throw new IOException("Gateway event queue is full. Reconnect to restore the session.");
                 }
@@ -157,7 +202,7 @@ internal sealed class GatewayConnection : IAsyncDisposable
             }
         }
         catch (Exception problem) when (problem is WebSocketException or OperationCanceledException or IOException or
-                                        JsonException or InvalidDataException or ObjectDisposedException)
+                                        JsonException or InvalidDataException or InvalidOperationException)
         {
             if (problem is InvalidDataException)
                 failure = problem;
@@ -165,6 +210,7 @@ internal sealed class GatewayConnection : IAsyncDisposable
         finally
         {
             Interlocked.Exchange(ref _closed, 1);
+            SideClosed?.Invoke(this);
             _tunnel?.Dispose();
             foreach (var call in _pending.Values)
                 call.TrySetException(failure);
@@ -181,7 +227,8 @@ internal sealed class GatewayConnection : IAsyncDisposable
         }
     }
 
-    public async Task<JsonElement> RequestAsync(string method, object? parameters, CancellationToken cancellationToken)
+    public async Task<JsonElement> RequestAsync(string method, object? parameters, CancellationToken cancellationToken,
+        Action? beforeSend = null, TimeSpan? responseTimeout = null)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(method);
         var id = Interlocked.Increment(ref _nextId);
@@ -189,9 +236,9 @@ internal sealed class GatewayConnection : IAsyncDisposable
         _pending[id] = answer;
         try
         {
-            await SendAsync(new { jsonrpc = "2.0", id, method, @params = parameters ?? new { } }, cancellationToken)
+            await SendAsync(new { jsonrpc = "2.0", id, method, @params = parameters ?? new { } }, cancellationToken, beforeSend)
                 .ConfigureAwait(false);
-            var timeout = method == "session.mutate" ? TimeSpan.FromMinutes(11) : TimeSpan.FromSeconds(30);
+            var timeout = responseTimeout ?? (method == "session.mutate" ? TimeSpan.FromMinutes(11) : TimeSpan.FromSeconds(30));
             return await answer.Task.WaitAsync(timeout, cancellationToken).ConfigureAwait(false);
         }
         catch (TimeoutException)
@@ -210,7 +257,7 @@ internal sealed class GatewayConnection : IAsyncDisposable
     public Task DeclineAsync(JsonElement id) =>
         SendAsync(new { jsonrpc = "2.0", id, error = new { code = -32601, message = "unknown_method" } }, _stop.Token);
 
-    async Task SendAsync(object frame, CancellationToken cancellationToken)
+    async Task SendAsync(object frame, CancellationToken cancellationToken, Action? beforeSend = null)
     {
         var bytes = JsonSerializer.SerializeToUtf8Bytes(frame, Wire);
         if (bytes.Length > FrameLimit)
@@ -221,6 +268,7 @@ internal sealed class GatewayConnection : IAsyncDisposable
             cancellationToken.ThrowIfCancellationRequested();
             if (!IsOpen)
                 throw new IOException("The gateway is disconnected. Nothing was sent.");
+            beforeSend?.Invoke();
             // Cancelling a caller's response wait must not tear down other in-flight requests.
             using var timeout = CancellationTokenSource.CreateLinkedTokenSource(_stop.Token);
             timeout.CancelAfter(TimeSpan.FromSeconds(30));

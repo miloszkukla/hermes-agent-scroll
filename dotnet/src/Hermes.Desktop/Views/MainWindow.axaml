@@ -239,7 +239,7 @@
           <ic:SymbolIcon Symbol="Search"/>
         </Button>
       </StackPanel>
-      <Grid Grid.Row="2" Grid.Column="1" ColumnDefinitions="*,Auto,Auto,Auto" Margin="4,0">
+      <Grid Grid.Row="2" Grid.Column="1" ColumnDefinitions="*,Auto,Auto,Auto,Auto,Auto" Margin="4,0">
         <TextBlock x:Name="Status" VerticalAlignment="Center" Classes="signal" TextTrimming="CharacterEllipsis"/>
         <Button Grid.Column="1" Classes="compact" Click="LocalApi" x:Name="ApiIndicator" IsVisible="False"
                 AutomationProperties.Name="Local API running" ToolTip.Tip="Manage local API and webhooks">
@@ -253,6 +253,17 @@
         <Button Grid.Column="3" Classes="compact" Click="ShowContext" ToolTip.Tip="Context breakdown"
                 AutomationProperties.Name="Context breakdown">
           <ic:SymbolIcon Symbol="DataPie" FontSize="14"/>
+        </Button>
+        <Button Grid.Column="4" Classes="compact" Click="ReturnToModel" x:Name="ModelIndicator" IsVisible="False"
+                AutomationProperties.Name="Return to local model" ToolTip.Tip="Return to local model">
+          <TextBlock Classes="signal" Foreground="{DynamicResource Success}" Text="GGUF ON"/>
+        </Button>
+        <Button Grid.Column="5" Classes="compact" Click="ManageDispatch" x:Name="PauseIndicator"
+                AutomationProperties.Name="Pause new work on this device" ToolTip.Tip="Pause new work on this device">
+          <StackPanel Orientation="Horizontal" Spacing="6">
+            <ic:SymbolIcon Symbol="Pause" FontSize="14"/>
+            <TextBlock x:Name="PauseLabel" Classes="signal" Text="PAUSED" IsVisible="False"/>
+          </StackPanel>
         </Button>
       </Grid>
     </Grid>

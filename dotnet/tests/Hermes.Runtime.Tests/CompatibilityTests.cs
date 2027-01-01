@@ -7,6 +7,25 @@ namespace Hermes.Runtime.Tests;
 public sealed class CompatibilityTests
 {
     [Theory]
+    [InlineData(HttpStatusCode.BadRequest)]
+    [InlineData(HttpStatusCode.UnprocessableEntity)]
+    [InlineData(HttpStatusCode.TooManyRequests)]
+    [InlineData(HttpStatusCode.ServiceUnavailable)]
+    public async Task SingleAttemptRequestsNeverResubmitEvenForCompatibility(HttpStatusCode status)
+    {
+        using var wire = new ProviderFixture();
+        using var http = new HttpClient(wire, disposeHandler: false);
+        wire.AddJson("""{"error":{"message":"Unknown field stream_options"}}""", status);
+        wire.AddJson(Reply(ProviderKind.ChatCompletions));
+        var provider = new HttpChatProvider(http, new ProviderOptions(ProviderKind.ChatCompletions,
+            "https://example.test/api/v1", "model") { AllowRequestRetries = false });
+        var error = await Assert.ThrowsAsync<HttpRequestException>(() =>
+            provider.CompleteAsync(Prompt, [], _ => { }, cancellationToken: TestContext.Current.CancellationToken));
+        Assert.Equal(status, error.StatusCode);
+        Assert.Single(wire.Requests);
+    }
+
+    [Theory]
     [InlineData(HttpStatusCode.BadRequest, """{"error":{"message":"Unknown field stream_options"}}""")]
     [InlineData(HttpStatusCode.UnprocessableEntity, """{"detail":[{"loc":["body","stream_options"],"type":"extra_forbidden"}]}""")]
     public async Task StrictChatServersDropTheUsageExtensionOnlyOnThisRoute(HttpStatusCode status, string error)

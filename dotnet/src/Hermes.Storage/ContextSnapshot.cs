@@ -3,7 +3,7 @@ using Hermes.Core;
 namespace Hermes.Storage;
 
 internal sealed record ContextSnapshot(SessionInfo Session, IReadOnlyList<ChatMessage> Active,
-    IReadOnlySet<long> Summaries, int CompactedMessages);
+    IReadOnlySet<long> Summaries, int CompactedMessages, LocalPrompt? Prompt);
 
 public sealed partial class SessionStore
 {
@@ -25,6 +25,8 @@ public sealed partial class SessionStore
                 if (row.SummaryFor > 0) summaries.Add(row.Message.Sequence);
                 rows.Add(row.Message);
             }
-            return new ContextSnapshot(session, rows, summaries, compacted);
+            var prompt = !workspaceOnly && !session.ApiManaged && rows.FirstOrDefault() is { Role: "system", Sequence: > 0 }
+                ? ReadPrompt(tx, id, rows[0].Sequence) : null;
+            return new ContextSnapshot(session, rows, summaries, compacted, prompt);
         });
 }

@@ -1,6 +1,6 @@
 # Search the web and read pages
 
-Web tools are off by default. In **Settings → Connections**, select **Configure** beside **Web search and extraction**. Paste the profile JSON and choose **Save connection**. The editor checks the settings locally without sending a query.
+Web tools are off by default. In **Settings → Connections**, select **Configure** beside **Web search and extraction**. Select **Offer web tools in Ask mode**, choose a search provider or leave search off, then enable the page actions you want. Limit domains, cache time and page length as needed. Choose **Save connection**. The editor checks the settings locally without sending a query. Use **Edit JSON** for the underlying file or to correct invalid settings.
 
 Use **Web sources** on the right or type `/sources` to search saved excerpts from this chat. The panel groups each excerpt with its title and URL. It uses up to 64 recent successful search, extraction or browser receipts, skipping incomplete results. Reading an excerpt makes no network request. **Review link** shows the destination before you decide whether to open it in your default browser.
 

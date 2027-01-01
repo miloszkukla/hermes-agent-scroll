@@ -3,6 +3,8 @@ using Avalonia.Controls;
 using Avalonia.Interactivity;
 using Avalonia.Media;
 using Hermes.Application;
+using Hermes.Desktop.ViewModels;
+using Hermes.Gateway;
 using Hermes.Tools;
 
 namespace Hermes.Desktop.Views;
@@ -13,9 +15,16 @@ public sealed partial class MainWindow
 
     internal Task ShowActivityAsync()
     {
-        if (_current.Remote)
-            throw new InvalidOperationException("The connected gateway manages its own processes and plan.");
         if (OpenInspector("Chat activity") is not { } panel) return Task.CompletedTask;
+        if (_current.Remote)
+        {
+            _remoteCards = new StackPanel { Spacing = 10 };
+            _remoteActivity = new StackPanel { Spacing = 10 };
+            panel.Children.Add(_remoteCards);
+            panel.Children.Add(_remoteActivity);
+            SetRemotePlan(_current, _current.RemotePlan);
+            return LoadRemoteControlsAsync(_current);
+        }
         if (_current.Id is not { } id)
         {
             panel.Children.Add(Ui.Label("Start a conversation to see its plan and background commands here.", "muted"));
@@ -23,8 +32,48 @@ public sealed partial class MainWindow
         }
         var stop = _inspectorStop!.Token;
         var host = _host;
+        panel.Children.Add(Ui.Label("Loading activity…", "muted"));
         Run(() => WatchAsync(host, id, panel, stop));
         return Task.CompletedTask;
+    }
+
+    private StackPanel? _remoteActivity;
+    private StackPanel? _remoteCards;
+
+    private void SetRemotePlan(ChatViewModel chat, GatewayTodoState? plan)
+    {
+        chat.RemotePlan = plan;
+        if (_current != chat || _remoteActivity is not { } panel) return;
+        DrawPlan(panel, plan?.Todos.Select(t => new PlanEntry(t.Id, t.Content, t.Status, t.Parent)).ToArray() ?? []);
+        panel.Children.Add(Ui.Button("Subagent activity", (_, _) => Run(ShowWorkersAsync), "outline"));
+        panel.Children.Add(Ui.Button("Ask a side question", (_, _) => Run(() => OpenSideQuestionAsync(chat)), "outline"));
+        panel.Children.Add(new Separator());
+        panel.Children.Add(Ui.Label("The connected gateway supplies the plan and manages background commands.", "muted"));
+    }
+
+    private static void DrawPlan(StackPanel panel, IReadOnlyList<PlanEntry> plan)
+    {
+        panel.Children.Clear();
+        panel.Children.Add(Ui.Label("Session plan", "section"));
+        if (plan.Count == 0) panel.Children.Add(Ui.Label("No plan in this session.", "muted"));
+        else
+        {
+            var completed = plan.Count(t => t.Status == "completed");
+            panel.Children.Add(Ui.Label($"{completed} OF {plan.Count} COMPLETED", "signal"));
+            panel.Children.Add(new ProgressBar { Maximum = plan.Count, Value = completed, Height = 4 });
+            foreach (var task in plan)
+            {
+                var status = task.Status switch
+                {
+                    "completed" => "DONE", "in_progress" => "NOW", "cancelled" => "SKIP", _ => "NEXT"
+                };
+                var text = Ui.Label(task.Content, status == "DONE" || status == "SKIP" ? "muted" : null);
+                if (task.Parent != null) text.Margin = new Thickness(10, 0, 0, 0);
+                var label = Ui.Label(status, "signal");
+                if (status == "NOW") label.FontWeight = FontWeight.Bold;
+                panel.Children.Add(Ui.Columns(label, text, "42,*"));
+            }
+        }
     }
 
     private async Task WatchAsync(AgentHost host, string id, StackPanel panel, CancellationToken token)
@@ -38,28 +87,12 @@ public sealed partial class MainWindow
             if (previous != null && previous.Processes.SequenceEqual(snapshot.Processes) &&
                 previous.Plan.SequenceEqual(snapshot.Plan)) continue;
             previous = snapshot;
-            panel.Children.Clear();
-            panel.Children.Add(Ui.Label("Session plan", "section"));
-            if (snapshot.Plan.Count == 0) panel.Children.Add(Ui.Label("No plan in this session.", "muted"));
-            else
+            DrawPlan(panel, snapshot.Plan);
+            if (!_current.ApiManaged && !_current.RunsLocalModel)
             {
-                var completed = snapshot.Plan.Count(t => t.Status == "completed");
-                panel.Children.Add(Ui.Label($"{completed} OF {snapshot.Plan.Count} COMPLETED", "signal"));
-                panel.Children.Add(new ProgressBar { Maximum = snapshot.Plan.Count, Value = completed, Height = 4 });
-                foreach (var task in snapshot.Plan)
-                {
-                    var status = task.Status switch
-                    {
-                        "completed" => "DONE", "in_progress" => "NOW", "cancelled" => "SKIP", _ => "NEXT"
-                    };
-                    var text = Ui.Label(task.Content, status == "DONE" || status == "SKIP" ? "muted" : null);
-                    if (task.Parent != null) text.Margin = new Thickness(10, 0, 0, 0);
-                    var label = Ui.Label(status, "signal");
-                    if (status == "NOW") label.FontWeight = FontWeight.Bold;
-                    panel.Children.Add(Ui.Columns(label, text, "42,*"));
-                }
+                panel.Children.Add(Ui.Button("Subagent activity", (_, _) => Run(ShowWorkersAsync), "outline"));
+                panel.Children.Add(Ui.Button("Ask a side question", (_, _) => Run(() => OpenSideQuestionAsync(_current)), "outline"));
             }
-
             panel.Children.Add(new Separator());
             panel.Children.Add(Ui.Label("Background commands", "section"));
             if (snapshot.Processes.Count == 0) panel.Children.Add(Ui.Label("No background commands in this chat.", "muted"));
@@ -87,7 +120,7 @@ public sealed partial class MainWindow
                 }), "danger"));
                 panel.Children.Add(buttons);
             }
-            panel.Children.Add(Ui.Label("Activity belongs to this conversation while this agent is open. Changing tool permissions clears it.", "muted"));
+            panel.Children.Add(Ui.Label("Plans are saved with the conversation. Background commands belong to this window and stop when you close it or change tool permissions.", "muted"));
         } while (await timer.WaitForNextTickAsync(token));
     }
 }

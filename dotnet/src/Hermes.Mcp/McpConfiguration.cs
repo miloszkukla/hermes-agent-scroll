@@ -49,6 +49,8 @@ internal sealed record ToolFilter
 {
     public JsonElement Include { get; init; }
     public JsonElement Exclude { get; init; }
+    public bool Resources { get; init; }
+    public bool Prompts { get; init; }
 
     private static IEnumerable<string>? Patterns(JsonElement element) => element.ValueKind switch
     {
@@ -108,6 +110,8 @@ internal sealed record ServerConfig
                 args = Args,
                 cwd = Cwd ?? AppContext.BaseDirectory,
                 environment = Env.Keys,
+                resources = Tools.Resources,
+                prompts = Tools.Prompts,
                 variables = VariableNames(Env)
             }, Indented);
             return new("mcp_connect", $"Start {name} and list its MCP tools", details +
@@ -128,6 +132,8 @@ internal sealed record ServerConfig
         {
             endpoint = uri.AbsoluteUri,
             headers = Headers.Keys,
+            resources = Tools.Resources,
+            prompts = Tools.Prompts,
             variables = VariableNames(Headers)
         }, Indented);
         return new("mcp_connect", $"Connect to {name} and list its MCP tools", destination);

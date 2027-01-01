@@ -16,7 +16,7 @@ public sealed partial class GatewayClient
                 try
                 {
                     if (frame.String("method") == "event")
-                        await ProjectAsync(connection, GatewayJson.Event(frame.Get("params"), false)).ConfigureAwait(false);
+                        await ProjectAsync(connection, GatewayJson.Event(frame.Get("params"), false, ProfileId)).ConfigureAwait(false);
                     else if (frame.TryGetProperty("id", out var id))
                         await ServerRequestAsync(connection, frame, id).ConfigureAwait(false);
                 }
@@ -51,6 +51,13 @@ public sealed partial class GatewayClient
 
     async Task ProjectAsync(GatewayConnection connection, GatewayEvent item)
     {
+        if (item.Type == "btw.complete")
+        {
+            // The live reader already correlated the answer. Count only its stream position.
+            if (item.SessionId is { } id && _sessions.TryGetValue(id, out var parent) &&
+                item.ReplayEpoch == parent.Epoch && item.Sequence == parent.Sequence + 1) parent.Sequence++;
+            return;
+        }
         if (item.Type == "request.cancel" && item.Payload.String("id") is { } withdrawn)
         {
             foreach (var entry in _prompts)
@@ -62,12 +69,36 @@ public sealed partial class GatewayClient
         }
         if (string.IsNullOrEmpty(item.SessionId))
         {
-            Received?.Invoke(item);
+            if (item.Type != "session.control.update" && !item.Type.StartsWith("subagent.", StringComparison.Ordinal) &&
+                !(item.Type == "session.updated" && item.Payload.String("operation") == "rewind"))
+                Received?.Invoke(item);
             return;
         }
         if (!_sessions.TryGetValue(item.SessionId, out var state))
             return;
 
+        if (item.Type.StartsWith("subagent.", StringComparison.Ordinal) &&
+            (item.Subagent == null || item.ReplayEpoch != state.Epoch || item.Sequence == null ||
+             item.ExecutionGeneration is { } generation && generation != state.Generation))
+        {
+            if (item.ReplayEpoch == state.Epoch && item.Sequence == state.Sequence + 1) state.Sequence++;
+            return;
+        }
+
+        if (item.Type == "session.updated" && item.Payload.String("operation") == "rewind")
+        {
+            if (ObserveRewind(state, item))
+                await ReattachAsync(connection, state, CancellationToken.None).ConfigureAwait(false);
+            return;
+        }
+        if (item is { Type: "session.control.update", Control: null })
+        {
+            // Count a rejected update only when it occupies the next slot in this stream.
+            // A foreign card must never remount the chat or replace an open approval.
+            if (item.ReplayEpoch == state.Epoch && item.Sequence == state.Sequence + 1)
+                state.Sequence++;
+            return;
+        }
         if (item.Type == "session.replay_gap" || (item.ReplayEpoch != null && item.ReplayEpoch != state.Epoch))
         {
             await ReattachAsync(connection, state, CancellationToken.None).ConfigureAwait(false);
@@ -93,12 +124,47 @@ public sealed partial class GatewayClient
                 return;
             state.Sequence = sequence;
         }
+        if (item.Type == "btw.complete") return;
+        // A child never owns the parent turn. This also applies to events restored through replay.
+        if (item.Type.StartsWith("subagent.", StringComparison.Ordinal))
+        {
+            if (item.Subagent != null && item.Sequence != null && item.ReplayEpoch == state.Epoch &&
+                (item.ExecutionGeneration == null || item.ExecutionGeneration == state.Generation))
+                Received?.Invoke(item);
+            return;
+        }
         if (item.ExecutionGeneration < state.Generation)
             return;
+        if (item.Type == "session.control.update")
+        {
+            // A card update cannot start a turn or settle the user's pending approval.
+            if (item.Control == null || item.Sequence == null || item.ReplayEpoch != state.Epoch) return;
+            lock (state)
+            {
+                state.ControlVersion++;
+                if (state.Control?.SameCards(item.Control) == true)
+                    item = item with { Control = state.Control };
+                else
+                    state.Control = item.Control;
+            }
+            if (_connection is { } owner) owner.ControlReads = 1;
+            Received?.Invoke(item);
+            return;
+        }
         if (item.ExecutionGeneration > state.Generation)
             ClearPrompts(state.Id);
+        if (item.Type == "session.info" && item.QueueHeld is { } held && item.Sequence is { } queueSequence &&
+            item.ReplayEpoch == state.Epoch)
+            state.QueueState(queueSequence, held);
         var revision = item.Type is "session.info" or "session.updated" ? item.Payload.Long("revision") : null;
         state.Advance(item.ExecutionGeneration, revision);
+        state.Queue.Observe(item, state.Owner);
+        if (item.Type == "todo.updated")
+        {
+            if (item.TodoState == null || item.TodoState.Revision < state.TodoState?.Revision)
+                return;
+            Volatile.Write(ref state.TodoState, item.TodoState);
+        }
         if (item.Prompt is { } prompt)
         {
             if (prompt.ExecutionGeneration != state.Generation || !_prompts.TryAdd((state.Id, prompt.Id), prompt))
@@ -106,6 +172,8 @@ public sealed partial class GatewayClient
         }
         if (item.Type is "approval.settled" or "clarify.settled" && item.Payload.String("prompt_id") is { } settled)
             _prompts.TryRemove((state.Id, settled), out _);
+        if (state.History != null)
+            item = state.History.Observe(item, state.Generation);
         Received?.Invoke(item);
     }
 
@@ -146,11 +214,18 @@ public sealed partial class GatewayClient
     {
         try
         {
-            var result = await connection.RequestAsync("session.resume", new { session_id = state.Id, source = "desktop" },
+            int limit = connection.TranscriptPaging ? state.History?.Limit ?? 0 : 0;
+            var result = await connection.RequestAsync("session.resume",
+                new { session_id = state.Id, source = "desktop", omit_messages = state.SummaryOnly || limit > 0 ? true : (bool?)null },
                 cancellationToken).ConfigureAwait(false);
-            var snapshot = await InstallAsync(connection, result, cancellationToken).ConfigureAwait(false);
+            var snapshot = await InstallAsync(connection, result, cancellationToken, state.SummaryOnly ? state.Id : null,
+                limit, rewindObserver: state, rewound: state.RewindBaseline != null).ConfigureAwait(false);
             if (state.Id != snapshot.Id)
+            {
                 _sessions.TryRemove(state.Id, out _);
+                RetireSideQuestions(state: state);
+                InvalidateEdits(state.Id);
+            }
             Received?.Invoke(new GatewayEvent("session.snapshot", state.Id, "", snapshot.Info,
                 Sequence: snapshot.LastSequence, ExecutionGeneration: snapshot.ExecutionGeneration,
                 ReplayEpoch: snapshot.ReplayEpoch, Replayed: true, Snapshot: snapshot));
@@ -158,6 +233,8 @@ public sealed partial class GatewayClient
         catch (GatewayRpcException problem) when (problem.Message is "not_found" or "permission_denied")
         {
             _sessions.TryRemove(state.Id, out _);
+            RetireSideQuestions(state: state);
+            InvalidateEdits(state.Id);
             ClearPrompts(state.Id);
             Received?.Invoke(new GatewayEvent("session.unavailable", state.Id, problem.Message, default));
         }
@@ -179,10 +256,15 @@ public sealed partial class GatewayClient
                 return false;
             foreach (var raw in result.Items("events"))
             {
-                var item = GatewayJson.Event(raw, true);
+                var item = GatewayJson.Event(raw, true, ProfileId);
                 if (item.SessionId != state.Id || item.ReplayEpoch != state.Epoch || item.Sequence == null ||
                     item.Sequence > state.Sequence + 1 || item.Type == "session.replay_gap")
                     return false;
+                if (item.Type == "session.updated" && item.Payload.String("operation") == "rewind")
+                {
+                    if (ObserveRewind(state, item)) return false;
+                    continue;
+                }
                 Dispatch(state, item);
             }
             if (!result.Flag("more"))

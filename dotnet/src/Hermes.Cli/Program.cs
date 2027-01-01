@@ -89,6 +89,10 @@ public sealed partial class CliApplication(
                 if (_args.Has("provider") || _args.Has("base-url") || _args.Has("key-variable") || _args.Has("protocol"))
                     throw new ArgumentException("--portal selects the Nous endpoint and cannot be combined with provider overrides.");
             }
+            if (_args.Command == "local")
+                return await LocalModelsAsync(token);
+            if (_args.Command is "pause" or "resume")
+                return PauseCommand();
             if (_args.Command is "desktop" or "gui")
                 return await DesktopAsync(token);
             if (_args.Command is "backup" or "restore")
@@ -107,6 +111,7 @@ public sealed partial class CliApplication(
                 host.ConfigureTemporary(WithOverrides(host.Settings));
             if (_args.Has("portal"))
             {
+                if (_args.Command != "models") host.Pause.EnsureRunning();
                 if (_args.Command != "models" && !_args.Has("model") && !NousPortal.IsInferenceEndpoint(host.Settings.BaseUrl))
                     throw new ArgumentException("Select a Nous model with --model ID, or list available IDs with models --portal.");
                 host.ConfigureTemporary(host.Settings with
@@ -271,6 +276,9 @@ public sealed partial class CliApplication(
         hermes-dotnet -z "question"              Answer once and exit
         hermes-dotnet chat -q "question"         Start with a prompt, or answer once in a pipe
         hermes-dotnet chat --query-file PATH     Read a UTF-8 prompt, using - for stdin
+        hermes-dotnet pause [--reason TEXT] [--all]   Hold new work for this profile or home
+        hermes-dotnet pause status              Show both pause settings
+        hermes-dotnet resume [--all]            Lift the selected pause
         hermes-dotnet desktop [--session ID | --new [--workspace DIR] [--model ID]]
                                 [--dry-run | --wait]
         hermes-dotnet batch [--input FILE]      Process one prompt or JSON object per line
@@ -284,6 +292,9 @@ public sealed partial class CliApplication(
         images [list|export ID FILE|delete ID]  Manage locally generated images
         setup --provider NAME --model ID        Configure a profile
         model [ID|pick] | models | doctor            Choose, discover or inspect the current route
+        local inspect FILE.gguf [--json]         Inspect GGUF metadata and estimated CPU memory
+        local chat FILE.gguf --executable PATH   Approve a private chat with a trusted llama-server
+          Both accept --context-window N. Local chat also accepts --output-tokens N.
         config [show|get KEY|set KEY VALUE]     Read and update preferences
         config set code JSON | config unset code  Enable or disable approved local Python runs
         profiles [list|create NAME]             Manage isolated agent profiles
@@ -299,6 +310,11 @@ public sealed partial class CliApplication(
         migrate openclaw|claude-code|codex|cursor SOURCE --name NAME [--apply]
         sessions [list|show|new|rename|pin|unpin|archive|restore|branch|delete|compress]
         sessions search WORDS                   Find conversations
+        sessions model ID [--model MODEL]       Review or switch this chat's provider and model
+        sessions plan ID                        Show the saved task list
+        sessions agents ID [tail WORKER]        Inspect stored worker outcomes in a private chat
+        sessions goal ID [pause]                Inspect or pause a foreground goal
+        sessions loop ID [pause]                Inspect or pause recurring checks
         sessions recall [QUERY]                 Browse, filter or inspect past conversations
           --session-id ID --around-message-id N --window N --role-filter user,assistant,tool
           --after DATE --before DATE --sort newest|oldest --detail adaptive|full --limit N
@@ -331,11 +347,19 @@ public sealed partial class CliApplication(
         serve [--port 8642]                     Start the local HTTP and WebSocket API
           --webhooks FILE                        Enable signed incoming webhooks (docs/Webhooks.md)
           --a2a FILE                             Enable authenticated agent-to-agent requests
+          --workspace DIR --allow-delegation     Offer approved read-only subagents to WebSocket chats
           --group-profiles alpha,beta            Enable groups for two to six existing profiles
           Shared room text goes to each selected member’s configured provider and can incur charges.
           No memory, tools or profile history is shared.
         gateway [status|list|chat|attach|run]    Connect with --origin or --executable
         gateway context ID [--json]             Read the gateway session's context report
+        gateway inbox [--limit N]               List the gateway's scheduled deliveries
+        gateway read|unread ID                  Change a delivery's shared read state
+        gateway todos|plan ID                   Show the gateway session's current plan
+        gateway controls ID                     Inspect a connected goal, loop or heartbeat
+        gateway agents ID [watch|status]        Inspect this chat's delegated workers
+        gateway agents ID tail|transcript|stop WORKER
+        gateway agents ID steer WORKER TEXT     Queue a note for the selected worker
         gateway [discover|list|chat] --remote URL
         gateway [status|list|show|context|chat] --ssh [USER@]HOST
           --gateway-profile NAME --port PORT --remote-hermes PATH --start

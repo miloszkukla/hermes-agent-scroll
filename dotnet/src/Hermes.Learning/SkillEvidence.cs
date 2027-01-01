@@ -1,4 +1,3 @@
-using System.Text.Json;
 using Hermes.Context;
 using Hermes.Core;
 using Hermes.Tools;
@@ -46,7 +45,6 @@ internal sealed class SkillEvidence(SkillCatalog catalog, IReadOnlyList<string> 
             _ambiguous = true;
             return;
         }
-        var options = new JsonDocumentOptions { MaxDepth = 12, AllowDuplicateProperties = false };
         for (var index = userIndex + 1; index < history.Count && !_ambiguous; index++)
         {
             token.ThrowIfCancellationRequested();
@@ -54,35 +52,10 @@ internal sealed class SkillEvidence(SkillCatalog catalog, IReadOnlyList<string> 
             if (calls.Count > 64) { _ambiguous = true; return; }
             foreach (var call in calls)
             {
-                if (call.Name != "skill_view" || string.IsNullOrWhiteSpace(call.Id) ||
-                    call.Arguments.Length > 4_096 || calls.Count(other => other.Id == call.Id) != 1)
-                    continue;
-                ChatMessage? result = null;
-                for (var next = index + 1; next < history.Count && history[next].Role == "tool"; next++)
-                {
-                    if (history[next].ToolCallId != call.Id) continue;
-                    if (result != null) { result = null; break; }
-                    result = history[next];
-                }
-                if (result is not { IsError: false, ToolName: "skill_view", Content.Length: <= 1_048_576 }) continue;
-                try
-                {
-                    using var args = JsonDocument.Parse(call.Arguments, options);
-                    using var response = JsonDocument.Parse(result.Content, options);
-                    var item = response.RootElement;
-                    if (args.RootElement.Text("file_path") is not (null or "" or "SKILL.md") ||
-                        item.Text("path") is not ("" or "SKILL.md") || !item.Flag("success") ||
-                        args.RootElement.Text("name") is not { } name)
-                        continue;
-                    var source = Lookup(name);
-                    Observe(source != null && (result.Timestamp == null || source.LastWriteUtc <= result.Timestamp.Value.UtcDateTime) &&
-                        item.Text("name") == source.Info.Name && item.Text("content") == source.Text
-                        ? source : null);
-                }
-                catch (Exception ex) when (ex is JsonException or InvalidOperationException or ArgumentException)
-                {
-                    // Incomplete or untrusted tool output cannot authorize a guide update.
-                }
+                if (SkillViewEvidence.Read(history, index, call) is not { } view) continue;
+                var source = Lookup(view.Requested);
+                Observe(source != null && (view.Timestamp == null || source.LastWriteUtc <= view.Timestamp.Value.UtcDateTime) &&
+                    view.Name == source.Info.Name && view.Content == source.Text ? source : null);
             }
         }
     }
@@ -91,7 +64,7 @@ internal sealed class SkillEvidence(SkillCatalog catalog, IReadOnlyList<string> 
     // Strip only exact matches. Omit a stale or unverifiable activation instead of guessing where its body ends.
     internal string Question(ChatMessage row, bool record)
     {
-        var rest = row.Content;
+        var rest = AttachedContext.Original(row.Content);
         if (rest.Length > 1_500_000) return "";
         for (var index = 0; index <= 5; index++)
         {

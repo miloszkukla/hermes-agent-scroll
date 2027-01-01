@@ -1,3 +1,4 @@
+using System.Collections.Frozen;
 using System.Text.Json;
 using Hermes.Core;
 
@@ -52,18 +53,40 @@ public sealed partial class GatewayClient
         }, cancellationToken);
 
     public Task<GatewaySnapshot> ResumeAsync(string sessionId, CancellationToken cancellationToken = default) =>
-        MountAsync("session.resume", new { session_id = sessionId, source = "desktop" }, cancellationToken);
+        MountAsync("session.resume", new { session_id = sessionId, source = "desktop" }, cancellationToken, requestedId: sessionId);
+
+    /// <summary>Subscribe to a session without loading its transcript or answering open requests.
+    /// The returned Messages list is empty even for a nonempty conversation.</summary>
+    public Task<GatewaySnapshot> ResumeSummaryAsync(string sessionId, CancellationToken cancellationToken = default)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(sessionId);
+        if (sessionId.Length > 256 || sessionId.Any(char.IsControl))
+            throw new ArgumentException("Invalid gateway session ID.", nameof(sessionId));
+        return MountAsync("session.resume", new { session_id = sessionId, source = "desktop", omit_messages = true },
+            cancellationToken, summaryId: sessionId);
+    }
 
     // Events can precede a snapshot on the wire. Hold projection until the snapshot installs its
     // baseline, then release only events beyond the advertised sequence number.
-    async Task<GatewaySnapshot> MountAsync(string method, object parameters, CancellationToken cancellationToken)
+    async Task<GatewaySnapshot> MountAsync(string method, object parameters, CancellationToken cancellationToken,
+        string? summaryId = null, int pageLimit = 0, Action<GatewaySnapshot>? beforeEvents = null, string? requestedId = null)
     {
         var connection = Connection;
         await _projection.WaitAsync(cancellationToken).ConfigureAwait(false);
         try
         {
             var result = await connection.RequestAsync(method, parameters, cancellationToken).ConfigureAwait(false);
-            return await InstallAsync(connection, result, cancellationToken).ConfigureAwait(false);
+            if ((requestedId ?? summaryId) is { } sourceId && result.String("session_id") != sourceId)
+                InvalidateEdits(sourceId);
+            var snapshot = await InstallAsync(connection, result, cancellationToken, summaryId, pageLimit).ConfigureAwait(false);
+            if (requestedId != null && snapshot.Id != requestedId)
+            {
+                if (_sessions.TryRemove(requestedId, out var old)) RetireSideQuestions(state: old);
+                ClearPrompts(requestedId);
+                InvalidateEdits(requestedId);
+            }
+            beforeEvents?.Invoke(snapshot);
+            return snapshot;
         }
         finally
         {
@@ -71,22 +94,94 @@ public sealed partial class GatewayClient
         }
     }
 
-    async Task<GatewaySnapshot> InstallAsync(GatewayConnection connection, JsonElement result, CancellationToken cancellationToken)
+    async Task<GatewaySnapshot> InstallAsync(GatewayConnection connection, JsonElement result, CancellationToken cancellationToken,
+        string? summaryId = null, int pageLimit = 0, bool retryReset = true, SessionState? rewindObserver = null, bool rewound = false)
     {
         if (connection != _connection)
             throw new IOException("Gateway changed while opening a chat.");
+        if (rewindObserver?.RewindBaseline is { } cut)
+            ValidateRewindSnapshot(rewindObserver.Owner, result, cut.Revision, cut.Generation, cut.Epoch, cut.Sequence);
+        if (summaryId != null && result.String("session_id") != summaryId)
+            throw new InvalidDataException("The gateway returned a different session.");
         if (result.Get("info").String("profile_id") is { } owner && owner != ProfileId)
+        {
+            if (result.String("session_id") is { } foreign) InvalidateEdits(foreign);
             throw new InvalidDataException("The session belongs to a different gateway profile.");
+        }
+        GatewayTranscriptPage? page = null;
+        var id = result.Require("session_id");
+        var anchor = pageLimit > 0 ? TranscriptCursor(result.Get("transcript_cursor")) : null;
+        if (pageLimit > 0 && result.Flag("messages_omitted"))
+        {
+            try
+            {
+                // The resume count describes storage, not display rows. Even a compacted chat
+                // with a tiny current segment can have many earlier display pages.
+                page = await LatestAsync(connection, id, pageLimit, anchor, cancellationToken).ConfigureAwait(false);
+            }
+            catch (GatewayRpcException problem) when (problem.Code == -32601)
+            {
+                connection.TranscriptPaging = false;
+            }
+            if (page == null || page.Reset)
+            {
+                if (!retryReset) throw StaleTranscript();
+                var refreshed = await connection.RequestAsync("session.resume", new
+                {
+                    session_id = id, source = "desktop", omit_messages = page != null ? true : (bool?)null
+                }, cancellationToken).ConfigureAwait(false);
+                return await InstallAsync(connection, refreshed, cancellationToken, pageLimit: page == null ? 0 : pageLimit,
+                    retryReset: false, rewindObserver: rewindObserver, rewound: rewound).ConfigureAwait(false);
+            }
+        }
         var submissionIds = new Dictionary<long, string>();
-        var messages = result.Flag("messages_omitted")
-            ? await HistoryAsync(connection, result.Require("session_id"), result.Number("message_count"), submissionIds, cancellationToken)
+        var previews = new HashSet<long>();
+        IReadOnlyList<ChatMessage>? messages = summaryId != null ? [] : page != null ? page.Messages : result.Flag("messages_omitted")
+            ? await HistoryAsync(connection, id, result.Number("message_count"), submissionIds, previews, cancellationToken)
                 .ConfigureAwait(false)
             : null;
         var snapshot = GatewayJson.Snapshot(result, messages, submissionIds);
-        _sessions[snapshot.Id] = new SessionState(snapshot);
+        // A replayed update can precede a resume whose stored plan is still catching up.
+        // A replacement owner with a different epoch establishes its own baseline.
+        _sessions.TryGetValue(snapshot.Id, out var previous);
+        if (rewound) snapshot = snapshot with { Rewound = true };
+        else if (previous != null && previous.Epoch == snapshot.ReplayEpoch &&
+            previous.TodoState is { } plan && (snapshot.TodoState == null || snapshot.TodoState.Revision < plan.Revision))
+            snapshot = snapshot with { TodoState = plan };
+        TranscriptWindow? history = null;
+        if (page != null)
+        {
+            var partial = result.String("partial_assistant");
+            if (partial == null && result.Items("messages").LastOrDefault(row =>
+                    row.Flag("streaming") && row.String("role") == "assistant" && GatewayJson.Visible(row))
+                is { ValueKind: JsonValueKind.Object } streaming)
+                partial = GatewayJson.Message(streaming).Content;
+            if (partial == null && previous?.Epoch == snapshot.ReplayEpoch)
+                partial = previous.History?.Partial(snapshot.ExecutionGeneration);
+            snapshot = snapshot with
+            {
+                SubmissionIds = page.SubmissionIds, OlderCursor = page.OlderCursor, PreviewSequences = page.PreviewSequences,
+                PartialAssistant = snapshot.IsRunning ? partial : null
+            };
+            history = new TranscriptWindow(pageLimit, anchor, page, snapshot);
+        }
+        else if (summaryId == null && result.Flag("messages_omitted"))
+            snapshot = snapshot with
+            {
+                PartialAssistant = snapshot.IsRunning ? result.String("partial_assistant") : null,
+                PreviewSequences = previews.ToFrozenSet()
+            };
+        var identity = RewindOwner(result);
+        if (previous != null && previous.Owner != identity) InvalidateEdits(snapshot.Id);
+        var mounted = new SessionState(snapshot, summaryId != null, history, identity, connection.MountIdentity);
+        mounted.Queue.Initialize(result, identity);
+        _sessions[snapshot.Id] = mounted;
+        if (previous != null) RetireSideQuestions(state: previous);
         ClearPrompts(snapshot.Id);
         foreach (var prompt in snapshot.Prompts)
             _prompts[(prompt.SessionId, prompt.Id)] = prompt;
+        if (summaryId != null)
+            return snapshot;
         foreach (var request in result.Items("open_requests"))
         {
             if (GatewayJson.ServerPrompt(request) is null && request.String("id") != null)
@@ -96,7 +191,7 @@ public sealed partial class GatewayClient
     }
 
     static async Task<IReadOnlyList<ChatMessage>> HistoryAsync(GatewayConnection connection, string sessionId,
-        long count, Dictionary<long, string> submissionIds, CancellationToken cancellationToken)
+        long count, Dictionary<long, string> submissionIds, HashSet<long> previews, CancellationToken cancellationToken)
     {
         // The socket may already have events for subsequent rows. Page only through the
         // advertised baseline so those events will not add the same turn a second time.
@@ -118,7 +213,7 @@ public sealed partial class GatewayClient
                 if (GatewayJson.Visible(row))
                 {
                     GatewayJson.ReadSubmissionId(row, submissionIds);
-                    messages.Add(GatewayJson.Message(row));
+                    messages.Add(TranscriptMessage(row, previews));
                 }
                 if (--count == 0) break;
             }
@@ -137,8 +232,9 @@ public sealed partial class GatewayClient
         if (result.Flag("detached") && result.String("subscription_id") == state.Subscription &&
             _sessions.TryRemove(new KeyValuePair<string, SessionState>(sessionId, state)))
         {
+            RetireSideQuestions(state: state);
             ClearPrompts(sessionId);
-            _edits.TryRemove(sessionId, out _);
+            InvalidateEdits(sessionId);
         }
     }
 
@@ -158,7 +254,7 @@ public sealed partial class GatewayClient
         string? submissionId = null, CancellationToken cancellationToken = default)
     {
         var connection = Connection;
-        Session(sessionId);
+        var state = Session(sessionId);
         if (images.Count == 0 || images.Any(image => !image.MediaType.StartsWith("image/", StringComparison.OrdinalIgnoreCase)))
             throw new ArgumentException("Only image attachments are supported by this method.", nameof(images));
         var attachments = new List<object>();
@@ -166,10 +262,10 @@ public sealed partial class GatewayClient
         {
             var staged = await connection.RequestAsync("image.attach_bytes",
                 new { session_id = sessionId, filename = Path.GetFileName(image.Name), content_base64 = image.DataBase64 },
-                cancellationToken).ConfigureAwait(false);
+                cancellationToken, () => BeforeSessionWrite(connection, state)).ConfigureAwait(false);
             attachments.Add(new { path = staged.Require("path"), mime = staged.Require("mime") });
         }
-        if (connection != _connection)
+        if (connection != _connection || _sessions.GetValueOrDefault(sessionId) != state)
             throw new IOException("Gateway changed while attaching images. Nothing was submitted.");
         return await SubmitCoreAsync(sessionId, text, submissionId, attachments, cancellationToken).ConfigureAwait(false);
     }
@@ -191,7 +287,7 @@ public sealed partial class GatewayClient
                 session_id = sessionId, text, submission_id = submissionId, admission_id = replacement,
                 interrupt_admission_id = interrupt,
                 surface = connection.Ready.Flag("reply_surface") ? "desktop" : null, attachments
-            }, cancellationToken).ConfigureAwait(false);
+            }, cancellationToken, () => BeforeSessionWrite(connection, state)).ConfigureAwait(false);
         }
         catch (Exception problem) when (problem is IOException or TimeoutException)
         {
@@ -240,8 +336,16 @@ public sealed partial class GatewayClient
 
     async Task<GatewayReceipt> QueueControlAsync(string method, GatewayReceipt receipt, CancellationToken cancellationToken)
     {
-        var result = await RequestAsync(method,
-            new { session_id = receipt.SessionId, admission_id = receipt.AdmissionId }, cancellationToken).ConfigureAwait(false);
+        var connection = Connection;
+        var cancel = connection.NativeQueue && method == "prompt.cancel";
+        if (cancel && receipt.Status == "started" && receipt.ExecutionGeneration is not >= 0)
+            throw StaleQueue();
+        var result = await connection.RequestAsync(method, new
+        {
+            session_id = receipt.SessionId, admission_id = receipt.AdmissionId,
+            queued_only = cancel && receipt.Status == "queued" ? true : (bool?)null,
+            execution_generation = cancel && receipt.Status == "started" ? receipt.ExecutionGeneration : null
+        }, cancellationToken).ConfigureAwait(false);
         var updated = ReadReceipt(result, receipt.SessionId, receipt.SubmissionId, receipt.AdmissionId);
         if (_sessions.TryGetValue(receipt.SessionId, out var state)) state.Advance(updated.ExecutionGeneration, null);
         return updated;
@@ -273,6 +377,11 @@ public sealed partial class GatewayClient
         var generation = Session(sessionId).Generation;
         var response = await RequestAsync("session.steer", new { session_id = sessionId, execution_generation = generation, text },
             cancellationToken).ConfigureAwait(false);
+        return CheckedSteer(response, text, generation);
+    }
+
+    static JsonElement CheckedSteer(JsonElement response, string text, long generation)
+    {
         if (response.Flag("voice_stopped")) return response;
         if (response.String("status") is not ("queued" or "rejected") || response.String("text") != text ||
             response.Long("execution_generation") != generation || response.Flag("delivered"))
@@ -306,6 +415,9 @@ public sealed partial class GatewayClient
     public async Task<JsonElement> MutateAsync(string sessionId, string operation, object payload,
         string? requestId = null, CancellationToken cancellationToken = default)
     {
+        if (operation == "rewind")
+            throw new InvalidOperationException("Prepare and confirm a saved prompt with PrepareRewindAsync and RewindAsync.");
+        cancellationToken.ThrowIfCancellationRequested();
         var connection = Connection;
         var state = Session(sessionId);
         var json = JsonSerializer.SerializeToElement(payload);
@@ -313,11 +425,13 @@ public sealed partial class GatewayClient
         PendingEdit edit;
         lock (state)
         {
+            BeforeSessionWrite(connection, state);
             var generation = operation is "rename" or "archive" or "sidebar" ? null : (long?)state.Generation;
             var fresh = new PendingEdit(requestId ?? Guid.NewGuid().ToString("N"), state.Revision, generation, operation, encoded);
             // A lost ACK must retry the exact edit at the original fences, even after reattachment.
-            edit = _edits.AddOrUpdate(sessionId, fresh, (_, old) => old.Operation == operation &&
-                old.Payload == encoded && (requestId == null || requestId == old.RequestId) ? old : fresh);
+            edit = _edits.GetOrAdd(sessionId, fresh);
+            if (edit.Operation != operation || edit.Payload != encoded || requestId != null && requestId != edit.RequestId)
+                throw UnresolvedEdit();
         }
         try
         {
@@ -326,13 +440,14 @@ public sealed partial class GatewayClient
                 session_id = sessionId, request_id = edit.RequestId, operation, payload = json,
                 expected_revision = edit.Revision, expected_generation = edit.Generation
             }, cancellationToken).ConfigureAwait(false);
+            if (result.String("status") == "outcome_unknown") throw UnresolvedEdit();
             if (result.String("session_id") != sessionId || result.String("operation") != operation)
                 throw new InvalidDataException("Gateway mutation receipt does not match the request.");
             state.Advance(null, result.Long("revision"));
             _edits.TryRemove(new KeyValuePair<string, PendingEdit>(sessionId, edit));
             return result;
         }
-        catch (GatewayRpcException)
+        catch (GatewayRpcException error) when (error.Refusal != "outcome_unknown")
         {
             _edits.TryRemove(new KeyValuePair<string, PendingEdit>(sessionId, edit));
             throw;

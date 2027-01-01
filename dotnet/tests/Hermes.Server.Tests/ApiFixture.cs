@@ -17,6 +17,7 @@ internal sealed class FixtureProvider : IChatProvider
     internal TaskCompletionSource Release { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
     internal TaskCompletionSource Cancelled { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
     internal Func<string, bool>? PauseWhen { get; set; }
+    internal Func<string, CancellationToken, Task>? BeforeReply { get; set; }
 
     public async Task<ChatMessage> CompleteAsync(IReadOnlyList<ChatMessage> messages, IReadOnlyList<ToolDefinition> tools,
         Action<string> onText, Action<TokenUsage>? onUsage = null, CancellationToken cancellationToken = default)
@@ -28,6 +29,7 @@ internal sealed class FixtureProvider : IChatProvider
         onUsage?.Invoke(new TokenUsage(13, 5));
         if (text == "silent") return new ChatMessage("assistant", "no deltas");
         onText("hello ");
+        if (BeforeReply != null) await BeforeReply(text, cancellationToken);
         if (text == "hold" || PauseWhen?.Invoke(text) == true)
         {
             Paused.TrySetResult();
@@ -63,12 +65,13 @@ internal sealed class ApiFixture : IAsyncDisposable
         File.WriteAllText(Path.Combine(Host.Profile.Home, "SOUL.md"), "profile-soul-private");
     }
 
-    internal async Task StartAsync(string? webhookConfig = null, string? approvedWorkspace = null, string? a2aConfig = null)
+    internal async Task StartAsync(string? webhookConfig = null, string? approvedWorkspace = null, string? a2aConfig = null,
+        bool allowDelegation = false)
     {
         _stop = CancellationTokenSource.CreateLinkedTokenSource(Token);
         var ready = new TaskCompletionSource<Uri>(TaskCreationOptions.RunContinuationsAsynchronously);
         _server = HermesApi.RunCoreAsync(Host, Key, 0, _stop.Token, approvedWorkspace, webhookConfig: webhookConfig,
-            started: uri => ready.TrySetResult(uri), a2aConfig: a2aConfig);
+            started: uri => ready.TrySetResult(uri), a2aConfig: a2aConfig, allowDelegation: allowDelegation);
         if (await Task.WhenAny(_server, ready.Task).WaitAsync(TimeSpan.FromSeconds(30), Token) == _server)
             await _server;
         Client = new HttpClient(new SocketsHttpHandler { UseProxy = false })

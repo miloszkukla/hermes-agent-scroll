@@ -188,7 +188,7 @@ public sealed partial class AgentHostTests : IDisposable
         Assert.Equal("killed", Assert.Single(_host.Activity(chat.Id).Processes).CompletionReason);
         _host.ReleaseChat(chat.Id);
         Assert.Empty(_host.Activity(chat.Id).Processes);
-        Assert.Empty(_host.Activity(chat.Id).Plan);
+        Assert.Equal("Write a report", Assert.Single(_host.Activity(chat.Id).Plan).Content);
     }
 
     [Fact]

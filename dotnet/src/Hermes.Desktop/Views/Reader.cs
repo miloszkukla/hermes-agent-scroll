@@ -4,6 +4,7 @@ using Avalonia.Controls;
 using Avalonia.Interactivity;
 using Avalonia.Media;
 using Hermes.Core;
+using Hermes.Storage;
 using Hermes.Web;
 
 namespace Hermes.Desktop.Views;
@@ -61,22 +62,33 @@ public sealed partial class MainWindow
 {
     private void Sources(object? sender, RoutedEventArgs e) => Run(SourcesAsync);
 
-    internal async Task SourcesAsync()
+    internal Task SourcesAsync()
     {
-        if (OpenInspector("Web sources") is not { } panel) return;
-        var token = _inspectorStop!.Token;
+        if (OpenInspector("Web sources") is not { } panel) return Task.CompletedTask;
+        return ReadSourcesAsync(panel, null, _inspectorStop!.Token);
+    }
+
+    private async Task ReadSourcesAsync(StackPanel panel, long? before, CancellationToken token)
+    {
+        var chat = _current;
+        var store = _host.Store;
+        panel.Children.Clear();
         panel.Children.Add(Ui.Label("Reading saved results…", "muted"));
-        var messages = _current.Items.Where(i => i.IsTool).Reverse().Select(i => i.Source).ToArray();
-        var sources = await Task.Run(() => SavedSource.Collect(messages), token);
-        if (token.IsCancellationRequested) return;
+        var page = chat.Id is { } id && !chat.Remote && !chat.IsGroup
+            ? await Task.Run(() => store.ReadSavedContent(id, SavedContent.Web, before, token), token)
+            : new SavedContentPage(chat.DisplayedItems.Where(i => i.IsTool && !i.Preview).Reverse()
+                .Select(i => i.Source).ToArray(), null, []);
+        var sources = await Task.Run(() => SavedSource.Collect(page.Messages), token);
+        if (token.IsCancellationRequested || chat != _current) return;
         ShowList();
 
         void ShowList()
         {
             panel.Children.Clear();
+            ContentNavigation(panel, page, before == null, next => Run(() => ReadSourcesAsync(panel, next, token)));
             if (sources.Count == 0)
             {
-                panel.Children.Add(Ui.Label("No saved web results in this chat.", "section"));
+                panel.Children.Add(Ui.Label("No readable web results on this page.", "section"));
                 panel.Children.Add(Ui.Label("Results from approved searches, page extractions and browser snapshots will appear here.", "muted"));
                 if (!_current.Remote)
                     panel.Children.Add(Ui.Button("Web settings", (_, _) => Run(() => SettingsAsync(connections: true)), "outline"));

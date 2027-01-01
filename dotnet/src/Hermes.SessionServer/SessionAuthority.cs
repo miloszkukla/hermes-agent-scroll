@@ -2,6 +2,7 @@ using System.Text;
 using System.Text.Json;
 using Hermes.Application;
 using Hermes.Core;
+using Hermes.Routines;
 using Hermes.Runtime;
 using Hermes.Storage;
 
@@ -16,6 +17,8 @@ internal sealed partial class SessionAuthority : IAsyncDisposable
     readonly AgentHost _host;
     readonly ApiSessionRegistry _registry;
     readonly string? _workspace;
+    readonly bool _allowDelegation;
+    readonly RoutineScheduler? _apiJobs;
     readonly GroupAuthority? _groups;
     readonly HashSet<Viewer> _groupViewers = [];
     readonly Dictionary<string, LiveSession> _sessions = [];
@@ -31,7 +34,7 @@ internal sealed partial class SessionAuthority : IAsyncDisposable
     sealed class LiveSession(string id, long generation)
     {
         internal readonly string Id = id;
-        internal readonly string ReplayEpoch = Wire.Id();
+        internal string ReplayEpoch = Wire.Id();
         internal readonly Dictionary<Viewer, string> Subscriptions = [];
         internal readonly Queue<(JsonElement Event, int Size)> History = [];
         internal readonly List<Turn> Pending = [];
@@ -54,6 +57,8 @@ internal sealed partial class SessionAuthority : IAsyncDisposable
         internal readonly int InputSize = inputSize;
         internal readonly StringBuilder Partial = new();
         internal readonly List<Correction> Corrections = [];
+        internal readonly object WorkerScope = new();
+        internal readonly Dictionary<string, WorkerState> WorkerStates = [];
         internal TurnSteering? Steering;
         internal ChatMessage? StoredResponse;
         internal int DirectSize;
@@ -71,11 +76,14 @@ internal sealed partial class SessionAuthority : IAsyncDisposable
     sealed record Prompt(string Id, string Kind, object Payload, TaskCompletionSource<string> Answer);
 
     internal SessionAuthority(AgentHost host, ApiSessionRegistry registry, string? approvedWorkspace,
-        IReadOnlyList<string>? groupProfiles, CancellationToken stopping)
+        IReadOnlyList<string>? groupProfiles, CancellationToken stopping, RoutineScheduler? apiJobs, bool allowDelegation)
     {
         if (registry.Host != host) throw new ArgumentException("Use the session registry belonging to this agent host.");
+        if (apiJobs != null && !apiJobs.UsesDatabase(Path.Combine(host.Profile.Home, "api-routines.db")))
+            throw new ArgumentException("Use the API job store belonging to this profile.", nameof(apiJobs));
         _host = host;
         _registry = registry;
+        _apiJobs = approvedWorkspace == null ? apiJobs : null;
         var profiles = groupProfiles?.ToArray();
         if (profiles != null && (profiles.Length is < 2 or > 6 ||
             profiles.Distinct(StringComparer.OrdinalIgnoreCase).Count() != profiles.Length ||
@@ -87,6 +95,11 @@ internal sealed partial class SessionAuthority : IAsyncDisposable
             if (!Directory.Exists(_workspace) || new DirectoryInfo(_workspace).LinkTarget != null)
                 throw new ArgumentException("Choose an existing workspace directory without a symbolic link.");
         }
+        if (allowDelegation && (_workspace == null || host.Settings.SubagentLimit < 1 ||
+            !host.Settings.Allows(Toolset.Delegation | Toolset.Files)))
+            throw new ArgumentException("Delegation requires an approved workspace, files and delegation tools, and a positive worker limit.");
+        if (allowDelegation) CheckDelegationWorkspace(host, _workspace!);
+        _allowDelegation = allowDelegation;
         _stopping = CancellationTokenSource.CreateLinkedTokenSource(stopping);
         try
         {
@@ -122,11 +135,33 @@ internal sealed partial class SessionAuthority : IAsyncDisposable
             throw new RpcFault("profile_mismatch");
     }
 
+    // The operator owns the pause. A viewer can release a reviewed queue only
+    // after that pause ends. Preserve a hold the viewer had already requested.
+    void ObservePause()
+    {
+        if (_groups?.HasWaitingInputs != true && !_sessions.Values.Any(s => !s.Held && s.Pending.Count != 0)) return;
+        if (!_host.Pause.IsPaused) return;
+        foreach (var state in _sessions.Values)
+        {
+            if (state.Held || state.Pending.Count == 0) continue;
+            state.Hold = QueueHold.Recovered;
+            PublishPending(state);
+        }
+        _groups?.HoldQueues();
+    }
+
+    void RequireDispatch()
+    {
+        if (_host.Pause.IsPaused) throw new RpcFault("dispatch_paused");
+    }
+
     internal object Dispatch(Viewer viewer, string method, JsonElement p)
     {
         lock (_registry.Gate)
         {
             CheckProfile(p);
+            if (method == "prompt.btw") return AskSide(viewer, p);
+            ObservePause();
             if (method == "client.capabilities")
             {
                 viewer.ContextBudget = p.Flag("context_budget", false);
@@ -142,7 +177,7 @@ internal sealed partial class SessionAuthority : IAsyncDisposable
                 "runtime.describe" => new
                 {
                     instance_id = InstanceId, profile_id = ProfileId, authority_epoch = Epoch,
-                    capabilities = new[] { "session-list-picker-v1", "dotnet-session-context-budget-v1" },
+                    capabilities = Capabilities(),
                     session_create = new
                     {
                         sources = new[] { "gui", "cli", "tui", "oneshot" },
@@ -150,16 +185,21 @@ internal sealed partial class SessionAuthority : IAsyncDisposable
                     }
                 },
                 "session.create" => Create(viewer, p),
+                "inbox.list" => Inbox(p),
+                "inbox.read" => ReadInbox(p),
                 "session.list" => List(p),
                 "session.resume" => Mount(viewer, Find(p.Require("session_id")), p.Flag("omit_messages", false)),
                 "session.detach" => Detach(viewer, p),
                 "session.info" => Info(Find(p.Require("session_id"))),
                 "session.events.since" => Replay(p),
                 "session.mutate" => Mutate(viewer, p),
-                "session.transcript" => Transcript(p),
                 "session.interrupt" => Interrupt(viewer, p),
                 "session.steer" => Steer(viewer, p),
+                "subagent.list" or "subagent.tail" or "subagent.steer" or "subagent.interrupt" =>
+                    Subagent(viewer, method, p),
                 "prompt.submit" => Submit(viewer, p),
+                "prompt.queue_snapshot" => QueueSnapshot(viewer, p),
+                "prompt.update_queue" => UpdateQueue(viewer, p),
                 "prompt.receipt" => CheckReceipt(p),
                 "prompt.cancel" => Cancel(viewer, p),
                 "prompt.replace_queued" => Submit(viewer, p, replacing: true),
@@ -171,6 +211,18 @@ internal sealed partial class SessionAuthority : IAsyncDisposable
                 _ => throw new RpcFault("unknown_method", -32601)
             };
         }
+    }
+
+    IEnumerable<string> Capabilities()
+    {
+        yield return "session-list-picker-v1";
+        yield return "session-transcript-v1";
+        yield return "dotnet-session-btw-v1";
+        yield return "dotnet-session-queue-v1";
+        yield return "dotnet-session-rewind-v1";
+        if (_allowDelegation) yield return "dotnet-session-subagents-v1";
+        yield return "dotnet-session-context-budget-v1";
+        if (_apiJobs != null) yield return "dotnet-session-inbox-v1";
     }
 
     bool Allowed(SessionInfo session) => string.Equals(session.Workspace, _workspace,
@@ -236,7 +288,8 @@ internal sealed partial class SessionAuthority : IAsyncDisposable
         lock (_registry.Gate)
         {
             _groupViewers.Remove(viewer);
-            foreach (var state in _sessions.Values) state.Subscriptions.Remove(viewer);
+            foreach (var state in _sessions.Values)
+                if (state.Subscriptions.Remove(viewer)) StopSide(state.Id, viewer);
         }
     }
 
@@ -246,6 +299,7 @@ internal sealed partial class SessionAuthority : IAsyncDisposable
         var subscription = p.Require("subscription_id");
         var detached = _sessions.TryGetValue(id, out var state) &&
             state.Subscriptions.GetValueOrDefault(viewer) == subscription && state.Subscriptions.Remove(viewer);
+        if (detached) StopSide(id, viewer);
         return new { session_id = id, subscription_id = subscription, detached };
     }
 
@@ -255,10 +309,12 @@ internal sealed partial class SessionAuthority : IAsyncDisposable
         var chat = _registry.Get(id);
         if (chat == null || !Allowed(chat))
         {
+            StopSide(id);
             Emit(state, "session.replay_gap", new { });
             _sessions.Remove(id);
             return;
         }
+        if (chat.Archived) StopSide(id);
         var metadata = _registry.State(id);
         state.Generation = metadata.Generation;
         Emit(state, "session.updated", new
@@ -275,7 +331,7 @@ internal sealed partial class SessionAuthority : IAsyncDisposable
         lock (_registry.Gate)
         {
             _registry.Changed -= ExternalChange;
-            workers = _workers.ToArray();
+            workers = [.. _workers, .. _sideQuestions.Values.Select(side => side.Completion)];
         }
         try
         {

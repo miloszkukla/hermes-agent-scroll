@@ -8,18 +8,20 @@ namespace Hermes.Server;
 internal sealed class ApiJobs
 {
     internal RoutineScheduler Scheduler { get; }
+    private readonly TurnService _turns;
 
     internal ApiJobs(AgentHost host, TurnService turns)
     {
-        Scheduler = new RoutineScheduler(Path.Combine(host.Profile.Home, "api-routines.db"), async (job, token) =>
+        _turns = turns;
+        Scheduler = new RoutineScheduler(Path.Combine(host.Profile.Home, "api-routines.db"), async (job, execution, token) =>
         {
             var request = new TurnInput(TurnKind.Session, null, null, null, null, [],
                 new ChatMessage("user", job.Prompt), false, false, null);
-            var result = await turns.RunScheduledAsync(request, job.Name, token);
+            var result = await turns.RunScheduledAsync(request, job.Name, execution, token);
             token.ThrowIfCancellationRequested();
             return result.Status == "completed" ? result.Text :
                 throw new InvalidOperationException(result.Error ?? "The scheduled turn failed.");
-        }) { CatchUpMissed = host.Settings.CatchUpMissed };
+        }) { CatchUpMissed = host.Settings.CatchUpMissed, CanStartRun = () => !host.Pause.IsPaused };
     }
 
     internal void Map(WebApplication app)
@@ -42,7 +44,7 @@ internal sealed class ApiJobs
             var current = Get(context);
             var body = await context.BodyAsync();
             await SendAsync(context, Scheduler.Update(current.Id, Draft(body, current.Draft),
-                repeatSpecified: body.Field("repeat").ValueKind != JsonValueKind.Undefined));
+                repeatSpecified: body.Field("repeat").ValueKind != JsonValueKind.Undefined, expected: current.Draft));
         });
         app.MapDelete("/api/jobs/{id}", context =>
         {
@@ -68,7 +70,7 @@ internal sealed class ApiJobs
             var job = Get(context);
             var body = await context.BodyAsync(optional: true);
             body.AllowOnly("prompt");
-            var attempt = await Scheduler.RunNowAsync(job.Id, context.RequestAborted, body.String("prompt", 5000));
+            var attempt = await Scheduler.RunNowAsync(job.Id, context.RequestAborted, body.String("prompt", 5000), job.Draft);
             await context.Response.WriteAsJsonAsync(new { job = Project(Get(context)), run = Result(attempt) });
         });
         app.MapGet("/api/jobs/{id}/history", context =>
@@ -119,10 +121,10 @@ internal sealed class ApiJobs
         last_status = job.LastStatus?.ToString().ToLowerInvariant(), run_count = job.RunCount
     };
 
-    private static object Result(RoutineRun run) => new
+    private object Result(RoutineRun run) => new
     {
         run.Id, job_id = run.RoutineId, status = run.Status.ToString().ToLowerInvariant(),
         started_at = run.StartedAt, finished_at = run.FinishedAt, scheduled_at = run.ScheduledAt,
-        run.Manual, run.Output, run.Error, missed_count = run.MissedCount
+        run.Manual, run.Output, run.Error, missed_count = run.MissedCount, session_id = _turns.JobSession(run)
     };
 }

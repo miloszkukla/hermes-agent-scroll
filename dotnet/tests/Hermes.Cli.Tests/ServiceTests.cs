@@ -37,6 +37,18 @@ public sealed class ServiceTests
         Assert.True(File.Exists(Path.Combine(f.Profile.Home, "messaging", "profiles", first.ScopeId, "conversations.db")));
     }
 
+    [Fact]
+    public void DelegatedWorkspaceAccessRequiresExplicitServerSelection()
+    {
+        Assert.False(Arguments.Parse(["serve", "--workspace", "folder"]).Has("allow-delegation"));
+        Assert.True(Arguments.Parse(["serve", "--workspace", "folder", "--allow-delegation"]).Has("allow-delegation"));
+        Assert.True(Arguments.Parse(["gateway", "run", "--allow-delegation", "--workspace", "folder"]).Has("allow-delegation"));
+        Assert.Throws<ArgumentException>(() => Arguments.Parse(["serve", "--allow-delegation"]));
+        Assert.Throws<ArgumentException>(() => Arguments.Parse(["gateway", "run", "--allow-delegation"]));
+        Assert.Throws<ArgumentException>(() => Arguments.Parse(["gateway", "chat", "--workspace", "folder", "--allow-delegation"]));
+        Assert.Throws<ArgumentException>(() => Arguments.Parse(["ask", "--workspace", "folder", "--allow-delegation"]));
+    }
+
     [Theory]
     [InlineData("--webhooks")]
     [InlineData("--a2a")]
@@ -147,9 +159,21 @@ public sealed class ServiceTests
             Assert.True(context.Json.GetProperty("contextUsed").GetInt32() > 0);
             Assert.DoesNotContain("hello", context.Out);
             Assert.DoesNotContain(f.ApiKey, context.Out);
-            var view = await f.RunWith("/context all\n/quit\n", true, "gateway", "chat", "--origin", origin, "-r", id);
+            var inbox = await f.Ok("gateway", "inbox", "--origin", origin, "--json");
+            Assert.Empty(inbox.Json.GetProperty("items").EnumerateArray());
+            Assert.Equal(0, inbox.Json.GetProperty("unreadCount").GetInt32());
+            Assert.Equal(1, (await f.Run("gateway", "read", id, "--origin", origin)).Code);
+            var plan = await f.Ok("gateway", "todos", id, "--origin", origin, "--format", "json");
+            Assert.Equal(id, plan.Json.GetProperty("sessionId").GetString());
+            Assert.Empty(plan.Json.GetProperty("todos").EnumerateArray());
+            Assert.Equal(0, plan.Json.GetProperty("revision").GetInt32());
+            Assert.DoesNotContain("hello", plan.Out, StringComparison.OrdinalIgnoreCase);
+            Assert.DoesNotContain(f.ApiKey, plan.Out);
+            var view = await f.RunWith("/context all\n/plan\n/activity\n/quit\n", true, "gateway", "chat", "--origin", origin, "-r", id);
             Assert.True(view.Code == 0, view.Error);
             Assert.Contains("Context estimate", view.Out);
+            Assert.Contains("private local project chat", view.Error);
+            Assert.Contains("no available plan", view.Out);
             Assert.Single(f.Requests);
             Assert.Equal(0, (await f.Ok("sessions", "list", "--json")).Json.GetArrayLength());
         }

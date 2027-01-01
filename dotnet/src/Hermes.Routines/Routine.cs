@@ -35,7 +35,14 @@ public sealed record Routine(
     public bool Running => LastStatus == RoutineRunStatus.Running;
     public bool Completed => !Running && !Paused && NextRunAt is null;
     [System.Text.Json.Serialization.JsonIgnore]
-    public bool IsOneShot => RoutineSchedule.Parse(Schedule, null, TimeZoneInfo.Utc).Once;
+    public bool IsOneShot
+    {
+        get
+        {
+            try { return RoutineSchedule.Parse(Schedule, null, TimeZoneInfo.Utc).Once; }
+            catch (ArgumentException) { return false; } // A retired schedule may still need editing.
+        }
+    }
 }
 
 public enum RoutineRunStatus

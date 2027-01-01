@@ -57,7 +57,8 @@ internal sealed class TestGateway : IAsyncDisposable
     }
 
     public async Task<Peer> HandshakeAsync(string ticket, string profile = "default", bool accept = true,
-        bool contextBudget = false)
+        bool contextBudget = false, bool transcriptPaging = false, string instance = "instance", bool subagents = false,
+        bool sideQuestions = false, bool queueUpdates = false)
     {
         var peer = await _connections.Reader.ReadAsync(_stop.Token);
         Assert.Equal(["hermes-gateway-v1", "hermes-gateway-ticket." + ticket], peer.Protocols);
@@ -70,10 +71,13 @@ internal sealed class TestGateway : IAsyncDisposable
         var describe = await peer.RequestAsync("runtime.describe");
         await peer.ResultAsync(describe, new
         {
-            profile_id = profile, instance_id = "instance",
-            capabilities = contextBudget
-                ? new[] { "session-list-picker-v1", "client-identity-v1", "session-client-v1", "dotnet-session-context-budget-v1" }
-                : new[] { "session-list-picker-v1", "client-identity-v1", "session-client-v1" }
+            profile_id = profile, instance_id = instance,
+            capabilities = new[] { "session-list-picker-v1", "client-identity-v1", "session-client-v1" }
+                .Concat(contextBudget ? ["dotnet-session-context-budget-v1"] : Array.Empty<string>())
+                .Concat(transcriptPaging ? ["session-transcript-v1"] : Array.Empty<string>())
+                .Concat(subagents ? ["dotnet-session-subagents-v1"] : Array.Empty<string>())
+                .Concat(sideQuestions ? ["dotnet-session-btw-v1"] : Array.Empty<string>())
+                .Concat(queueUpdates ? ["dotnet-session-queue-v1"] : Array.Empty<string>())
         });
         if (accept)
         {

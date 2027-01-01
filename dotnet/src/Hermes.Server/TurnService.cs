@@ -1,13 +1,14 @@
 using Hermes.Application;
 using Hermes.Context;
 using Hermes.Core;
+using Hermes.Routines;
 using Hermes.SessionServer;
 using Hermes.Storage;
 
 namespace Hermes.Server;
 
 /// <summary>Serializes admission and replay. No lock is held during provider or network I/O.</summary>
-internal sealed class TurnService(AgentHost host, ApiSessionRegistry registry, CancellationToken stopping) : IAsyncDisposable
+internal sealed partial class TurnService(AgentHost host, ApiSessionRegistry registry, CancellationToken stopping) : IAsyncDisposable
 {
     internal const int MaximumActive = 4;
     private const int MaximumWebhookActive = 2;
@@ -24,6 +25,9 @@ internal sealed class TurnService(AgentHost host, ApiSessionRegistry registry, C
     internal SessionInfo Session(string id) =>
         registry.Get(id) is { Workspace: null } chat ? chat : throw ApiError.Missing("Session");
 
+    internal string? JobSession(RoutineRun run) =>
+        run.SessionId is { } id && registry.JobRunId(id) == run.Id ? id : null;
+
     internal void DeleteSession(string id)
     {
         lock (_gate)
@@ -38,7 +42,7 @@ internal sealed class TurnService(AgentHost host, ApiSessionRegistry registry, C
     {
         lock (_gate)
         {
-            var turn = _active.GetValueOrDefault(id);
+            var turn = Live(id);
             var state = turn?.Initial ?? _ledger.Get(id);
             // Only persisted Responses have a retrieval endpoint, even during generation.
             bool sessionRun = kind == TurnKind.Run && state?.Kind == TurnKind.Session;
@@ -65,7 +69,7 @@ internal sealed class TurnService(AgentHost host, ApiSessionRegistry registry, C
             contextWindow: host.Settings.ContextWindow, includeProjectFiles: false));
     }
 
-    private SessionInfo Resolve(TurnInput input, string? title)
+    private SessionInfo Resolve(TurnInput input, string? title, RoutineExecution? execution)
     {
         if (input.PreviousResponse != null)
         {
@@ -98,7 +102,8 @@ internal sealed class TurnService(AgentHost host, ApiSessionRegistry registry, C
             return chat;
         }
 
-        var created = registry.Create(AgentHost.TitleFrom(title ?? input.Prompt.Content));
+        string name = AgentHost.TitleFrom(title ?? input.Prompt.Content);
+        var created = execution == null ? registry.Create(name) : registry.CreateJob(name, execution.RunId);
         try
         {
             SetInstructions(created.Id, input.Instructions ?? "");
@@ -114,7 +119,7 @@ internal sealed class TurnService(AgentHost host, ApiSessionRegistry registry, C
     }
 
     /// <summary>A scheduled occurrence has already been claimed. Wait for a slot instead of losing it to a 429.</summary>
-    internal async Task<TurnState> RunScheduledAsync(TurnInput input, string title, CancellationToken token)
+    internal async Task<TurnState> RunScheduledAsync(TurnInput input, string title, RoutineExecution execution, CancellationToken token)
     {
         while (true)
         {
@@ -122,8 +127,8 @@ internal sealed class TurnService(AgentHost host, ApiSessionRegistry registry, C
             lock (_gate) available = _capacity.Task;
             try
             {
-                var (turn, _) = Start(input, token, title);
-                return await turn.Completion;
+                var started = StartCore(input, token, title, null, default, execution)!.Value;
+                return await started.Turn.Completion;
             }
             catch (ApiError error) when (error.Status == 429)
             {
@@ -145,7 +150,7 @@ internal sealed class TurnService(AgentHost host, ApiSessionRegistry registry, C
         StartCore(input, disconnected, title, null, default)!.Value;
 
     private (LiveTurn Turn, bool Replayed)? StartCore(TurnInput input, CancellationToken disconnected, string? title,
-        string? webhook, TimeSpan timeout)
+        string? webhook, TimeSpan timeout, RoutineExecution? execution = null)
     {
         bool durable = input.Kind == TurnKind.Run || input.RetryKey != null || (input.Kind == TurnKind.Session && input.Stream) ||
             (input.Kind == TurnKind.Response && input.Store);
@@ -163,19 +168,32 @@ internal sealed class TurnService(AgentHost host, ApiSessionRegistry registry, C
             if (input.RetryKey != null && _ledger.Retry(input.RetryKey, signature!) is { } previous)
             {
                 Session(previous.Session);
-                return (_active.GetValueOrDefault(previous.Id) ?? LiveTurn.Replay(previous), true);
+                return (Live(previous.Id) ?? LiveTurn.Replay(previous), true);
             }
+            // Exact retries and signed deliveries above are receipt lookups. A scheduled
+            // occurrence already passed its gate when the scheduler claimed it.
+            if (execution == null) host.Pause.EnsureRunning();
+            var settings = host.Settings;
+            if (string.IsNullOrWhiteSpace(settings.Model))
+                throw new ApiError("Choose a model for the server profile.", 503, "model_not_configured");
+            if (!settings.Vision && (input.Prompt.Attachments != null || input.History.Any(x => x.Attachments != null)))
+                throw new ApiError("Image input is disabled for this profile.");
+            bool detached = input.Kind == TurnKind.Run && webhook == null && execution == null;
+            if (detached && Enqueue(input, signature) is { } queued)
+                return (queued, false);
             if (_active.Count >= MaximumActive || webhook != null && _webhookActive >= MaximumWebhookActive)
                 throw new ApiError("Too many active turns.", 429, "rate_limit_exceeded");
-            if (string.IsNullOrWhiteSpace(host.Settings.Model))
-                throw new ApiError("Choose a model for the server profile.", 503, "model_not_configured");
-            if (!host.Settings.Vision && (input.Prompt.Attachments != null || input.History.Any(x => x.Attachments != null)))
-                throw new ApiError("Image input is disabled for this profile.");
-            var session = Resolve(input, title);
-            if (session.Workspace != null) throw ApiError.Missing("Session");
-            lease = registry.BeginTurn(session.Id);
+            SessionInfo session;
+            // A gateway mutation must not change the checked history before this turn owns the session.
+            lock (registry.Gate)
+            {
+                session = Resolve(input, title, execution);
+                if (session.Workspace != null) throw ApiError.Missing("Session");
+                lease = registry.BeginTurn(session.Id);
+            }
             try
             {
+                execution?.LinkSession(session.Id);
                 string prefix = input.Kind switch
                 {
                     TurnKind.Chat => "chatcmpl-",
@@ -183,7 +201,7 @@ internal sealed class TurnService(AgentHost host, ApiSessionRegistry registry, C
                     _ => "run_"
                 };
                 var initial = new TurnState(prefix + Guid.NewGuid().ToString("N"), input.Kind, session.Id,
-                    HermesApi.Model, DateTimeOffset.UtcNow.ToUnixTimeSeconds());
+                    HermesApi.Model, DateTimeOffset.UtcNow.ToUnixTimeSeconds(), Delivery: input.IfBusy == null ? null : "started");
                 if (durable) _ledger.Admit(initial, input.RetryKey, signature, webhook);
                 var token = input.Kind == TurnKind.Run || input.RetryKey != null
                     ? CancellationTokenSource.CreateLinkedTokenSource(_stop.Token)
@@ -193,13 +211,16 @@ internal sealed class TurnService(AgentHost host, ApiSessionRegistry registry, C
                     token.CancelAfter(timeout);
                     _webhookActive++;
                 }
-                turn = new LiveTurn(initial, token);
+                turn = new LiveTurn(initial, token, steerable: detached || execution == null && input.Kind == TurnKind.Session && input.Stream)
+                {
+                    DetachedSettings = detached ? settings : null
+                };
                 _active.Add(initial.Id, turn);
             }
             catch
             {
                 lease.Dispose();
-                if (webhook != null) registry.Delete(session.Id);
+                if (webhook != null || execution != null) registry.Delete(session.Id);
                 throw;
             }
         }
@@ -209,41 +230,67 @@ internal sealed class TurnService(AgentHost host, ApiSessionRegistry registry, C
 
     private async Task ExecuteAsync(LiveTurn turn, ChatMessage prompt, bool durable, IDisposable lease, bool webhook)
     {
-        TurnState final;
+        while (true)
+        {
+            var final = await SendAsync(turn, prompt);
+            lock (_gate)
+            {
+                _active.Remove(final.Id);
+                if (webhook) _webhookActive--;
+                Finish(turn, final, durable);
+                if (TakeNext(final, lease) is { } next)
+                {
+                    turn = next.Turn;
+                    prompt = next.Prompt;
+                    continue;
+                }
+                lease.Dispose();
+                _capacity.TrySetResult();
+                _capacity = new(TaskCreationOptions.RunContinuationsAsynchronously);
+                return;
+            }
+        }
+    }
+
+    private async Task<TurnState> SendAsync(LiveTurn turn, ChatMessage prompt)
+    {
         try
         {
-            using (lease)
+            var reply = await host.SendAdmittedAsync(turn.Initial.Session, prompt.Content,
+                new TurnCallbacks(Committed: turn.Committed, Delta: turn.Append, Usage: turn.Count, Steering: turn.Steering),
+                prompt.Attachments, turn.Token,
+                unattended: true, accessOverride: AccessMode.Chat, workspaceOnly: true,
+                modelOverride: turn.DetachedSettings?.Model ?? host.Settings.Model, expectedSettings: turn.DetachedSettings);
+            var current = turn.Snapshot();
+            return current with
             {
-                var reply = await host.SendAsync(turn.Initial.Session, prompt.Content,
-                    new TurnCallbacks(Delta: turn.Append, Usage: turn.Count), prompt.Attachments, turn.Token,
-                    unattended: true, accessOverride: AccessMode.Chat, workspaceOnly: true, modelOverride: host.Settings.Model);
-                final = turn.Snapshot() with { Text = reply.Content, Sequence = reply.Sequence, Status = "completed" };
-            }
+                Text = reply.Content, Sequence = reply.Sequence, Status = "completed",
+                StreamText = current.Steers != null && current.Text != reply.Content ? current.Text : null
+            };
         }
         catch (OperationCanceledException) when (turn.Token.IsCancellationRequested)
         {
-            final = turn.Snapshot() with { Status = "cancelled", Error = "The turn was cancelled." };
+            return turn.Snapshot() with { Status = "cancelled", Error = "The turn was cancelled." };
         }
         catch (Exception)
         {
-            final = turn.Snapshot() with { Status = "failed", Error = "The agent could not complete this turn." };
+            return turn.Snapshot() with { Status = "failed", Error = "The agent could not complete this turn." };
         }
-        lock (_gate)
+        finally { turn.Returned(); }
+    }
+
+    private TurnState Finish(LiveTurn turn, TurnState final, bool durable = true)
+    {
+        try
         {
-            try
-            {
-                if (durable) _ledger.Finish(final);
-            }
-            catch (Exception)
-            {
-                final = final with { Status = "failed", Error = "The server could not save the turn receipt." };
-            }
-            _active.Remove(final.Id);
-            if (webhook) _webhookActive--;
-            _capacity.TrySetResult();
-            _capacity = new(TaskCreationOptions.RunContinuationsAsynchronously);
-            turn.Finish(final);
+            if (durable) _ledger.Finish(final);
         }
+        catch (Exception)
+        {
+            final = final with { Status = "failed", Error = "The server could not save the turn receipt." };
+        }
+        turn.Finish(final);
+        return final;
     }
 
     public async ValueTask DisposeAsync()
@@ -257,6 +304,6 @@ internal sealed class TurnService(AgentHost host, ApiSessionRegistry registry, C
         await _stop.CancelAsync();
         await Task.WhenAll(draining);
         _stop.Dispose();
-        _ledger.Dispose();
+        lock (_gate) _ledger.Dispose();
     }
 }

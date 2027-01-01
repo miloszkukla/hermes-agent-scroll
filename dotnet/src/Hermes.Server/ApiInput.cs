@@ -9,6 +9,7 @@ internal sealed class ApiError(string message, int status = 400, string code = "
     string type = "invalid_request_error") : Exception(message)
 {
     internal int Status => status;
+    internal bool Paused => code == "dispatch_paused";
     internal object Body => new { error = new { message = Message, type, code } };
     internal static ApiError Missing(string item) => new($"{item} not found.", 404, "not_found");
     internal static ApiError Conflict(string message) => new(message, 409, "conflict");
@@ -19,9 +20,12 @@ internal sealed class ApiError(string message, int status = 400, string code = "
     internal static ApiError From(Exception failure) => failure switch
     {
         ApiError error => error,
+        Hermes.Application.DispatchPausedException or Hermes.Routines.RoutinePausedException =>
+            new("New work is paused.", 503, "dispatch_paused", "server_error"),
         BadHttpRequestException bad => new("Invalid request body.", bad.StatusCode),
         JsonException => new("Expected a JSON object with unique property names."),
         KeyNotFoundException => Missing("Resource"),
+        Microsoft.Data.Sqlite.SqliteException => new("Local storage is unavailable.", 503, "storage_unavailable", "server_error"),
         ArgumentException or FormatException or InvalidDataException or TimeZoneNotFoundException =>
             new("One or more fields are invalid."),
         InvalidOperationException or IOException => Conflict("The requested resource is busy or unavailable."),

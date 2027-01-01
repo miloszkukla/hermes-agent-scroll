@@ -8,9 +8,11 @@ namespace Hermes.Application;
 
 /// <summary>Route messaging replies to isolated chat-only profiles for both native entry points.</summary>
 public sealed class MessagingConversations(string home, Preferences settings,
-    Func<ProviderOptions, IChatProvider>? createProvider = null, Func<string, string?>? read = null)
+    Func<ProviderOptions, IChatProvider>? createProvider = null, Func<string, string?>? read = null, Func<bool>? isPaused = null)
 {
     private const string ModelUnavailable = "This chat's model selection is no longer available. Use /model to choose again or /model reset.";
+    // The operator owns the pause. The conversation below lives in a separate sender profile.
+    private bool Paused => MessagingHost.DispatchPaused(isPaused);
 
     private AgentHost Open(IncomingMessage message)
     {
@@ -28,6 +30,7 @@ public sealed class MessagingConversations(string home, Preferences settings,
     public Task<string> CreateAsync(IncomingMessage message, CancellationToken token)
     {
         token.ThrowIfCancellationRequested();
+        if (Paused) throw new DispatchPausedException();
         using var host = Open(message);
         return Task.FromResult(host.CreateChat().Id);
     }
@@ -46,15 +49,18 @@ public sealed class MessagingConversations(string home, Preferences settings,
     public async Task<string> RespondAsync(string sessionId, IncomingMessage message, CancellationToken token)
     {
         token.ThrowIfCancellationRequested();
+        if (Paused) return MessagingHost.PausedReply;
         if (Resolve(message) is not { } model) return ModelUnavailable;
         using var host = Open(message);
-        return await SendAsync(host, sessionId, message.Text, message.Personality, model, token).ConfigureAwait(false);
+        return await SendAsync(host, sessionId, message.Text, message.Personality, model, token).ConfigureAwait(false)
+            ?? MessagingHost.PausedReply;
     }
 
-    private static async Task<string> SendAsync(AgentHost host, string sessionId, string text, string? personality,
+    private async Task<string?> SendAsync(AgentHost host, string sessionId, string text, string? personality,
         string model, CancellationToken token)
     {
         var callbacks = new TurnCallbacks(Personality: Personalities.Normalize(personality)) { MessagingStyle = true };
+        if (Paused) return null;
         var reply = await host.SendAsync(sessionId, text, callbacks, cancellationToken: token, unattended: true,
             accessOverride: AccessMode.Chat, workspaceOnly: true, modelOverride: model);
         return reply.Content;
@@ -64,6 +70,7 @@ public sealed class MessagingConversations(string home, Preferences settings,
         MessagingControl request, CancellationToken token)
     {
         token.ThrowIfCancellationRequested();
+        if (!request.CanRunWhenPaused && Paused) return new(MessagingHost.PausedReply);
         if (request.Command == MessagingCommand.Model)
             return ModelCommand(message, request.Argument);
         if (request.Command == MessagingCommand.Personality)
@@ -78,12 +85,45 @@ public sealed class MessagingConversations(string home, Preferences settings,
                 Personality: name);
         }
 
+        if (request.Command is MessagingCommand.New or MessagingCommand.Title or MessagingCommand.Branch &&
+            (request.Command != MessagingCommand.Branch || request.Argument.Length != 0) && !request.ValidTitle())
+            return new("Choose a conversation name of up to 100 characters on one line.");
+        if (request.Command == MessagingCommand.New || request.Command == MessagingCommand.Title && sessionId == null)
+        {
+            using var fresh = Open(message);
+            return new($"Started a new chat · {request.Argument}", fresh.CreateChat(request.Argument).Id,
+                Model: request.Command == MessagingCommand.New ? MessagingModelSelection.Reset : null);
+        }
+        if (request.Command == MessagingCommand.Resume)
+        {
+            // The messaging journal resolves names and list numbers to a committed selection.
+            // Verify that the exact target still exists inside this route's isolated profile.
+            using var owner = Open(message);
+            if (owner.Store.Get(request.Argument) is not { Workspace: null, Archived: false, ApiManaged: false } target)
+                return new("No matching conversation is available here.");
+            return new("Resumed the selected conversation.", target.Id);
+        }
         if (sessionId == null)
             return new("Send a message to start a chat first.");
         using var host = Open(message);
         var current = host.Store.Get(sessionId);
-        if (current is not { Workspace: null, Archived: false })
+        if (current is not { Workspace: null, Archived: false, ApiManaged: false })
             return new("No active conversation on this route.");
+        if (request.Command == MessagingCommand.Title)
+        {
+            host.Store.Rename(sessionId, request.Argument);
+            return new($"Conversation name · {request.Argument}", sessionId);
+        }
+        if (request.Command == MessagingCommand.Branch)
+        {
+            if (!host.Store.Messages(sessionId).Any(row => row.Role == "user"))
+                return new("Send a message before branching this chat.");
+            token.ThrowIfCancellationRequested();
+            var copy = host.Store.Branch(sessionId);
+            string title = request.Argument.Length == 0 ? "Branch " + copy.Id[..8] : request.Argument;
+            host.Store.Rename(copy.Id, title);
+            return new($"Continuing on an independent copy here · {title}", copy.Id);
+        }
         if (request.Command == MessagingCommand.Context)
             return new(ContextReport(host, current, message.Personality, request.Argument.Length != 0));
         if (request.Command == MessagingCommand.Insights)
@@ -118,12 +158,13 @@ public sealed class MessagingConversations(string home, Preferences settings,
         // Keep the source transcript and its usage intact. Only the message
         // journal may select the new branch, after a successful callback.
         token.ThrowIfCancellationRequested();
+        if (Paused) return new(MessagingHost.PausedReply);
         var branch = host.Store.BranchBefore(sessionId, prompt.Sequence);
         if (request.Command == MessagingCommand.Undo)
             return new(count == 1 ? "Undid the last turn." : $"Undid the last {count} turns.", branch.Id);
-        string reply = await SendAsync(host, branch.Id, prompt.Content, message.Personality, retryModel!, token).ConfigureAwait(false);
+        string? reply = await SendAsync(host, branch.Id, prompt.Content, message.Personality, retryModel!, token).ConfigureAwait(false);
         token.ThrowIfCancellationRequested();
-        return new(reply, branch.Id);
+        return reply == null ? new(MessagingHost.PausedReply) : new(reply, branch.Id);
     }
 
     private MessagingModels Models() => MessagingModels.Load(Path.GetFileName(Path.TrimEndingDirectorySeparator(home)),
@@ -171,6 +212,7 @@ public sealed class MessagingConversations(string home, Preferences settings,
             return new("Use /compress [focus] or /compress --preview.");
         string? model = options.Preview ? null : Resolve(message);
         if (!options.Preview && model == null) return new(ModelUnavailable);
+        if (!options.Preview && Paused) return new(MessagingHost.PausedReply);
         var result = await host.CompressAsync(sessionId, options.Focus, token, modelOverride: model,
             previewOnly: options.Preview, keepLast: options.KeepLast).ConfigureAwait(false);
         token.ThrowIfCancellationRequested();

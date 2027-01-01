@@ -148,7 +148,7 @@ internal sealed class Sheet : Window
                 e.Handled = true;
                 Close(false);
             }
-            else if (e.Key == Key.Enter && e.KeyModifiers is KeyModifiers.Control or KeyModifiers.Meta && Accept.IsVisible)
+            else if (e.Key == Key.Enter && e.KeyModifiers is KeyModifiers.Control or KeyModifiers.Meta && Accept.IsVisible && Accept.IsEffectivelyEnabled)
             {
                 e.Handled = true;
                 Submit(this, new RoutedEventArgs());

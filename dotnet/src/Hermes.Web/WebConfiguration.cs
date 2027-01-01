@@ -5,7 +5,7 @@ using System.Text.RegularExpressions;
 
 namespace Hermes.Web;
 
-internal sealed record WebConfiguration
+public sealed record WebConfiguration
 {
     internal static readonly JsonSerializerOptions Input = new()
     {
@@ -29,6 +29,17 @@ internal sealed record WebConfiguration
     public int CacheTtlMinutes { get; init; } = 20;
     public string[] AllowedDomains { get; init; } = [];
     public string[] BlockedDomains { get; init; } = [];
+
+    public string ToJson()
+    {
+        var json = JsonSerializer.Serialize(this, new JsonSerializerOptions(Input)
+        {
+            WriteIndented = true,
+            DefaultIgnoreCondition = JsonIgnoreCondition.WhenWritingNull
+        });
+        Parse(json);
+        return json;
+    }
 
     public static async Task<WebConfiguration> LoadAsync(string directory, CancellationToken token)
     {

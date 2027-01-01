@@ -18,7 +18,8 @@ internal sealed partial class WorkspaceFiles
     private bool _closed;
 
     private sealed record Version(string Digest, UnixFileMode? Mode);
-    private sealed record SavedFile(string Path, byte[]? Before, UnixFileMode? Mode, Version? After);
+    private sealed record SavedFile(string Path, byte[]? Before, UnixFileMode? Mode, Version? After,
+        PathState BeforeState, PathState AfterState);
     private sealed record Checkpoint(WorkspaceCheckpoint Info, SavedFile[] Files);
 
     internal IReadOnlyList<WorkspaceCheckpoint> Checkpoints
@@ -30,13 +31,35 @@ internal sealed partial class WorkspaceFiles
         }
     }
 
-    private static Version? Fingerprint(WorkspaceText? text, bool written = false)
+    private static UnixFileMode? FileModeFor(WorkspaceText text, bool written)
     {
-        if (text == null) return null;
         var mode = text.Mode;
         if (written && !OperatingSystem.IsWindows())
             mode = (mode ?? (UnixFileMode.UserRead | UnixFileMode.UserWrite)) & (UnixFileMode)0x1FF;
-        return new Version(Convert.ToHexString(SHA256.HashData(text.Encode())), mode);
+        return mode;
+    }
+
+    private static Version? Fingerprint(WorkspaceText? text, bool written = false) => text == null ? null :
+        new Version(Convert.ToHexString(SHA256.HashData(text.Encode())), FileModeFor(text, written));
+
+    // Undo and recovery publish fresh files. Only reconnect a surviving checkpoint that
+    // already matched the historical state. Never bridge a gap left by an outside edit.
+    private void Rebind(string path, PathState previous, WorkspaceText? text, PathState current)
+    {
+        if (previous == current) return;
+        for (var index = _history.Count - 1; index >= 0; index--)
+        {
+            var files = _history[index].Files;
+            var slot = Array.FindIndex(files, file => PathComparer.Equals(path, file.Path));
+            if (slot < 0) continue;
+            var saved = files[slot];
+            if (saved.Path == path && saved.AfterState == previous && saved.After == Fingerprint(text))
+            {
+                files[slot] = saved with { AfterState = current };
+                _revision++;
+            }
+            return;
+        }
     }
 
     // Only successful commits add entries. Every caller owns CommitLock, including eviction and disposal.
@@ -44,7 +67,7 @@ internal sealed partial class WorkspaceFiles
     {
         if (!checkpoints) return;
         var snapshots = changes.Select(c => new SavedFile(c.Path, c.Original?.Encode(), c.Original?.Mode,
-            Fingerprint(c.Current, written: true))).ToArray();
+            Fingerprint(c.Current, written: true), c.OriginalState, c.PublishedState)).ToArray();
         var paths = Array.AsReadOnly(changes.Select(c => scope.Relative(c.Path)).ToArray());
         var info = new WorkspaceCheckpoint(Guid.NewGuid().ToString("N"), description, DateTimeOffset.UtcNow, paths);
         _history.Add(new Checkpoint(info, snapshots));
@@ -76,6 +99,7 @@ internal sealed partial class WorkspaceFiles
         {
             _closed = true;
             _receipts.Clear();
+            _displayHashes.Clear();
             while (_history.Count > 0) Forget(_history.Count - 1);
         }
     }
@@ -117,11 +141,12 @@ internal sealed partial class WorkspaceFiles
         {
             EnsureOpen();
             token.ThrowIfCancellationRequested();
-            if (_revision != revision || plan.Any(c => !Unchanged(c.Path, c.Original)))
+            if (_revision != revision || plan.Any(c => !Unchanged(c.Path, c.Original, c.OriginalState)))
                 throw new IOException("The workspace or undo history changed during review. No files were restored.");
             ApplyPrepared(changes);
             foreach (var edit in plan) _receipts.Remove(edit.Path);
             while (_history.Count > first) Forget(_history.Count - 1);
+            foreach (var edit in plan) Rebind(edit.Path, edit.TargetState, edit.Current, edit.PublishedState);
             _revision++;
         }
         return new ToolResult($"Undid {edits} across {changes.Length} file{(changes.Length == 1 ? "" : "s")}.");
@@ -136,17 +161,17 @@ internal sealed partial class WorkspaceFiles
             foreach (var saved in _history[index].Files)
             {
                 token.ThrowIfCancellationRequested();
-                var path = scope.Resolve(saved.Path);
+                var path = VersionPath(saved.Path);
                 if (!files.TryGetValue(path, out var file))
                 {
                     if (Directory.Exists(path))
                         throw new IOException("A directory has replaced an edited file. No files were restored.");
-                    var current = File.Exists(path) ? WorkspaceText.Load(path, scope.ReadBytes(path, MaxFileBytes)) : null;
-                    files.Add(path, file = new PatchFile(path, current));
+                    files.Add(path, file = LoadFile(path, out _));
                 }
-                if (path != file.Path || Fingerprint(file.Current) != saved.After)
+                if (path != file.Path || file.TargetState != saved.AfterState || Fingerprint(file.Current) != saved.After)
                     throw new IOException($"The file {scope.Relative(path)} changed outside these edits. No files were restored.");
                 file.Current = saved.Before == null ? null : WorkspaceText.Decode(saved.Before, saved.Mode);
+                file.TargetState = saved.BeforeState;
             }
         }
         return files.Values.ToArray();

@@ -82,6 +82,64 @@ public sealed class GroupTests
     }
 
     [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task ResumingAGroupRequiresAScopedHoldAndAnExactReceipt(bool foreign)
+    {
+        await using var server = await TestGateway.StartAsync();
+        await using var client = new GatewayClient();
+        var peer = await server.ConnectAsync(client);
+        string hold = Guid.NewGuid().ToString("N");
+        var read = client.GetGroupAsync("room", 4, Token);
+        await peer.ResultAsync(await peer.RequestAsync("groups.state"), new
+        {
+            room = Room(), driver_status = new
+            {
+                blocked = true, hold_id = hold, counts = new { queued = 2 }, can_resume = true, queued_input_seqs = new[] { 5, 7 }
+            }
+        });
+        await peer.ResultAsync(await peer.RequestAsync("groups.log"), new
+        {
+            events = new[] { Entry(5), Entry(6, kind: "turn.started"), Entry(7) }, cursor = 7, latest_seq = 7
+        });
+        var result = await read;
+        Assert.True(result.CanResume);
+        Assert.Equal(hold, result.HoldId);
+        Assert.Equal([5L, 7L], result.QueuedInputSequences);
+        await Assert.ThrowsAsync<ArgumentException>(() => client.ResumeGroupAsync("room", "other", Token));
+        var resume = client.ResumeGroupAsync("room", hold, Token);
+        var request = await peer.RequestAsync("groups.resume");
+        Assert.Equal("room", request.Params.GetProperty("room_id").GetString());
+        Assert.Equal(hold, request.Params.GetProperty("hold_id").GetString());
+        await peer.ResultAsync(request, new { room_id = foreign ? "other" : "room", resumed = 2 });
+        if (foreign) await Assert.ThrowsAsync<InvalidDataException>(() => resume);
+        else Assert.Equal(2, await resume);
+    }
+
+    [Theory]
+    [InlineData(0, 0)]
+    [InlineData(2, 1)]
+    [InlineData(1, 1)]
+    [InlineData(1, 3)]
+    public async Task GroupDoesNotOfferAnUnverifiableOrder(int first, int second)
+    {
+        await using var server = await TestGateway.StartAsync();
+        await using var client = new GatewayClient();
+        var peer = await server.ConnectAsync(client);
+        var read = client.GetGroupAsync("room", 0, Token);
+        await peer.ResultAsync(await peer.RequestAsync("groups.state"), new
+        {
+            room = Room(), driver_status = new
+            {
+                blocked = true, hold_id = Guid.NewGuid().ToString("N"), counts = new { queued = 2 },
+                can_resume = true, queued_input_seqs = new[] { first, second }
+            }
+        });
+        await peer.ResultAsync(await peer.RequestAsync("groups.log"), new { events = new[] { Entry(1), Entry(2) }, cursor = 2, latest_seq = 2 });
+        await Assert.ThrowsAsync<InvalidDataException>(() => read);
+    }
+
+    [Theory]
     [InlineData(2, "room")]
     [InlineData(1, "other")]
     public async Task RejectsLogGapsAndWrongRoomIds(int sequence, string room)

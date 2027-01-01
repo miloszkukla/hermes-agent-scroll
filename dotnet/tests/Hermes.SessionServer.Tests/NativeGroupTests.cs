@@ -122,6 +122,99 @@ public sealed class NativeGroupTests
     }
 
     [Fact]
+    public async Task OwnerPauseKeepsAnAcceptedRoomBatchUntilTheMatchingHoldIsReleased()
+    {
+        await using var provider = await GroupProvider.StartAsync();
+        await using var api = new LocalApi();
+        provider.Configure(api, "alpha", "beta");
+        await api.StartAsync(groupProfiles: Profiles);
+        await using var client = await api.ConnectAsync();
+        var events = new Events(client);
+        Assert.Contains("groups.resume", (await client.GroupCapabilitiesAsync(Token)).Methods);
+        var room = await client.CreateGroupAsync("Review", Profiles, "team", Token);
+        var other = await client.CreateGroupAsync("Other", Profiles, "other", Token);
+        await client.SendGroupAsync(room.Id, "@all block provider", "active", Token);
+        await provider.Blocked.Task.WaitAsync(TimeSpan.FromSeconds(30), Token);
+        var queued = await client.SendGroupAsync(room.Id, "@beta pending", "queued", Token);
+        api.Host.Pause.Engage("private reason");
+        provider.Release();
+        var held = await WaitIdleAsync(client, events, room.Id);
+        Assert.True(held.Blocked);
+        Assert.False(held.CanResume);
+        Assert.Equal(1, held.Queued);
+        Assert.Equal(queued.Sequence, Assert.Single(held.QueuedInputSequences));
+        Assert.Equal(["alpha", "beta"], provider.Calls.Select(body => body.GetProperty("model").GetString()));
+        var state = await client.RequestAsync("groups.state", new { room_id = room.Id }, Token);
+        Assert.DoesNotContain("private reason", state.GetRawText());
+        var token = Assert.IsType<string>(held.HoldId);
+        Assert.Equal(32, token.Length);
+        Assert.Contains(held.Events, row => row.Sequence == queued.Sequence && row.Kind == "message.user" && row.Text == "@beta pending");
+        Assert.Equal(queued.Id, (await client.SendGroupAsync(room.Id, "@beta pending", "queued", Token)).Id);
+        var refused = await Assert.ThrowsAsync<GatewayRpcException>(() =>
+            client.SendGroupAsync(room.Id, "unaccepted", "blocked", Token));
+        Assert.Equal("dispatch_paused", refused.Message);
+        await using var next = await api.ConnectAsync();
+        var nextEvents = new Events(next);
+        Task<int> Resume(string id, string ticket) => next.ResumeGroupAsync(id, ticket, Token);
+        Assert.Equal("dispatch_paused", (await Assert.ThrowsAsync<GatewayRpcException>(() => Resume(room.Id, token))).Message);
+        Assert.True(api.Host.Pause.Resume());
+        var ready = await next.GetGroupAsync(room.Id, cancellationToken: Token);
+        Assert.True(ready.CanResume);
+        Assert.Equal(token, ready.HoldId);
+        Assert.Equal(held.QueuedInputSequences, ready.QueuedInputSequences);
+        Assert.Equal("queue_changed", (await Assert.ThrowsAsync<GatewayRpcException>(() => Resume(other.Id, token))).Message);
+        Assert.Equal("queue_changed", (await Assert.ThrowsAsync<GatewayRpcException>(() => Resume(room.Id, Guid.NewGuid().ToString("N")))).Message);
+        refused = await Assert.ThrowsAsync<GatewayRpcException>(() =>
+            next.SendGroupAsync(room.Id, "unaccepted", "blocked", Token));
+        Assert.Equal("queue_held", refused.Message);
+        Assert.Equal(2, provider.Calls.Count);
+        Assert.Equal(1, await Resume(room.Id, token));
+        var done = await WaitIdleAsync(next, nextEvents, room.Id);
+        Assert.False(done.Blocked);
+        Assert.Null(done.HoldId);
+        Assert.Empty(done.QueuedInputSequences);
+        Assert.Equal(2, done.Events.Count(e => e.Kind == "turn.settled"));
+        Assert.DoesNotContain(done.Events, e => e.Text == "unaccepted");
+        Assert.Equal("queue_changed", (await Assert.ThrowsAsync<GatewayRpcException>(() => Resume(room.Id, token))).Message);
+        Assert.Equal(["alpha", "beta", "beta"], provider.Calls.Select(body => body.GetProperty("model").GetString()));
+    }
+
+    [Fact]
+    public async Task StopStillCancelsAPausedRoomAndItsReleaseTokenCannotBeReused()
+    {
+        await using var provider = await GroupProvider.StartAsync();
+        await using var api = new LocalApi();
+        provider.Configure(api, "alpha", "beta");
+        await api.StartAsync(groupProfiles: Profiles);
+        string? hold;
+        await using (var first = await api.ConnectAsync())
+        {
+            await first.CreateGroupAsync("Review", Profiles, "team", Token);
+            await first.SendGroupAsync("team", "@alpha block provider", "active", Token);
+            await provider.Blocked.Task.WaitAsync(TimeSpan.FromSeconds(30), Token);
+            await first.SendGroupAsync("team", "@beta held", "later", Token);
+            api.Host.Pause.Engage("operator");
+            var state = await first.RequestAsync("groups.state", new { room_id = "team" }, Token);
+            hold = state.GetProperty("driver_status").GetProperty("hold_id").GetString();
+            Assert.NotNull(hold);
+            Assert.Equal(2, await first.StopGroupAsync("team", Token));
+            provider.Release();
+            var stopped = await first.GetGroupAsync("team", cancellationToken: Token);
+            Assert.False(stopped.Working);
+            Assert.Equal(2, stopped.Events.Count(e => e.Kind == "turn.cancelled"));
+        }
+        Assert.True(api.Host.Pause.Resume());
+        await api.StartAsync(groupProfiles: Profiles);
+        await using var next = await api.ConnectAsync();
+        var error = await Assert.ThrowsAsync<GatewayRpcException>(() => next.RequestAsync("groups.resume",
+            new { room_id = "team", hold_id = hold }, Token));
+        Assert.Equal("queue_changed", error.Message);
+        await next.SendGroupAsync("team", "@beta held", "later", Token);
+        Assert.False((await next.GetGroupAsync("team", cancellationToken: Token)).Working);
+        Assert.Single(provider.Calls);
+    }
+
+    [Fact]
     public async Task StopCancelsActiveAndQueuedWorkAndTombstonePreventsRecreation()
     {
         await using var provider = await GroupProvider.StartAsync();
@@ -161,6 +254,7 @@ public sealed class NativeGroupTests
         internal readonly ConcurrentQueue<JsonElement> Calls = [];
         internal readonly TaskCompletionSource Blocked = new(TaskCreationOptions.RunContinuationsAsynchronously);
         readonly TaskCompletionSource _released = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        internal void Release() => _released.TrySetResult();
 
         internal static async Task<GroupProvider> StartAsync()
         {

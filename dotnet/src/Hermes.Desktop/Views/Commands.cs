@@ -13,15 +13,25 @@ namespace Hermes.Desktop.Views;
 
 public sealed partial class MainWindow
 {
+    private long _lastEscape;
+
     private void Shortcuts(object? sender, KeyEventArgs e)
     {
         bool command = (e.KeyModifiers & (KeyModifiers.Meta | KeyModifiers.Control)) != 0;
+        long previous = _lastEscape;
+        _lastEscape = 0;
         if (e.Key == Key.Escape)
         {
             if (Chat.DismissCompletions()) { e.Handled = true; return; }
             if (Inspector.IsVisible) HideInspector();
             else if (Query.IsVisible) Search(null, e);
             else if (_current.Busy) Run(StopAsync);
+            else if (_current is { Id: not null, IsGroup: false, HasComposer: true, RunsLocalModel: false, Submitting: false })
+            {
+                long now = Environment.TickCount64;
+                if (previous != 0 && now - previous <= 550) Run(() => RewindAsync(_current, new(null, false)));
+                else _lastEscape = now;
+            }
             else return;
         }
         else if (e.Key == Key.N && (command || e.KeyModifiers == KeyModifiers.Alt)) Run(FreshAsync);
@@ -54,15 +64,18 @@ public sealed partial class MainWindow
         (SplitOpen ? "Keep focused chat" : "Split chats", () => SplitAsync()),
         ("Chat personality", () => ChoosePersonalityAsync()),
         ("Find in chat", () => { Find(null, new()); return Task.CompletedTask; }),
+        ("Rewind to a prompt", () => RewindAsync(_current, new(null, false))),
         ("Search conversations", () => { Search(null, new()); return Task.CompletedTask; }),
         ("Recall earlier chats", () => RecallAsync()),
         ("Filter chats by project", FilterProjectsAsync),
         ("Manage projects", ProjectsAsync),
         ("Choose a model", ChooseModelAsync),
+        (_ownedModel == null ? "Open a GGUF model" : "Return to local model", ManageLocalModelAsync),
         ("Connect to Hermes", GatewayAsync),
         ("Group chats", GroupsAsync),
         ("Messaging bots", MessagingAsync),
         ("Local API and webhooks", LocalApiAsync),
+        ("Pause or resume local work", ManageDispatchAsync),
         ("Switch agent", ProfilesAsync),
         ("Import an agent profile", ImportProfileAsync),
         ("Back up this agent", () => BackupAsync(false)),
@@ -80,7 +93,12 @@ public sealed partial class MainWindow
         ("Learn from this chat", () => LearnAsync(null)),
         ("File checkpoints", () => CheckpointsAsync(false)),
         ("File history", () => FileHistoryAsync()),
+        ("Git changes", () => ShowChangesAsync()),
         ("Chat activity", ShowActivityAsync),
+        ("Subagent activity", ShowWorkersAsync),
+        ("Ask a side question", () => OpenSideQuestionAsync(_current)),
+        ("Manage chat goal", () => ManageGoalAsync(_current)),
+        ("Recurring checks", () => ManageLoopAsync(_current)),
         ("Undo latest file edit", () => CheckpointsAsync(true)),
         ("Routines", RoutinesAsync),
         ("Routine inbox", InboxAsync),
@@ -108,11 +126,12 @@ public sealed partial class MainWindow
     internal void CommandMenu(Control target)
     {
         var commands = new List<(string, Action)>();
-        foreach (var name in new[] { "new", "model", "projects", "skills", "memory", "learn", "undo", "status", "compress", "branch", "cron", "kanban", "help" })
+        foreach (var name in new[] { "new", "model", "local", "goal", "projects", "skills", "memory", "learn", "undo", "status", "compress", "branch", "cron", "kanban", "help" })
         {
-            if (_current.Remote && name is "learn" or "undo" or "projects") continue;
+            if (_current.Remote && name is "learn" or "projects" or "local") continue;
             commands.Add(("/" + name, () => Run(() => SlashAsync(_current, "/" + name))));
         }
+        if (!_current.Remote) commands.Add(("Pause or resume work…", () => Run(ManageDispatchAsync)));
         if (!_current.Remote && _host.Settings.Allows(Toolset.Skills))
             foreach (var skill in _host.Library.Skills.List().Take(8))
                 commands.Add(("/" + skill.Name, () => InsertSkill(skill.Name)));
@@ -133,8 +152,30 @@ public sealed partial class MainWindow
         string[] fields = text.Split((char[]?)null, 2, StringSplitOptions.RemoveEmptyEntries);
         string command = fields[0].ToLowerInvariant();
         string? value = fields.Length > 1 ? fields[1] : null;
+        if (!chat.Remote && command == "/retry" && HoldNewWork(chat)) return true;
+        if (chat.RunsLocalModel && (value != null || command is not ("/new" or "/local" or "/help" or "/status")))
+        {
+            chat.Warning = "Use /help, /status, /pause, /new or /local here. Start with // to send a literal slash.";
+            return true;
+        }
         if (chat.Draft.Trim() == text || chat.Draft == "/") chat.Draft = "";
-        if (chat.Remote && command is not ("/new" or "/reset" or "/settings" or "/help" or "/learn" or "/checkpoints" or "/undo" or "/sources" or "/context" or "/ctx"))
+        if (chat.Remote && command == "/retry")
+        {
+            if (value != null) throw new ArgumentException("Use /retry without arguments.");
+            await RewindGatewayAsync(chat, new(-1, false), retry: true);
+            return true;
+        }
+        if (command is "/undo" or "/rewind")
+        {
+            await RewindAsync(chat, RewindCommand.Parse(command, value));
+            return true;
+        }
+        if (chat.Remote && command is "/controls" or "/goal" or "/subgoal" or "/loop" or "/heartbeat")
+        {
+            await RemoteAutomationAsync(chat, command, value, text);
+            return true;
+        }
+        if (chat.Remote && command is not ("/new" or "/reset" or "/settings" or "/help" or "/learn" or "/checkpoints" or "/rollback" or "/sources" or "/context" or "/ctx" or "/inbox" or "/activity"))
         {
             await GatewayCommandAsync(text);
             return true;
@@ -142,6 +183,7 @@ public sealed partial class MainWindow
         switch (command)
         {
             case "/new": case "/reset": case "/clear": await FreshAsync(); break;
+            case "/local": await ManageLocalModelAsync(); break;
             case "/help": await HelpAsync(); break;
             case "/status": case "/usage": await UsageAsync(); break;
             case "/context": case "/ctx": await ContextWindowAsync(); break;
@@ -161,7 +203,12 @@ public sealed partial class MainWindow
                 if (value == null) await ChooseModelAsync();
                 else
                 {
-                    if (chat.Id is { } id) _host.Store.SetModel(id, value);
+                    if (chat.Id is { } id)
+                    {
+                        var choice = _host.ReviewProvider(id);
+                        if (choice.NeedsConfirmation) { await ChooseModelAsync(); break; }
+                        _host.ChooseChatModel(choice, value);
+                    }
                     chat.Model = value;
                 }
                 break;
@@ -170,12 +217,14 @@ public sealed partial class MainWindow
             case "/memory": await MemoryAsync(); break;
             case "/soul": await IdentityAsync(this); break;
             case "/activity": case "/processes": await ShowActivityAsync(); break;
+            case "/goal": case "/subgoal": await GoalCommandAsync(chat, command, value); break;
+            case "/loop": await LoopCommandAsync(chat, value); break;
             case "/messaging": await MessagingAsync(); break;
             case "/api": case "/webhooks": await LocalApiAsync(); break;
             case "/learn": await LearnAsync(value); break;
             case "/checkpoints": await CheckpointsAsync(false); break;
             case "/file-history": await FileHistoryAsync(value); break;
-            case "/undo": await CheckpointsAsync(true); break;
+            case "/rollback": await CheckpointsAsync(value != null, value); break;
             case "/cron": case "/routines": await RoutinesAsync(); break;
             case "/inbox": await InboxAsync(); break;
             case "/kanban": case "/board": await BoardAsync(); break;
@@ -184,10 +233,18 @@ public sealed partial class MainWindow
                 if (chat.Id != null) await BranchByIdAsync(chat.Id);
                 break;
             case "/retry":
-                var last = chat.Items.LastOrDefault(m => m.IsUser);
-                if (last == null) throw new InvalidOperationException("No message to retry.");
-                await BranchAsync(last.Source, true);
-                await SendAsync();
+                var store = _host.Store;
+                var prompt = chat.Id == null ? null : await Task.Run(() => store.LatestUserMessage(chat.Id), _lifetime.Token);
+                if (_current != chat || _host.Store != store || chat.Busy || chat.Removed) break;
+                if (prompt == null) throw new InvalidOperationException("No message to retry.");
+                var last = new ChatItem(prompt);
+                if (last.IsAutomaticPrompt) throw new InvalidOperationException("Review this goal or loop before resuming.");
+                if (last.HasWorkspaceContext)
+                {
+                    await RetryWorkspaceInputAsync(chat, prompt);
+                    break;
+                }
+                await RetryPromptAsync(chat, prompt);
                 break;
             case "/title": case "/rename":
                 if (chat.Id == null) throw new InvalidOperationException("Send a message before naming this chat.");
@@ -223,7 +280,7 @@ public sealed partial class MainWindow
                     finally { chat.Submitting = false; }
                     if (chat != _current || chat.Draft.Length > 0 || _closing) return true;
                     chat.Draft = $"Use the {name} skill.\n\n{guide}\n\n{value}";
-                    await SendAsync();
+                    await SendComposerAsync(false);
                 }
                 else
                 {
@@ -291,14 +348,26 @@ public sealed partial class MainWindow
         Shift+Enter        New line
         Ctrl+Enter         Send
         Esc                Close panel or stop
+        Esc Esc            Choose an earlier prompt
 
         On macOS, use Command in place of Ctrl.
 
-        /new  /model  /title  /status  /tools  /projects  /skin
+        /new  /model  /local  /title  /status  /tools  /projects  /skin
         /skills  /hub [query]  /memory  /cron  /inbox  /kanban  /messaging  /settings
-        /learn [focus]  /journey  /soul  /checkpoints  /file-history  /undo  /activity
+        /learn [focus]  /journey  /soul  /checkpoints  /file-history  /rollback [ID]  /activity
         /context  /compress [--preview] [--keep N | focus]  /insights [days]  /usage  /api  /webhooks
-        /branch  /retry  /split  /personality
+        /branch  /retry  /undo [N]  /rewind [N | fork N]  /split  /personality
+        /goal [OBJECTIVE]  /goal resume [N]  /subgoal add TEXT
+        /agents or /tasks  ·  inspect, steer or stop a subagent
+        /btw QUESTION  ·  ask separately about this conversation
+        /plan [TASK]  ·  prepare a read-only project plan, then review the Markdown
+        /q or /queue  ·  list follow-ups, add TEXT, edit N TEXT, rm N, move A B, clear
+        /q hold or /q drain  ·  hold or review the saved queue
+        /s or /steer TEXT  ·  add guidance to the current turn
+        /stop  ·  interrupt the current turn
+        /diff [working|staged|all|session] [--stat] [path]  ·  compare local changes
+        /pause [REASON]  /pause status  /pause off  ·  local agent
+        /loop [INTERVAL] TASK [--times N] [--until CONDITION]
         /recall [query]  /images  /sources  /export [json]  /backup  /restore  /help
 
         Start with a skill name, such as /code-review,
@@ -331,6 +400,7 @@ public sealed partial class MainWindow
     internal async Task AttachAsync()
     {
         RequireComposer();
+        if (_current.RunsLocalModel) throw new InvalidOperationException("The local model accepts text only.");
         if (_current.IsGroup) throw new InvalidOperationException("Group chats currently support text messages only.");
         var files = await StorageProvider.OpenFilePickerAsync(new() { Title = "Attach documents, text or images", AllowMultiple = true });
         await AddAttachmentsAsync(files);
@@ -340,6 +410,7 @@ public sealed partial class MainWindow
     {
         RequireComposer();
         var chat = _current;
+        if (chat.RunsLocalModel) throw new InvalidOperationException("The local model accepts text only.");
         if (chat.IsGroup) throw new InvalidOperationException("Group chats currently support text messages only.");
         foreach (var file in files)
         {
@@ -384,6 +455,7 @@ public sealed partial class MainWindow
 
     internal async Task<bool> PickProjectAsync()
     {
+        if (_current.RunsLocalModel) throw new InvalidOperationException("Start a separate chat to work with a project.");
         if (_current.Remote) throw new InvalidOperationException("The gateway owns this workspace.");
         var folders = await StorageProvider.OpenFolderPickerAsync(new() { Title = "Choose a project folder" });
         if (folders.FirstOrDefault()?.TryGetLocalPath() is not { } path) return false;

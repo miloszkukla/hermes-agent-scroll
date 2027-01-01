@@ -123,7 +123,8 @@ public sealed partial class WindowTests
         window.CurrentChat.Draft = "A question before setup";
         var send = window.SendAsync();
         var sheet = await ModalAsync(window);
-        Assert.Equal("Settings · Hermes", sheet.Title);
+        Assert.Equal("Set up a model · Hermes", sheet.Title);
+        Frame(sheet, "model-setup");
         Click(sheet.Cancel);
         await send;
         Assert.Equal("A question before setup", window.CurrentChat.Draft);

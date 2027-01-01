@@ -7,6 +7,7 @@ using Avalonia.Interactivity;
 using Avalonia.Platform.Storage;
 using Avalonia.Threading;
 using Hermes.Application;
+using Hermes.Context;
 using Hermes.Core;
 using Hermes.Desktop.ViewModels;
 using Hermes.Runtime;
@@ -61,29 +62,35 @@ public sealed partial class MainWindow
         }
         if (_gateway is { } gateway)
         {
-            var snapshot = await gateway.ResumeAsync(id, _lifetime.Token);
-            if (request != _openRequest || gateway != _gateway) return;
-            Select(Apply(snapshot));
+            var mounted = await MountChatAsync(gateway, id, () => request == _openRequest);
+            if (mounted == null || request != _openRequest || gateway != _gateway) return;
+            Select(mounted);
         }
         else
         {
             var host = _host;
-            if (!_open.TryGetValue(id, out var chat) || !chat.Busy && !chat.Submitting)
+            if (!_open.TryGetValue(id, out var chat) || !chat.Busy && !chat.Submitting && !chat.DraftConflict)
             {
                 var old = chat;
-                var (info, rows) = await Task.Run(() =>
-                    (host.Store.Get(id) ?? throw new KeyNotFoundException("The selected conversation is unavailable."),
-                     host.Store.Messages(id)));
+                var snapshot = await Task.Run(() => host.Store.HistoryPage(id, token: _lifetime.Token) ??
+                    throw new KeyNotFoundException("The selected conversation is unavailable."));
                 if (request != _openRequest || host != _host) return;
+                var info = snapshot.Session;
+                var local = _ownedModel?.SessionId == id ? _ownedModel : null;
                 chat = new ChatViewModel
                 {
                     Id = id, Title = info.Title, Model = info.Model ?? host.Settings.Model, Workspace = info.Workspace,
                     ApiManaged = info.ApiManaged, CanPost = !info.ApiManaged,
+                    Goal = info.ApiManaged ? null : host.CurrentGoal(id),
+                    Loop = info.ApiManaged ? null : host.CurrentLoop(id),
+                    LocalModel = local,
+                    NeedsProviderReview = local == null && !info.ApiManaged && host.ReviewProvider(id).NeedsConfirmation,
                     Draft = info.Draft, Archived = info.Archived, InputTokens = info.InputTokens, OutputTokens = info.OutputTokens
                 };
                 if (old != null)
                     foreach (var file in old.Files) chat.Files.Add(file);
-                chat.Load(rows);
+                chat.LoadWindow(snapshot);
+                ShowOwnership(chat, host.ChatInUse(id));
                 ReloadLocalQueue(chat);
                 _open[id] = chat;
             }
@@ -93,16 +100,23 @@ public sealed partial class MainWindow
         // Keep in-flight conversations and pending attachments alive while inactive. Reopen
         // regular local histories from SQLite so CLI changes are visible after navigation.
         foreach (var pair in _open.ToArray())
-            if (pair.Key != id && pair.Value != OtherPane?.DataContext && !pair.Value.Remote && !pair.Value.Busy && !pair.Value.Submitting && pair.Value.Files.Count == 0)
+            if (pair.Key != id && pair.Value != OtherPane?.DataContext && !pair.Value.Remote && !pair.Value.Busy && !pair.Value.Submitting && !pair.Value.DraftConflict && pair.Value.Files.Count == 0)
                 _open.Remove(pair.Key);
         await RefreshAsync();
     }
 
-    internal async Task SendAsync()
+    internal Task SendAsync() => SendComposerAsync();
+
+    private async Task SendComposerAsync(bool expandReferences = true, string? payload = null)
     {
         var chat = _current;
+        if (payload == null && !chat.Submitting && chat.HasComposer && IsOperatorCommand(chat.Draft))
+        {
+            await OperatorCommandAsync(chat);
+            return;
+        }
         if (chat.Busy || chat.Archived || chat.Submitting || !chat.CanPost) return;
-        var text = chat.Draft.Trim();
+        var text = payload ?? chat.Draft.Trim();
         if (text.Length == 0 && chat.Files.Count == 0) return;
         chat.Warning = null;
         if (chat.RoomId is { } roomId)
@@ -110,49 +124,92 @@ public sealed partial class MainWindow
             await SendGroupAsync(_rooms[roomId], text);
             return;
         }
-        if (text.StartsWith('/') && await SlashAsync(chat, text)) return;
+        if (payload == null && text.StartsWith("//", StringComparison.Ordinal)) text = text[1..];
+        else if (payload == null && text.StartsWith('/') && await SlashAsync(chat, text)) return;
         if (chat.Remote)
         {
             await SubmitRemoteAsync(chat, text);
             return;
         }
+        if (HoldNewWork(chat)) return;
         if (chat.LocalQueue.Count != 0)
         {
             chat.Warning = "Review the held queue before sending another message. Your draft was kept.";
             return;
         }
+        if (chat.RunsLocalModel)
+        {
+            if (chat.Files.Count != 0) throw new InvalidOperationException("Remove attachments before sending to a local text model.");
+            await RunLocalTurnsAsync(chat, new ChatMessage("user", text), chat.Draft);
+            return;
+        }
         if (string.IsNullOrWhiteSpace(chat.Model))
         {
-            if (!await SettingsAsync() || _current != chat || string.IsNullOrWhiteSpace(chat.Model)) return;
+            await SetUpModelAsync();
+            return;
         }
         var host = _host;
+        if (chat.Id is { } existing && host.ReviewProvider(existing).NeedsConfirmation)
+        {
+            chat.NeedsProviderReview = true;
+            await ChooseModelAsync();
+            return;
+        }
         host.ValidateModel(chat.Model);
         var files = chat.Files.ToArray();
         var originalDraft = chat.Draft;
+        ReviewedWorkspaceInput? review = null;
+        if (expandReferences && WorkspaceReferences.HasReferences(text))
+        {
+            chat.Submitting = true;
+            try
+            {
+                review = await ReviewInputAsync(chat, text, "Send snapshot");
+                if (review == null) return;
+                if (chat.Draft != originalDraft || !chat.Files.SequenceEqual(files) || chat.Busy || chat.LocalQueue.Count != 0)
+                    throw new InvalidOperationException("The message changed. Review the selected files again.");
+                text = review.Message;
+            }
+            finally { chat.Submitting = false; }
+        }
+        if (review != null && HoldNewWork(chat) || !PrepareLocalChat(chat)) return;
+        await RunLocalTurnsAsync(chat, new ChatMessage("user", text, Attachments: files), originalDraft, workspaceInput: review);
+    }
+
+    private bool PrepareLocalChat(ChatViewModel chat, string? title = null)
+    {
+        var host = _host;
+        var originalDraft = chat.Draft;
         if (chat.Id == null)
         {
-            var row = host.CreateChat(workspace: chat.Workspace, model: chat.Model);
+            var row = host.CreateChat(title, chat.Workspace, chat.Model);
             chat.Id = row.Id;
+            chat.Title = row.Title;
             if (_personalities.Remove("", out var personality)) _personalities[row.Id] = personality;
             _open[row.Id] = chat;
             AdoptDraftTab(chat);
             _fresh = null;
-            host.Store.SaveDraft(row.Id, originalDraft);
+            if (!host.Store.TrySaveDraft(row.Id, "", originalDraft))
+                throw new InvalidOperationException(DraftChangedElsewhere);
             FreshDraft.Retire(host.Profile, chat.SavedText);
             chat.SavedText = originalDraft;
             Remember(row.Id);
         }
-        await RunLocalTurnsAsync(chat, new ChatMessage("user", text, Attachments: files), originalDraft);
+        else if (!TrySaveEditor(chat)) return false;
+        return true;
     }
 
-    private async Task<bool> SendLocalTurnAsync(ChatViewModel chat, ChatMessage input, string? originalDraft,
-        QueueClaim? queued, Preferences? settings, CancellationToken token)
+    private async Task<bool> SendLocalTurnAsync(ChatViewModel chat, ChatMessage? input, string? originalDraft,
+        QueueClaim? queued, Preferences? settings, CancellationToken token, SessionGoal? goal = null, int? additionalTurns = null,
+        SessionLoop? loop = null, ReviewedWorkspaceInput? workspaceInput = null)
     {
         var host = _host;
         var id = chat.Id!;
-        using var steering = new TurnSteering();
+        var local = chat.LocalModel;
+        using var steering = local == null && goal == null && loop == null ? new TurnSteering() : null;
         chat.Steering = steering;
-        chat.Activity = "Thinking…";
+        chat.Activity = loop != null ? "Review loop…" : goal == null ? "Thinking…" : "Review goal…";
+        chat.ShowLatest();
         chat.Following = true;
         var pending = new ConcurrentQueue<object>();
         bool accepted = false;
@@ -174,17 +231,48 @@ public sealed partial class MainWindow
                     chat.AddUsage(tokens);
                     continue;
                 }
+                if (item is GoalProgress step)
+                {
+                    chat.Goal = step.Goal;
+                    chat.Activity = step.Phase switch
+                    {
+                        GoalPhase.Checking => "Checking goal…",
+                        GoalPhase.Acting => $"Goal turn {step.Goal.TurnsUsed} of {step.Goal.MaxTurns}",
+                        _ => ""
+                    };
+                    continue;
+                }
+                if (item is LoopProgress tick)
+                {
+                    chat.Loop = tick.Loop;
+                    chat.Activity = tick.Phase switch
+                    {
+                        LoopPhase.Waiting => $"Next check at {tick.Loop.NextDueAt?.LocalDateTime:HH:mm:ss}",
+                        LoopPhase.Checking => "Evaluating stop condition…",
+                        LoopPhase.Acting => $"Check {tick.Loop.TicksUsed} of {tick.Loop.MaxTicks}",
+                        _ => ""
+                    };
+                    continue;
+                }
                 var message = (ChatMessage)item;
                 if (message.Role == "user" && !accepted)
                 {
                     accepted = true;
-                    chat.CanSteer = true;
+                    chat.CanSteer = steering != null;
+                    if (queued != null && chat.QueuePermit is { } permit && permit.Ids.FirstOrDefault() == queued.InputId)
+                        permit.Ids.RemoveAt(0);
                     if (originalDraft != null)
                     {
                         if (chat.Draft == originalDraft) chat.Draft = "";
-                        foreach (var file in input.Attachments ?? []) chat.Files.Remove(file);
-                        host.Store.SaveDraft(id, chat.Draft);
-                        chat.SavedText = chat.Draft;
+                        foreach (var file in input?.Attachments ?? []) chat.Files.Remove(file);
+                        if (!SideDraft(chat.Draft) && !TrySaveEditor(chat) && chat.Draft.Length == 0)
+                        {
+                            // Another client wrote a new draft after we submitted this message.
+                            // Keep it on disk without repopulating a just-cleared composer.
+                            chat.SavedText = "";
+                            chat.Warning = "Sent. Another window saved a different draft. Reopen this chat to load it.";
+                            chat.DraftConflict = false;
+                        }
                     }
                     ReloadLocalQueue(chat);
                     chat.Title = host.Store.Get(id)?.Title ?? chat.Title;
@@ -218,9 +306,31 @@ public sealed partial class MainWindow
                 (question, token) => AskAsync(chat, question, token), pending.Enqueue,
                 message => Dispatcher.UIThread.Post(() => chat.Warning = message), steering, Personality: PersonalityFor(chat))
             {
-                OfferFallbacks = true,
+                WorkspaceInput = workspaceInput,
+                OfferFallbacks = workspaceInput == null && (input == null || !AttachedContext.IsExpanded(input.Content)),
                 Desktop = (request, ct) => OnDispatcherAsync(() => ApplyDesktopRequestAsync(chat, request, ct), ct)
             };
+            if (local != null)
+            {
+                if (goal != null || loop != null || queued != null || input == null || workspaceInput != null)
+                    throw new InvalidOperationException("The local model accepts direct text messages only.");
+                await Task.Run(() => local.SendAsync(input.Content, callbacks, token), token);
+                return false;
+            }
+            if (goal != null)
+            {
+                var result = await Task.Run(() => host.RunGoalAsync(id, goal.Revision, callbacks, token,
+                    pending.Enqueue, additionalTurns), token);
+                if (result == null) chat.Warning = "Goal paused. No turn started.";
+                return false;
+            }
+            if (loop != null)
+            {
+                var result = await Task.Run(() => host.RunLoopAsync(id, loop.Revision, callbacks, token, pending.Enqueue), token);
+                if (result == null) chat.Warning = "Loop paused. No check started.";
+                return false;
+            }
+            ArgumentNullException.ThrowIfNull(input);
             var answer = await Task.Run(() => host.SendAsync(id, input.Content, callbacks, input.Attachments, token,
                 expectedSettings: settings, queued: queued), token);
             return !answer.IsError && !token.IsCancellationRequested;
@@ -243,9 +353,13 @@ public sealed partial class MainWindow
             await _gateway.StopGroupAsync(room, _lifetime.Token);
             RefreshActiveGroup();
         }
-        else if (_current.Remote && _gateway != null && _current.Id is { } id)
-            await _gateway.InterruptAsync(id, _lifetime.Token);
-        else _current.Turn?.Cancel();
+        else if (_current.Remote && _gateway != null && _current.Id != null)
+            await StopGatewayTurnAsync(_current);
+        else
+        {
+            _current.QueuePermit = null;
+            _current.Turn?.Cancel();
+        }
     }
 
     private void ChatMenu(object? sender, RoutedEventArgs e)
@@ -298,13 +412,12 @@ public sealed partial class MainWindow
             actions.Add(("Export JSON backup", () => Run(() => ExportAsync(id, true))));
             if (id == _current.Id && _host.Checkpoints(id).Count > 0)
                 actions.Add(("File checkpoints", () => Run(() => CheckpointsAsync(false))));
-            if (_open.GetValueOrDefault(id)?.Busy != true)
+            if (_ownedModel?.SessionId != id && _open.GetValueOrDefault(id) is not ({ Busy: true } or { WorkingElsewhere: true }))
             {
                 actions.Add((row.Archived ? "Restore chat" : "Archive", () => Run(async () =>
                 {
-                    _host.Store.Archive(id, !row.Archived);
+                    _host.ArchiveChat(id, !row.Archived);
                     ForgetTab(id);
-                    if (!row.Archived) _host.ReleaseChat(id);
                     if (_current.Id == id) await FreshAsync();
                     else await RefreshAsync();
                 })));
@@ -312,6 +425,12 @@ public sealed partial class MainWindow
                 {
                     if (!await ConfirmAsync("Delete chat", $"Delete “{row.Title}”, its local history and any queued messages? This cannot be undone.", "Delete")) return;
                     _host.DeleteChat(id);
+                    if (_open.TryGetValue(id, out var deleted))
+                    {
+                        deleted.SavedText = deleted.Draft = "";
+                        deleted.DraftConflict = false;
+                        deleted.Files.Clear();
+                    }
                     SavedInputs.Remove(_host.Profile, "local", "chat", id);
                     _open.Remove(id);
                     ForgetTab(id);
@@ -338,7 +457,7 @@ public sealed partial class MainWindow
     internal void RestoreChat() => Run(async () =>
     {
         if (_current.Id is not { } id || _current.Remote) return;
-        _host.Store.Archive(id, false);
+        _host.ArchiveChat(id, false);
         _showArchived = false;
         await OpenAsync(id);
     });
@@ -348,24 +467,25 @@ public sealed partial class MainWindow
 
     internal async Task BranchByIdAsync(string id, ChatMessage? message = null, bool edit = false)
     {
+        if (edit && message != null && _gateway == null)
+        {
+            if (id != _current.Id) throw new InvalidOperationException("Reopen the original conversation before editing a prompt.");
+            await EditPromptAsync(_current, message);
+            return;
+        }
         string branch;
         if (_gateway != null)
         {
             if (edit) throw new InvalidOperationException("Use Branch from here on the previous gateway response.");
-            if (!_open.ContainsKey(id)) await _gateway.ResumeAsync(id, _lifetime.Token);
+            if (!_open.ContainsKey(id)) await _gateway.ResumeRecentAsync(id, cancellationToken: _lifetime.Token);
             branch = await _gateway.BranchAsync(id, throughMessageId: message?.Sequence > 0 ? message.Sequence : null,
                 cancellationToken: _lifetime.Token);
         }
         else
         {
-            var child = edit && message != null ? _host.Store.BranchBefore(id, message.Sequence)
-                : _host.Store.Branch(id, message?.Sequence);
-            branch = child.Id;
-            if (edit && message != null) _host.Store.SaveDraft(branch, message.Content);
+            branch = _host.Store.Branch(id, message?.Sequence).Id;
         }
         await OpenAsync(branch);
-        if (edit && message?.Attachments != null)
-            foreach (var attachment in message.Attachments) _current.Files.Add(attachment);
     }
 
     private void ToggleArchive(object? sender, RoutedEventArgs e)

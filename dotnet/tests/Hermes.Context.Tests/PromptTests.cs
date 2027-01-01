@@ -44,6 +44,57 @@ public sealed class PromptTests : IDisposable
     }
 
     [Fact]
+    public void IdentityOmitsOnlyTheRetiredRosterAndLeavesTheProfileFileUntouched()
+    {
+        const string text = "My identity.\r\n~~~\r\n## Messaging other agents\r\nExample.\r\n~~~\r\n" +
+            "## Messaging other agents\r\nObsolete roster.\r\n### Notes\r\nRetired.\r\n## Style\r\nBe direct.";
+        var path = Write("SOUL.md", text);
+        var prompt = SystemPromptBuilder.Build(null, home: _root);
+        Assert.StartsWith("My identity.", prompt);
+        Assert.Contains("Example.", prompt);
+        Assert.Contains("## Style\r\nBe direct.", prompt);
+        Assert.DoesNotContain("Obsolete", prompt);
+        Assert.DoesNotContain("Retired", prompt);
+        Assert.Equal(text, File.ReadAllText(path));
+        Write("SOUL.md", "## Messaging other agents\nOld protocol.");
+        Assert.StartsWith(SystemPromptBuilder.DefaultIdentity, SystemPromptBuilder.Build(null, home: _root));
+    }
+
+    [Fact]
+    public void TruncatedFilesNameMissingSectionsButIgnoreCodeFencesAndCapTheIndex()
+    {
+        Write("AGENTS.md", new string('x', 16_000) + "\n## Review the generated output\n~~~sh\n# misleading heading\n~~~\n" +
+            string.Join('\n', Enumerable.Range(1, 25).Select(n => $"## Part {n}")) + "\n" + new string('y', 12_000));
+        var result = SystemPromptBuilder.LoadProjectContext(_root);
+        Assert.Contains("Omitted sections include Review the generated output", result);
+        Assert.Contains("Part 14", result);
+        Assert.DoesNotContain("Part 15", result);
+        Assert.DoesNotContain("misleading heading", result);
+        Assert.True(result.Length <= 20_000);
+    }
+
+    [Fact]
+    public void GuidanceUsesOnlyCurrentToolsAndNotesAndRetainsTheOriginalDate()
+    {
+        var opening = SystemPromptBuilder.Build(null, systemPrompt: "Keep these rules.\n\n# Tool guidance\n\nEarlier heading.",
+            startedAt: DateTimeOffset.UnixEpoch, tools: [new("terminal", "", "{}"), new("memory", "", "{}")]);
+        Assert.Contains("Use terminal", opening);
+        Assert.DoesNotContain("session_search", opening);
+        var limited = SystemPromptBuilder.WithLiveContext(opening, [new("session_search", "", "{}")], "Updated note.");
+        Assert.Contains("Earlier heading.", limited);
+        Assert.Contains("session_search", limited);
+        Assert.DoesNotContain("Use terminal", limited);
+        Assert.DoesNotContain("Use memory", limited);
+        Assert.Contains("# Memory\n\nUpdated note.", limited);
+        Assert.EndsWith("Thursday, January 01, 1970 (UTC+00:00)", limited);
+        var chat = SystemPromptBuilder.WithLiveContext(opening, [], null);
+        Assert.Contains("No tools are available", chat);
+        Assert.DoesNotContain("Updated note.", chat);
+        Assert.DoesNotContain("Use memory", chat);
+        Assert.Equal("foreign", SystemPromptBuilder.WithLiveContext("foreign", [], "Never inserted."));
+    }
+
+    [Fact]
     public void NoParentContextOutsideGitOrWhenDisabled()
     {
         Write("AGENTS.md", "Out of scope");

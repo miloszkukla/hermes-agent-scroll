@@ -10,6 +10,8 @@ dotnet publish src/Hermes.Cli -c Release -o ./publish/cli
 
 Examples below use `hermes-dotnet`. Substitute the published path, `hermes-dotnet.exe` on Windows, or `dotnet run --project src/Hermes.Cli --`. For scripts, use the published command so SDK build messages stay out of JSON output.
 
+Use [`local inspect` and `local chat`](LocalTerminal.md) for a GGUF file and a trusted local `llama-server` executable. This separate text-only chat leaves file references literal and disables provider fallback.
+
 ## Open Hermes Desktop
 
 The `desktop` command opens the Avalonia app. `gui` is an alias. Published installations need adjacent `cli` and `desktop` directories. For a source build, build both projects in the same configuration and for the same runtime.
@@ -56,10 +58,24 @@ hermes-dotnet chat --skills check-build --in ./project
 
 Use `--query-file -` to explicitly read stdin. Repeat `--attach` for up to five files. Each image can be up to 5 MiB and must be PNG, JPEG, GIF or WebP. UTF-8 text files can be up to 256 KiB. Enable `--vision` for an image-capable model. Repeat `-s` or `--skills` to include multiple local guides with the first question. To pass an option value that starts with a dash, use `--query=-example`.
 
+### Pause new work
+
+Use `hermes-dotnet pause --reason "Reviewing changes"` to hold new work in the current profile. Check `hermes-dotnet pause status` and lift the pause with `hermes-dotnet resume`. Add `--all` to pause or resume the shared home. See [scope, held prompts and active turns](TerminalPause.md).
+
 ### Interactive commands
+
+For a private `chat` session with a selected workspace, type `Review @file:README.md:1-20` or `List @folder:src/`. Use Tab to complete paths. Review the exact excerpt and provider before sending. If you decline, the editor restores your question. In a plain terminal use `/draft`. See [terminal references](TerminalReferences.md) for what stays literal.
 
 | Commands | Effect |
 | --- | --- |
+| `/activity` | Read the latest saved task list for this chat, including a plan from a previous session. |
+| `/plan [TASK]` | [Draft a project plan](TerminalPlan.md) and decide whether to save the Markdown. |
+| `/q`, `/q TEXT`, `/q drain` | [Inspect, edit and review](TerminalQueue.md) pending prompts. Leave chat with `/quit` or `/exit`. |
+| `/s TEXT`, `/stop` | Guide the current turn or interrupt it and hold pending private messages. |
+| `/diff [SCOPE] [--stat] [PATH ...]` | [Compare working, staged, all or session changes](GitChanges.md) on this device. |
+| `/pause [REASON]`, `/pause status`, `/pause off` | Hold, inspect or resume new work on the local profile. |
+| `/goal`, `/goal set TEXT`, `/goal resume [N]`, `/subgoal add TEXT` | Inspect, save or run a [bounded goal](Goals.md) with optional success criteria. |
+| `/loop`, `/loop [INTERVAL] TASK [--times N] [--later] [--until CONDITION]` | View or review [recurring checks](Goals.md#check-for-a-change). Ctrl+C pauses the local timer. |
 | `/new [TITLE]`, `/reset [TITLE]`, `/clear` | Start another chat in the same workspace. `/clear` also clears the interactive terminal screen. |
 | `/resume [ID]`, `/sessions`, `/history`, `/search WORDS` | Select or inspect a chat. |
 | `/recall [QUERY]`, `/recall @session:PROFILE/ID [#MESSAGE]` | Find and inspect earlier conversations locally. |
@@ -69,8 +85,9 @@ Use `--query-file -` to explicitly read stdin. Repeat `--attach` for up to five 
 | `/usage`, `/export [FILE]` | Check recorded totals or export history. |
 | `/context [all]`, `/ctx [all]` | Estimate the active prompt, tool schemas, output reserve and remaining room. |
 | `/insights [N]`, `/insights --days N` | Summarize recent activity and metered requests in this profile. |
-| `/checkpoints`, `/undo [ID]` | Inspect in-memory edit snapshots or ask to restore the most recent or selected edit. |
-| `/file-history [PATH]`, `/diff ID PATH`, `/save-version ID PATH --as NEW_PATH` | Review a file change locally or request a new copy of its earlier contents. |
+| `/undo [N]`, `/rewind [N]`, `/rewind fork N` | [Return to an earlier prompt](TerminalRewind.md). Undo counts from the end. Rewind numbers from the beginning. |
+| `/checkpoints`, `/rollback [ID]` | Inspect in-memory file snapshots or ask to restore the most recent or selected edit. |
+| `/file-history [PATH]`, `/checkpoint-diff ID PATH`, `/save-version ID PATH --as NEW_PATH` | Review a file change locally or request a new copy of its earlier contents. |
 | `/learn [FOCUS]` | Ask the model to review the current conversation and propose reusable lessons. |
 | `/journey [--include-memory]` | Show this profile's local learning timeline. |
 | `/inbox [RUN_ID]` | Inspect routine results without changing read flags. |
@@ -115,9 +132,9 @@ After an approved edit, use `/file-history` in the same interactive chat to find
 
 ```text
 /file-history notes/Release plan.md
-/diff latest notes/Release plan.md
-/diff --before latest notes/Release plan.md
-/diff --after latest notes/Release plan.md
+/checkpoint-diff latest notes/Release plan.md
+/checkpoint-diff --before latest notes/Release plan.md
+/checkpoint-diff --after latest notes/Release plan.md
 /save-version latest notes/Release plan.md --as notes/Earlier plan.md
 ```
 
@@ -151,7 +168,7 @@ hermes-dotnet project sessions release
 hermes-dotnet project sessions release "release notes" --archived --json
 ```
 
-`--project` uses the primary folder unless you specify a registered path with `--folder` or a unique member label with `--label`. You can use the same options with `tools`. A resumed conversation must match that folder. For a directory chosen directly, use `--workspace DIR` on its own. Named project selection applies to local chats. The profile's workspace stays unchanged.
+`--project` uses the primary folder unless you specify a registered path with `--folder` or a unique member label with `--label`. You can use the same options with `tools`. A resumed conversation must match that folder. For a directory chosen directly, use `--workspace DIR` on its own. Named project selection applies to ordinary `chat` sessions on this device. The profile's workspace stays unchanged.
 
 Use `project use` to change the default workspace for the profile. `project create ... --use` also saves the new project's primary folder. A star in the project list marks a project containing the current default folder.
 
@@ -200,7 +217,11 @@ Chat flags such as `--provider`, `--model`, `--base-url`, `--reasoning`, `--cont
 
 The runtime combines duplicate calls within a round, detects repeated calls with unchanged results and warns the model about short repeating cycles. After five failed attempts or five unchanged reads it can decline an identical request while allowing other work to continue. A successful edit resets the read checks. A read may run again if compaction removed its result. Web searches and delegation each have a separate limit of 50 calls per turn.
 
-Interactive local chat can offer up to three [fallback models](Fallbacks.md) when a request fails before generation begins. This setting starts off. Each switch requires permission to send the active conversation to the next provider.
+Use [`/btw QUESTION`](TerminalSideQuestions.md) to ask about recent conversation text without adding a turn. In the interactive terminal, `/btw --cancel` stops waiting for that separate answer.
+
+Use `/agents` or `/tasks` to review [parallel workers](TerminalWorkers.md). Ctrl+T toggles the live monitor during an interactive turn. The [subagent guide](Subagents.md) describes the approval, cost and storage boundaries.
+
+Interactive `chat` sessions can offer up to three [fallback models](Fallbacks.md) when a request fails before generation begins. This setting starts off. Each switch requires permission to send the active conversation to the next provider.
 
 ### Choose a model interactively
 
@@ -269,6 +290,18 @@ The allowed timeout is 1–600 seconds. The callback limit is 0–50. Set `maxTo
 
 ## Sessions and migration
 
+Inspect private work from another terminal using the same profile.
+
+```sh
+hermes-dotnet sessions plan ID
+hermes-dotnet sessions goal ID
+hermes-dotnet sessions goal ID pause
+hermes-dotnet sessions loop ID
+hermes-dotnet sessions loop ID pause
+```
+
+Use the chat ID in place of `ID`. Open the chat interactively to review a [goal or loop](Goals.md) before resuming.
+
 Use a full ID, unique ID prefix, exact title or `latest` for a native session. `-c` continues the latest active chat. `-r ID` resumes a specific chat. Session history and search operate within the selected profile.
 
 ```sh
@@ -279,6 +312,8 @@ hermes-dotnet sessions search "release"
 hermes-dotnet sessions rename SESSION_ID "Release 2"
 hermes-dotnet sessions pin SESSION_ID
 hermes-dotnet sessions branch SESSION_ID --through 5
+hermes-dotnet sessions model SESSION_ID --json
+hermes-dotnet sessions model SESSION_ID --model MODEL_ID
 hermes-dotnet sessions compress SESSION_ID "Retain the decisions"
 hermes-dotnet sessions archive SESSION_ID
 hermes-dotnet sessions list --archived
@@ -291,7 +326,9 @@ hermes-dotnet usage
 hermes-dotnet usage --from 2026-01-01 --through 2026-01-31 --json
 ```
 
-The `[API]` marker identifies conversations shared with API clients. Run `hermes-dotnet sessions branch SESSION_ID` and resume the returned ID to continue privately. The original conversation remains shared.
+The `[API]` marker identifies conversations shared with API clients. Run `hermes-dotnet sessions branch SESSION_ID` and use the returned ID to continue privately. The original conversation remains shared.
+
+`sessions model SESSION_ID` reports the proposed destination and whether a provider change requires confirmation. Select a model with `--model MODEL_ID` and review the prompt. Noninteractive use of this command requires `--yes` when changing providers. In a chat, use `/model MODEL_ID`. An imported history, restored history or private branch without a known provider also needs a first review. The choice sends no messages. An ordinary prompt’s `--model` or `--yes` cannot bypass this check.
 
 The [usage report](Usage.md) groups reported tokens by UTC date, model and session. Range boundaries are inclusive. All-time totals include older usage with no date. A date-filtered report excludes those tokens from totals and shows them separately. `--limit N` limits the text rows per section. The JSON report includes all rows.
 
@@ -545,6 +582,10 @@ hermes-dotnet --profile api setup --provider ollama --model MODEL_ID
 hermes-dotnet serve --port 8642
 hermes-dotnet gateway status --origin http://127.0.0.1:8642
 hermes-dotnet gateway list
+hermes-dotnet gateway inbox --limit 20 --json
+hermes-dotnet gateway read SESSION_ID
+hermes-dotnet gateway unread SESSION_ID
+hermes-dotnet gateway todos SESSION_ID --json
 hermes-dotnet gateway chat -z "Hello" --json
 hermes-dotnet gateway context SESSION_ID --json
 hermes-dotnet gateway chat --resume SESSION_ID
@@ -559,7 +600,11 @@ The API defaults to a dedicated profile with no workspace. Explicit `serve --wor
 
 To receive authenticated agent-to-agent requests, add `--a2a FILE` to `serve` or `gateway run`. Keep that file outside the approved workspace. Use a separate credential for each caller and follow the [agent-to-agent guide](A2A.md). The endpoint is disabled by default.
 
+`gateway inbox` accepts 1–200 results, default 50. Read status belongs to the gateway and is shared with its other clients. `gateway todos` and its `gateway plan` alias retrieve the task list without downloading the transcript or running the model. During a gateway chat, `/activity` shows the current task list. The original `/todos` command is forwarded.
+
 ### Remote gateways
+
+Use `gateway controls ID` with the same connection options as `gateway todos ID`. In a connected terminal, `/controls` reads the owner’s saved goal, recurring checks and heartbeat. The desktop can also [review changes on a compatible owner](Goals.md#connected-conversations).
 
 Use an HTTPS gateway URL including any deployment prefix. Loopback HTTP is supported for local testing. The server must issue one-use WebSocket tickets.
 

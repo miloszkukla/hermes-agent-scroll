@@ -14,8 +14,10 @@ internal static class Discovery
         {
             status = "ok", platform = "hermes-agent", model,
             model_configured = !string.IsNullOrWhiteSpace(host.Settings.Model),
+            dispatch_paused = host.Pause.IsPaused,
             uptime_seconds = (long)(DateTimeOffset.UtcNow - started).TotalSeconds,
             active_runs = turns.Active, max_concurrent_runs = TurnService.MaximumActive,
+            queued_runs = turns.PendingCount, max_pending_per_session = TurnService.MaximumPendingPerSession,
             scheduler = jobs.Scheduler.LastTickError == null ? "ok" : "degraded"
         });
         app.MapGet("/v1/models", () => new
@@ -45,13 +47,13 @@ internal static class Discovery
             {
                 chat_completions = true, chat_completions_streaming = true, responses_api = true,
                 responses_streaming = true, run_submission = true, run_status = true,
-                run_events_sse = true, run_cancel = true, run_stop = true,
+                run_events_sse = true, run_cancel = true, run_stop = true, run_if_busy = true,
                 runs_idempotency = new { supported = true, durable = true, retention_seconds = 86400 },
                 session_resources = true, session_chat = true, session_chat_streaming = true,
                 session_fork = true, session_model_lock = true, model_options = true, skills_api = true,
                 session_continuity_header = "X-Hermes-Session-Id", session_key_header = "X-Hermes-Session-Key",
                 jobs = true, signed_webhooks = webhooks, image_input = host.Settings.Vision, external_tools = false, runtime_overrides = false,
-                run_steer = false, run_approval_response = false, approval_events = false,
+                run_steer = true, run_approval_response = false, approval_events = false,
                 tool_progress_events = false, reasoning_streaming = false, cors = false
             },
             endpoints = new
@@ -61,7 +63,7 @@ internal static class Discovery
                 chat_completions = Post("/v1/chat/completions"), responses = Post("/v1/responses"),
                 runs = Post("/v1/runs"), run_status = Get("/v1/runs/{run_id}"),
                 run_events = Get("/v1/runs/{run_id}/events"), run_stop = Post("/v1/runs/{run_id}/stop"),
-                run_cancel = Post("/v1/runs/{run_id}/cancel"),
+                run_cancel = Post("/v1/runs/{run_id}/cancel"), run_steer = Post("/v1/runs/{run_id}/steer"),
                 skills = Get("/v1/skills"), toolsets = Get("/v1/toolsets"),
                 sessions = Get("/api/sessions"), session_create = Post("/api/sessions"),
                 session = Get("/api/sessions/{session_id}"),

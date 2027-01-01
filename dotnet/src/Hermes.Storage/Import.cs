@@ -12,7 +12,8 @@ public sealed partial class SessionStore
     private const int MaxMessages = 50_000;
     private const int MaxPayload = 64 * 1024 * 1024;
 
-    private sealed record Incoming(JsonElement Session, IEnumerable<JsonElement> Messages);
+    private readonly record struct ImportMessage(JsonElement Fields, DateTimeOffset? Earliest);
+    private sealed record Incoming(JsonElement Session, IEnumerable<ImportMessage> Messages);
 
     /// <summary>
     /// Accept a Hermes export or a plain array of chat messages. Imported text cannot
@@ -48,25 +49,21 @@ public sealed partial class SessionStore
         }
         if (values.Length == 0)
             throw new InvalidDataException("No conversations to import.");
+        if (values.Length > MaxMessages)
+            throw new InvalidDataException("Import at most 50,000 messages at once.");
         if (values.All(x => Field(x, "role").ValueKind == JsonValueKind.String))
             return [new Incoming(default, PortableMessages(values))];
+        int remaining = MaxMessages;
         return values.Select(item =>
         {
             var messages = Field(item, "messages");
             if (messages.ValueKind != JsonValueKind.Array)
                 throw new InvalidDataException("Each session must contain a messages array.");
+            remaining -= messages.GetArrayLength();
+            if (remaining < 0)
+                throw new InvalidDataException("Import at most 50,000 messages at once.");
             return new Incoming(item, PortableMessages(messages.EnumerateArray()));
         }).ToArray();
-    }
-
-    // A full Hermes export can carry both a compacted original and a live
-    // copy of the same turn. Preserve genuine repeats with distinct UIDs.
-    private static IEnumerable<JsonElement> PortableMessages(IEnumerable<JsonElement> messages)
-    {
-        var live = messages.Where(m => Flag(m, "active", true)).Select(m => String(m, "message_uid"))
-            .Where(uid => !string.IsNullOrEmpty(uid)).ToHashSet(StringComparer.Ordinal);
-        return live.Count == 0 ? messages : messages.Where(m =>
-            Flag(m, "active", true) || !Flag(m, "compacted") || !live.Contains(String(m, "message_uid")));
     }
 
     private IReadOnlyList<SessionInfo> Import(IEnumerable<Incoming> sessions, bool restoreWorkspace, bool streamed = false,
@@ -75,7 +72,6 @@ public sealed partial class SessionStore
         var ids = new Dictionary<string, string>(StringComparer.Ordinal);
         var parents = new Dictionary<string, string>(StringComparer.Ordinal);
         var imported = new List<string>();
-        int messages = 0;
         foreach (var incoming in sessions)
         {
             if (!streamed && imported.Count == MaxSessions)
@@ -97,8 +93,6 @@ public sealed partial class SessionStore
             foreach (var item in incoming.Messages)
             {
                 token.ThrowIfCancellationRequested();
-                if (!streamed && ++messages > MaxMessages)
-                    throw new InvalidDataException("Import at most 50,000 messages at once.");
                 if (ParseMessage(item, redact) is not { } entry)
                     continue;
                 var stored = InsertMessage(tx, target.Id, entry);
@@ -170,8 +164,9 @@ public sealed partial class SessionStore
         }
     }
 
-    private static StoredMessage? ParseMessage(JsonElement row, Func<string, string>? redact)
+    private static StoredMessage? ParseMessage(ImportMessage item, Func<string, string>? redact)
     {
+        var row = item.Fields;
         string? role = String(row, "role");
         if (role is "system" or "developer")
             return null;
@@ -196,7 +191,7 @@ public sealed partial class SessionStore
         string content = Content(Field(row, "content"), redact == null ? files : null);
         var message = new ChatMessage(role, content, Calls(Field(row, "tool_calls")),
             String(row, "tool_call_id"), String(row, "tool_name") ?? String(row, "name"),
-            Flag(row, "is_error"), Timestamp: Time(row, "timestamp"),
+            Flag(row, "is_error"), Timestamp: item.Earliest ?? Time(row, "timestamp"),
             Attachments: files.Count > 0 ? files.ToArray() : null,
             Reasoning: String(row, "reasoning") ?? String(row, "reasoning_content"));
         if (redact != null)

@@ -105,10 +105,13 @@ public sealed partial class MainWindow
         Log("Starting bots.");
         try
         {
-            var routes = new MessagingConversations(profile.Home, settings);
+            var pause = new DispatchPause(profile);
+            bool IsPaused() => pause.IsPaused;
+            var routes = new MessagingConversations(profile.Home, settings, isPaused: IsPaused);
             await Task.Run(() => MessagingHost.RunAsync(Path.Combine(profile.Home, "messaging.db"),
                 routes.CreateAsync, routes.RespondAsync, stop.Token, text => Dispatcher.UIThread.Post(() => Log(text)),
-                transcription: settings.Transcription, usage: routes.UsageAsync, control: routes.ControlAsync), stop.Token);
+                transcription: settings.Transcription, usage: routes.UsageAsync, control: routes.ControlAsync,
+                isPaused: IsPaused), stop.Token);
         }
         catch (OperationCanceledException) when (stop.IsCancellationRequested) { }
         catch (Exception ex)

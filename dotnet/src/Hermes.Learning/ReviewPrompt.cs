@@ -68,12 +68,20 @@ internal sealed record ReviewPrompt(IReadOnlyList<ChatMessage> Messages, string 
         var objective = Clean(focus ?? "", secrets, 400);
         var lines = new List<Line>();
         var includesUser = false;
+        var owner = latest;
         string Encode() => JsonSerializer.Serialize(new { focus = objective, signals = signals.Evidence, conversation = lines }, Json);
         var request = new ChatMessage("user", Encode());
         for (var index = history.Count - 1; index >= 0 && lines.Count < 20; index--)
         {
             token.ThrowIfCancellationRequested();
             var row = history[index];
+            // Skip the answer as well as its automatic prompt, even on a later manual review.
+            if (index < owner)
+            {
+                owner = index;
+                while (owner >= 0 && history[owner].Role != "user") owner--;
+            }
+            if (owner >= 0 && StandingGoalPrompt.IsAutomatic(history[owner].Content)) continue;
             if (row.Role is not ("user" or "assistant") || row.IsError || row.ToolCalls is { Count: > 0 } ||
                 ReviewSignals.IsSummary(row) || row.Role == "user" && !ReviewSignals.UserWrote(row))
                 continue;

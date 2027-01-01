@@ -138,8 +138,10 @@ public sealed class ContextCompressor
         var callback = force || DateTimeOffset.UtcNow >= _retryAt ? _summarize : null;
         if (callback == null && _preserveHistory)
             return unchanged;
+        // Optional recovery notes should leave room for a tool exchange before the next automatic trigger.
+        int recoveryRoom = force ? int.MaxValue : Math.Max(0, Threshold - (reduced - cost) - CompactionSummary.FrameTokens - 64);
         var (body, fallback) = await CompactionSummary.CreateAsync(middle, budget, InputWindow, focus,
-            callback, Policy.AbortOnSummaryFailure, KnownSecrets, cancellationToken).ConfigureAwait(false);
+            callback, Policy.AbortOnSummaryFailure, KnownSecrets, recoveryRoom, cancellationToken).ConfigureAwait(false);
         cancellationToken.ThrowIfCancellationRequested();
 
         if (callback != null && (body == null || fallback))

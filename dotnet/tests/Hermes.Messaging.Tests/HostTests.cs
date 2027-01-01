@@ -143,6 +143,28 @@ public sealed class HostTests : IDisposable
     }
 
     [Fact]
+    public async Task Paused_host_still_polls_and_answers_authorized_messages_without_starting_conversations()
+    {
+        using var ledger = new MessageLedger(Database);
+        using var handler = new Poller();
+        using var http = new HttpClient(handler);
+        using var stop = CancellationTokenSource.CreateLinkedTokenSource(Token);
+        var logs = new List<string>();
+        int creates = 0, calls = 0;
+        var run = MessagingHost.RunConfiguredAsync([Settings("telegram", "12")], ledger, http,
+            (_, _) => Task.FromResult("chat-" + ++creates), (_, _, _) => Task.FromResult("reply " + ++calls),
+            stop.Token, logs.Add, isPaused: () => true);
+        try { await Task.WhenAll(handler.Completed.Task, handler.Polling.Task).WaitAsync(TimeSpan.FromSeconds(15), Token); }
+        finally { await stop.CancelAsync(); }
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => run);
+        Assert.Equal(0, creates);
+        Assert.Equal(0, calls);
+        Assert.Equal([MessagingHost.PausedReply, "Connected. Hermes is paused.", MessagingHost.PausedReply], handler.Sent);
+        Assert.Equal(6, handler.Offset);
+        Assert.DoesNotContain("private", Assert.Single(logs));
+    }
+
+    [Fact]
     public async Task Host_rejects_bad_credentials_without_including_the_request_url_in_the_error()
     {
         using var ledger = new MessageLedger(Database);

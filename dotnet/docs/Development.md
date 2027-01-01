@@ -1,6 +1,6 @@
 # Working on the C# port
 
-Open `Hermes.slnx` with a .NET 11 SDK. The solution contains 29 application and library projects, 27 test projects and two executable process fixtures. Shared build settings live in `Directory.Build.props`. See the [build instructions](../README.md#build-and-test) and [verification guide](Verification.md).
+Open `Hermes.slnx` with a .NET 11 SDK. The solution contains 30 application and library projects, 28 test projects and three executable process fixtures. Shared build settings live in `Directory.Build.props`. See the [build instructions](../README.md#build-and-test) and [verification guide](Verification.md).
 
 ## Trace a message
 
@@ -20,6 +20,10 @@ All paths below are relative to `src/`.
 
 | Change | Entry points | Focused checks |
 | --- | --- | --- |
+| Earlier messages | `Hermes.Storage/TranscriptPages.cs`, `Hermes.Gateway/GatewayTranscript.cs`, `Hermes.Desktop/Views/TranscriptNavigation.cs` | Stable cursors, profile scope, body limits, read position and in-flight deltas |
+| Local workspace references | `Hermes.Application/WorkspaceReferences.cs`, `ReviewedWorkspaceInput.cs`, `Hermes.Desktop/Views/WorkspaceInputs.cs` | Immutable preview, canceled review, typed input, queue and retry |
+| Multi-turn tasks | `Hermes.Application/Automation.cs`, `Goals.cs`, `ChatLoops.cs`, `GoalJudge.cs`, `Hermes.Storage/GoalRuns.cs`, `LoopRuns.cs` | Ownership, cancellation, precharge, report evaluation and crash recovery |
+| Local CPU model | `Hermes.LocalModels`, `Hermes.Application/LocalModels.cs`, `Hermes.Desktop/Views/LocalModelSetup.cs` and `Hermes.Cli/LocalModelCommands.cs` | Bounded GGUF parsing, available memory, approval changes, process ownership, authenticated readiness, fail-closed routing and cleanup. |
 | Provider or model protocol | `Hermes.Runtime/IChatProvider.cs`, `HttpChatProvider.cs`, `ProviderRequest.cs` and `ProviderResponse.cs` | Streaming boundaries, fragmented tool arguments, usage, cancellation, error redaction and fallback before first output |
 | Tool | `Hermes.Core/Contracts.cs`, `Hermes.Tools/WorkspaceTools.cs`, `Hermes.Application/Toolsets.cs` and `TurnTools.cs` | Allowed and denied modes, absent approval callbacks, invalid arguments, direct and deferred calls |
 | Profile setting | `Hermes.Application/Profile.cs`, `AgentHost.cs`, `Hermes.Desktop/Views/Settings.cs` and `Hermes.Cli/SettingsCommands.cs` | Validation, old profiles, saving versus cancelling, temporary credentials and backup inclusion |
@@ -30,6 +34,8 @@ All paths below are relative to `src/`.
 To extend a tool, check how the catalog is constructed and how a call is executed. Hiding a schema alone does not enforce a permission boundary. Include the relevant surfaces in tests, especially when a feature is also reachable from a delegated, scheduled, API or messaging turn.
 
 ## Fast iteration
+
+On Linux with the util-linux `script` command, use `dotnet run --file scripts/CheckGoalRecovery.cs -- PATH_TO_HERMES_CLI` to stop a disposable client during an approved tool and during a goal evaluation. The harness uses a local model fixture. It checks that status and restart do not replay work, then verifies a new approval for resume.
 
 Build the client you are working on, then run its targeted suite. Avoid mixing a Debug restore with a Release build using `--no-restore` because the Avalonia debugger dependency is conditional.
 

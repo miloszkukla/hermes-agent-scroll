@@ -1,5 +1,6 @@
 using System.Text.Json;
 using System.Text.RegularExpressions;
+using Hermes.Context;
 using Hermes.Core;
 
 namespace Hermes.Learning;
@@ -25,6 +26,7 @@ public sealed record ReviewSignals(
         ArgumentOutOfRangeException.ThrowIfNegative(skillInterval);
         int userTurns = 0, iterations = 0, allUsers = 0, lastUser = -1;
         var compacted = false;
+        var automatic = false;
         for (var index = 0; index < history.Count; index++)
         {
             var row = history[index];
@@ -37,6 +39,7 @@ public sealed record ReviewSignals(
             if (row.Role == "user")
             {
                 lastUser = index;
+                automatic = StandingGoalPrompt.IsAutomatic(row.Content);
                 if (UserWrote(row))
                 {
                     allUsers++;
@@ -45,7 +48,7 @@ public sealed record ReviewSignals(
                 }
                 continue;
             }
-            if (row.Role != "assistant" || row.ToolCalls is not { Count: > 0 } calls)
+            if (automatic || row.Role != "assistant" || row.ToolCalls is not { Count: > 0 } calls)
                 continue;
             // A batch is one model iteration regardless of how many calls were issued.
             if (sequence > skillsThrough)
@@ -94,8 +97,8 @@ public sealed record ReviewSignals(
         row.Content.StartsWith("[CONTEXT SUMMARY", StringComparison.OrdinalIgnoreCase);
 
     internal static bool UserWrote(ChatMessage row) => row.Role == "user" && !row.IsError && !IsSummary(row) &&
-        (!string.IsNullOrWhiteSpace(row.Content) || row.Attachments is { Count: > 0 }) &&
-        !row.Content.AsSpan(0, Math.Min(row.Content.Length, 200)).Contains("[Continuing toward your standing goal", StringComparison.Ordinal);
+        (!string.IsNullOrWhiteSpace(AttachedContext.Original(row.Content)) || row.Attachments is { Count: > 0 }) &&
+        !StandingGoalPrompt.IsAutomatic(row.Content);
 }
 
 internal static class ReviewEvidence

@@ -11,6 +11,9 @@ internal sealed partial class RoutineStore
     private readonly string _connectionString;
     private readonly string _path;
 
+    internal bool UsesDatabase(string path) => string.Equals(_path, Path.GetFullPath(path),
+        OperatingSystem.IsWindows() ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal);
+
     public RoutineStore(string databasePath)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(databasePath);
@@ -221,18 +224,34 @@ internal sealed partial class RoutineStore
             return result;
         }
 
-        public List<Routine> Due(DateTimeOffset now)
+        public (List<Routine> Jobs, int Unreadable) Due(DateTimeOffset now)
         {
             using var command = Command(Summary + """
-                 WHERE j.next_at <= $now AND json_extract(j.draft, '$.Paused') = 0
+                 WHERE j.next_at <= $now AND CASE WHEN json_valid(j.draft)
+                    THEN json_type(j.draft, '$.Paused') = 'false' ELSE 1 END
                     AND (r.status IS NULL OR r.status <> 'Running')
                 ORDER BY j.next_at, j.rowid
                 """, ("$now", now.UtcTicks));
             using var reader = command.ExecuteReader();
             List<Routine> jobs = [];
+            int unreadable = 0;
             while (reader.Read())
-                jobs.Add(ReadRoutine(reader));
-            return jobs;
+            {
+                try
+                {
+                    var job = ReadRoutine(reader);
+                    if (string.IsNullOrWhiteSpace(job.Prompt) || string.IsNullOrWhiteSpace(job.Name))
+                        unreadable++;
+                    else if (!job.Paused)
+                        jobs.Add(job);
+                }
+                catch (Exception ex) when (ex is JsonException or InvalidDataException or ArgumentOutOfRangeException or OverflowException)
+                {
+                    // A corrupted definition must never run or block unrelated reminders.
+                    unreadable++;
+                }
+            }
+            return (jobs, unreadable);
         }
 
         public Routine Save(Routine routine)

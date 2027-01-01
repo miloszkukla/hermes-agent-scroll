@@ -142,7 +142,8 @@ public sealed partial class MainWindow
                 $"{Device.Text}  //  {profile}{suffix}".ToUpperInvariant();
             view.Identity.MaxWidth = SplitOpen ? 145 : 390;
             view.AccessLabel.Text = _host.Settings.Access switch { AccessMode.ReadOnly => "Read only", AccessMode.Chat => "Chat only", _ => "Ask" };
-            view.Greeting.Text = chat.IsGroup ? chat.Title : chat.Remote ? "Hermes Agent" : first ? "Welcome to Hermes Agent" : "Welcome back.";
+            view.Greeting.Text = chat.RunsLocalModel ? "Your local model is ready" :
+                chat.IsGroup ? chat.Title : chat.Remote ? "Hermes Agent" : first ? "Welcome to Hermes Agent" : "Welcome back.";
         }
         ApplyLabels(PrimaryPane);
         if (_rightPane != null) ApplyLabels(_rightPane);
@@ -152,6 +153,7 @@ public sealed partial class MainWindow
 
     private async Task ChoosePersonalityAsync(string? value = null)
     {
+        if (_current.RunsLocalModel) throw new InvalidOperationException("The local text model uses a fixed system prompt.");
         if (_current.Remote) { await GatewayCommandAsync("/personality " + value); return; }
         var chat = _current;
         if (value is null or "list")

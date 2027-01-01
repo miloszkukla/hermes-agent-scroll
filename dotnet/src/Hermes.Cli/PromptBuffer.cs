@@ -1,8 +1,11 @@
 using System.Globalization;
+using Hermes.Application;
 
 namespace Hermes.Cli;
 
 internal enum EditorAction { Continue, Submit, End }
+internal delegate Task<IReadOnlyList<WorkspaceReferenceSuggestion>> ReferenceCompletion(
+    string text, int cursor, CancellationToken token);
 
 /// <summary>Editing state for one prompt. The terminal owner retains only submitted prompts.</summary>
 internal sealed class PromptBuffer(IReadOnlyList<string> history, IReadOnlyList<string> commands)
@@ -12,10 +15,12 @@ internal sealed class PromptBuffer(IReadOnlyList<string> history, IReadOnlyList<
     private int _historyIndex = history.Count;
     private string _draft = "";
     private string[]? _completions;
+    private IReadOnlyList<WorkspaceReferenceSuggestion>? _references;
     private int _selection;
 
     internal EditorAction Handle(ConsoleKeyInfo key)
     {
+        _references = null;
         bool ctrl = key.Modifiers.HasFlag(ConsoleModifiers.Control);
         bool alt = key.Modifiers.HasFlag(ConsoleModifiers.Alt);
         bool shift = key.Modifiers.HasFlag(ConsoleModifiers.Shift);
@@ -118,7 +123,36 @@ internal sealed class PromptBuffer(IReadOnlyList<string> history, IReadOnlyList<
         return position;
     }
 
-    internal void Load(string text) => Replace(0, Text.Length, text);
+    internal void Load(string text)
+    {
+        _references = null;
+        _completions = null;
+        Replace(0, Text.Length, text);
+    }
+
+    internal async Task<bool> CompleteReferenceAsync(ReferenceCompletion suggest, bool reverse, CancellationToken token)
+    {
+        token.ThrowIfCancellationRequested();
+        if (Text.StartsWith('/') || !Text.AsSpan(0, Cursor).Contains('@')) return false;
+        int length;
+        if (_references == null)
+        {
+            var matches = await suggest(Text, Cursor, token);
+            token.ThrowIfCancellationRequested();
+            if (matches.Count == 0) return false;
+            _references = matches;
+            _selection = reverse ? matches.Count - 1 : 0;
+            length = matches[_selection].Length;
+        }
+        else
+        {
+            length = _references[_selection].Text.Length;
+            _selection = (_selection + (reverse ? -1 : 1) + _references.Count) % _references.Count;
+        }
+        var item = _references[_selection];
+        Replace(item.Start, item.Start + length, item.Text);
+        return true;
+    }
 
     private void Insert(string value) => Replace(Cursor, Cursor, value);
 

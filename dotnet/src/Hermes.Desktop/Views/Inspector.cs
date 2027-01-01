@@ -9,6 +9,7 @@ using Avalonia.Media.Imaging;
 using Avalonia.Platform.Storage;
 using Hermes.Application;
 using Hermes.Core;
+using Hermes.Storage;
 using Hermes.Tools;
 using Markdig;
 using Markdig.Syntax;
@@ -25,6 +26,10 @@ public sealed partial class MainWindow
     private void HideInspector()
     {
         _inspector = null;
+        _queueReview = null;
+        _sideQuestion = null;
+        _remoteActivity = null;
+        _remoteCards = null;
         _previewPath = null;
         _inspectorStop?.Cancel();
         _inspectorStop?.Dispose();
@@ -61,29 +66,72 @@ public sealed partial class MainWindow
     }
 
     private void Find(object? sender, RoutedEventArgs e)
+        => FindInChat();
+
+    internal void FindInChat()
     {
         var panel = OpenInspector("Find in chat");
         if (panel == null) return;
+        var host = _host;
+        var chat = _current;
+        var lifetime = _inspectorStop!.Token;
+        CancellationTokenSource? active = null;
         var query = Ui.Input(null, "Find text");
+        query.Name = "FindQuery";
+        query.MaxLength = 256;
         var matches = new StackPanel { Spacing = 4 };
         panel.Children.Add(query);
+        if (chat.Remote) panel.Children.Add(Ui.Label("Searching loaded gateway messages. Load earlier pages to include them.", "muted"));
         panel.Children.Add(matches);
         query.TextChanged += (_, _) =>
         {
+            active?.Cancel();
             matches.Children.Clear();
-            if (string.IsNullOrWhiteSpace(query.Text)) return;
-            foreach (var item in _current.Items.Where(i => i.Text.Contains(query.Text, StringComparison.OrdinalIgnoreCase)).Take(100))
-            {
-                var index = item.Text.IndexOf(query.Text, StringComparison.OrdinalIgnoreCase);
-                var from = Math.Max(0, index - 45);
-                var label = Ui.Label(item.Text.Substring(from, Math.Min(item.Text.Length - from, 140)));
-                var button = Ui.Button("", (_, _) => { item.Expanded = item.IsTool; Chat.FindItem(item); }, "row");
-                button.Content = label;
-                matches.Children.Add(button);
-            }
-            if (matches.Children.Count == 0) matches.Children.Add(Ui.Label("No matches", "muted"));
+            if (lifetime.IsCancellationRequested || string.IsNullOrWhiteSpace(query.Text)) return;
+            var text = query.Text;
+            var search = active = CancellationTokenSource.CreateLinkedTokenSource(lifetime);
+            Run(() => SearchAsync(text, search));
         };
         query.Focus();
+
+        async Task SearchAsync(string text, CancellationTokenSource search)
+        {
+            var token = search.Token;
+            try
+            {
+                bool stored = !chat.Remote && !chat.IsGroup && chat.Id != null && !chat.Removed;
+                foreach (var item in chat.DisplayedItems.Reverse().Where(i => !stored || i.Source.Sequence == 0))
+                {
+                    if (matches.Children.Count == 100) break;
+                    var index = item.Text.IndexOf(text, StringComparison.OrdinalIgnoreCase);
+                    if (index < 0) continue;
+                    var from = Math.Max(0, index - 45);
+                    var label = Ui.Label(item.Text.Substring(from, Math.Min(item.Text.Length - from, 140)));
+                    var button = Ui.Button("", (_, _) => Chat.ShowHistoryItem(item), "row");
+                    button.Content = label;
+                    matches.Children.Add(button);
+                }
+                if (stored && matches.Children.Count < 100)
+                {
+                    int remaining = 100 - matches.Children.Count;
+                    await Task.Delay(150, token);
+                    var rows = await Task.Run(() => host.Store.FindMessages(chat.Id!, text, remaining, token), token);
+                    if (token.IsCancellationRequested || chat != _current || host != _host) return;
+                    foreach (var hit in rows)
+                    {
+                        var button = Ui.Button("", (_, _) => Run(() => LocateMessageAsync(chat, hit.Sequence)), "row");
+                        button.Content = Ui.Label(hit.Snippet);
+                        matches.Children.Add(button);
+                    }
+                }
+                if (matches.Children.Count == 0) matches.Children.Add(Ui.Label("No matches", "muted"));
+            }
+            finally
+            {
+                if (active == search) active = null;
+                search.Dispose();
+            }
+        }
     }
 
     private async Task<(WorkspaceTools, StackPanel)?> OpenProjectInspectorAsync(string title)
@@ -192,12 +240,12 @@ public sealed partial class MainWindow
         Text = text, TextWrapping = TextWrapping.Wrap, FontFamily = Ui.Font("MonoFont"), FontSize = 13, LineHeight = 20
     };
 
-    private void Terminal(object? sender, RoutedEventArgs e) => Run(() => ShellAsync(false));
-    private void Changes(object? sender, RoutedEventArgs e) => Run(() => ShellAsync(true));
+    private void Terminal(object? sender, RoutedEventArgs e) => Run(ShellAsync);
+    private void Changes(object? sender, RoutedEventArgs e) => Run(() => ShowChangesAsync());
 
-    private async Task ShellAsync(bool review, bool runImmediately = true)
+    private async Task ShellAsync()
     {
-        if (await OpenProjectInspectorAsync(review ? "Git changes" : "Run a command") is not { } state) return;
+        if (await OpenProjectInspectorAsync("Run a command") is not { } state) return;
         var (tools, panel) = state;
         var token = _inspectorStop!.Token;
         panel.Children.Add(Ui.Label(_current.Workspace ?? "", "muted"));
@@ -206,9 +254,9 @@ public sealed partial class MainWindow
         if (_host.Settings.Ssh is { } ssh)
             panel.Children.Add(Ui.Label($"SSH   ·   {ssh.User}@{ssh.Host}   ·   {ssh.RemoteDirectory}", "signal"));
         var input = Ui.Input(null, "Shell command", 3);
-        if (!review) panel.Children.Add(input);
+        panel.Children.Add(input);
         var output = CodeText("");
-        var start = Ui.Button(review ? "View changes" : "Review and run", (_, _) => { }, "outline");
+        var start = Ui.Button("Review and run", (_, _) => { }, "outline");
         CancellationTokenSource? commandStop = null;
         var stop = Ui.Button("Stop", (_, _) => commandStop?.Cancel());
         stop.IsVisible = false;
@@ -216,9 +264,7 @@ public sealed partial class MainWindow
         panel.Children.Add(output);
         async Task Execute()
         {
-            var command = review
-                ? "git --no-pager status --short && git --no-pager diff --no-ext-diff --no-textconv && git --no-pager diff --cached --no-ext-diff --no-textconv"
-                : input.Text?.Trim() ?? "";
+            var command = input.Text?.Trim() ?? "";
             if (command.Length == 0 || commandStop != null || token.IsCancellationRequested) return;
             commandStop = CancellationTokenSource.CreateLinkedTokenSource(token);
             start.IsEnabled = false;
@@ -247,8 +293,7 @@ public sealed partial class MainWindow
             }
         }
         start.Click += (_, _) => Run(Execute);
-        if (review && runImmediately) await Execute();
-        else if (!review) input.Focus();
+        input.Focus();
     }
 
     private void Artifacts(object? sender, RoutedEventArgs e) => Run(ArtifactsAsync);
@@ -256,19 +301,43 @@ public sealed partial class MainWindow
     internal Task ArtifactsAsync()
     {
         if (OpenInspector("Artifacts") is not { } panel) return Task.CompletedTask;
-        PopulateArtifacts(panel);
-        return Task.CompletedTask;
+        return ReadArtifactsAsync(panel, null, _inspectorStop!.Token);
     }
 
-    private void PopulateArtifacts(StackPanel panel)
+    private async Task ReadArtifactsAsync(StackPanel panel, long? before, CancellationToken token)
+    {
+        var chat = _current;
+        var store = _host.Store;
+        panel.Children.Clear();
+        panel.Children.Add(Ui.Label("Reading saved responses…", "muted"));
+        var page = chat.Id is { } id && !chat.Remote && !chat.IsGroup
+            ? await Task.Run(() => store.ReadSavedContent(id, SavedContent.Code, before, token), token)
+            : new SavedContentPage(chat.DisplayedItems.Where(i => i.IsAssistant && !i.IsStreaming && !i.Preview)
+                .Reverse().Select(i => i.Source).ToArray(), null, []);
+        if (token.IsCancellationRequested || chat != _current) return;
+        PopulateArtifacts(panel, page, before, token);
+    }
+
+    private void ContentNavigation(StackPanel panel, SavedContentPage page, bool first, Action<long?> open)
+    {
+        var chat = _current;
+        if (!first) panel.Children.Add(Ui.Button("Most recent", (_, _) => open(null), "compact"));
+        if (page.Before != null) panel.Children.Add(Ui.Button("Earlier results", (_, _) => open(page.Before), "outline"));
+        foreach (var sequence in page.Oversized)
+            panel.Children.Add(Ui.Button("Large result · Show in chat", (_, _) => Run(() => LocateMessageAsync(chat, sequence)), "outline"));
+        if (chat.Remote) panel.Children.Add(Ui.Label("From loaded gateway messages. Load earlier pages to see more.", "muted"));
+    }
+
+    private void PopulateArtifacts(StackPanel panel, SavedContentPage page, long? before, CancellationToken token)
     {
         panel.Children.Clear();
         if (!_current.Remote)
             panel.Children.Add(Ui.Button("Generated images", (_, _) => Run(() => GalleryAsync()), "outline"));
+        ContentNavigation(panel, page, before == null, next => Run(() => ReadArtifactsAsync(panel, next, token)));
         int headerCount = panel.Children.Count;
-        foreach (var item in _current.Items.Where(i => i.IsAssistant && !i.IsStreaming).Reverse())
+        foreach (var item in page.Messages)
         {
-            foreach (var code in Markdown.Parse(item.Text).Descendants<FencedCodeBlock>())
+            foreach (var code in Markdown.Parse(item.Content).Descendants<FencedCodeBlock>())
             {
                 string value = code.Lines.ToString();
                 if (string.IsNullOrWhiteSpace(value)) continue;
@@ -280,7 +349,7 @@ public sealed partial class MainWindow
                 panel.Children.Add(preview);
                 if (CanRead(type))
                     panel.Children.Add(Ui.Button("Reading view", (_, _) => Run(() =>
-                        ShowReadingViewAsync(panel, type, value, () => PopulateArtifacts(panel))), "outline"));
+                        ShowReadingViewAsync(panel, type, value, () => PopulateArtifacts(panel, page, before, token))), "outline"));
                 panel.Children.Add(Ui.Row(
                     Ui.Button("Open", (_, _) => Run(() => ShowTextAsync(label, value))),
                     Ui.Button("Copy", async (s, _) => await Ui.CopyAsync((Button)s!, value)),

@@ -10,12 +10,20 @@ public sealed partial class MainWindow
     private readonly Dictionary<string, Submission> _corrections = [];
     private readonly Queue<(string Session, string Input)> _observedInputs = new();
 
-    internal async Task SteerAsync()
+    internal Task SteerAsync() => SteerAsync(null);
+
+    private async Task SteerAsync(string? payload)
     {
         var chat = _current;
         if (!chat.Busy || !chat.CanSteer || chat.Submitting || chat.Id is not { } id) return;
         var draft = chat.Draft;
         if (string.IsNullOrWhiteSpace(draft)) return;
+        if (payload == null && IsOperatorCommand(draft))
+        {
+            await OperatorCommandAsync(chat);
+            return;
+        }
+        if (!chat.Remote && HoldNewWork(chat)) return;
         if (chat.Files.Count != 0) throw new InvalidOperationException("Use a text-only follow-up during a turn.");
         chat.Warning = null;
         chat.Submitting = true;
@@ -24,7 +32,9 @@ public sealed partial class MainWindow
             if (chat.Remote)
             {
                 var client = _gateway ?? throw new InvalidOperationException("Connect to Hermes first.");
-                var result = await client.SteerAsync(id, draft.Trim(), _lifetime.Token);
+                var target = await ReadOwnerQueueAsync(chat, client, active: true);
+                if (chat.Draft != draft) return;
+                var result = await client.SteerAsync(target, payload ?? draft.Trim(), _lifetime.Token);
                 if (client != _gateway) return;
                 if (result.TryGetProperty("status", out var status) && status.GetString() == "queued" &&
                     result.TryGetProperty("submission_id", out var input) && input.GetString() is { Length: > 0 } key)
@@ -45,7 +55,7 @@ public sealed partial class MainWindow
                 return;
             }
 
-            if (chat.Steering == null || !chat.Steering.TrySubmit(draft.Trim(), out var receipt))
+            if (chat.Steering == null || !chat.Steering.TrySubmit(payload ?? draft.Trim(), out var receipt))
             {
                 chat.Warning = "This turn is finishing or the input limit was reached. Your draft was kept.";
                 return;
@@ -97,6 +107,7 @@ public sealed partial class MainWindow
     {
         chat.Pending = entries;
         chat.QueueHeld = held;
+        RefreshQueueReview(chat, held);
         int count = entries.Count(row => row.Status == "queued" || row.Steering);
         chat.QueueLabel = chat.Id != null && _corrections.ContainsKey(chat.Id) ? "Steering…" :
             held ? $"Held · {count}" : count > 0 ? $"Queue · {count}" : chat.CanSteer ? "Queue" : null;
@@ -105,6 +116,11 @@ public sealed partial class MainWindow
     internal void QueueMenu(Control anchor)
     {
         var chat = _current;
+        if (chat.IsGroup)
+        {
+            Run(() => ReviewGroupQueueAsync(chat));
+            return;
+        }
         if (!chat.Remote)
         {
             if (chat.FollowUp is not { } receipt) { LocalQueueMenu(chat, anchor); return; }
@@ -119,57 +135,32 @@ public sealed partial class MainWindow
             })]);
             return;
         }
-        if (_gateway is not { } client || chat.Id is not { } id) return;
-        var actions = new List<(string, Action)>();
-        void Add(string label, Func<Task> command) => actions.Add((label, () => Run(async () =>
-        {
-            if (_gateway != client || _current != chat) return;
-            await command();
-        })));
-
-        if (!chat.Submitting && (!string.IsNullOrWhiteSpace(chat.Draft) || chat.Files.Count > 0))
-            Add("Queue draft as a new turn", () => EnqueueAsync(chat));
-        if (chat.QueueHeld) Add("Resume queue", () => client.ResumeQueueAsync(id, _lifetime.Token));
-        else if (chat.Busy && chat.Pending.Any(p => p.Status == "queued"))
-            Add("Stop turn and hold queue", async () =>
-            {
-                var result = await client.InterruptAsync(id, true, _lifetime.Token);
-                if (result.TryGetProperty("hold_stored", out var held) && held.ValueKind == JsonValueKind.False)
-                    chat.Warning = "The queue is paused in memory only. Resume it before the gateway restarts.";
-            });
-        foreach (var item in chat.Pending.Where(p => p.Status == "queued" || p.Steering))
-        {
-            var title = item.Text.ReplaceLineEndings(" ");
-            if (title.Length > 35) title = title[..34] + "…";
-            if (string.IsNullOrWhiteSpace(title)) title = "Attachment";
-            var receipt = item.AsReceipt(id);
-            if (item.Controls.Contains("steer") && chat.CanSteer)
-                Add($"Steer · {title}", () => client.SteerQueuedAsync(receipt, _lifetime.Token));
-            if (item.Controls.Contains("send_next"))
-                Add($"Send next · {title}", () => client.SendQueuedNextAsync(receipt, _lifetime.Token));
-            if (item.Controls.Contains("replace"))
-                Add($"Edit · {title}", async () =>
-                {
-                    var text = await PromptAsync("Replace queued input", "Message", item.Text, true);
-                    if (text != null) await client.ReplaceQueuedAsync(receipt, text, cancellationToken: _lifetime.Token);
-                });
-            Add($"Cancel · {title}", () => client.CancelAsync(receipt, _lifetime.Token));
-        }
-        if (actions.Count == 0) Add("Show queue status", () => ShowTextAsync("Queue", chat.Submitting ?
-            "Waiting for confirmation from the gateway." : "Type a message, then choose Queue to send it after the active turn."));
-        Ui.Menu(anchor, actions);
+        if (_gateway is { } client && chat.Id != null) Run(() => OwnerQueueMenuAsync(anchor, chat, client));
     }
 
-    private async Task EnqueueAsync(ChatViewModel chat)
+    private async Task EnqueueAsync(ChatViewModel chat, string? payload = null)
     {
-        if (chat.Submitting || chat.Id == null || !chat.Busy && !chat.QueueHeld)
+        if (chat.Submitting || chat.Id == null || payload == null && IsOperatorCommand(chat.Draft) || !chat.Busy && !chat.QueueHeld)
             return;
         chat.Submitting = true;
         bool active = chat.Busy;
         string prior = chat.Activity;
         try
         {
-            await SubmitRemoteAsync(chat, chat.Draft.Trim());
+            if (_gateway is { SupportsQueueUpdates: true } owner && chat.Files.Count == 0)
+            {
+                var draft = chat.Draft;
+                var order = chat.Pending.Where(p => p.Status == "queued" && !p.Steering).Select(p => p.AdmissionId).ToArray();
+                var target = await ReadOwnerQueueAsync(chat, owner, active && !chat.QueueHeld, order);
+                if (draft != chat.Draft || chat.Files.Count > 0) return;
+                if (!target.CanEnqueue)
+                    throw new InvalidOperationException("The owner's queue is full or no longer accepts new messages.");
+                var receipt = await owner.EnqueueAsync(target, payload ?? draft.Trim(), _lifetime.Token);
+                if (receipt.Status != "queued") throw QueueMoved();
+                ClearQueueCommand(chat, draft);
+                return;
+            }
+            await SubmitRemoteAsync(chat, payload ?? chat.Draft.Trim());
         }
         finally
         {

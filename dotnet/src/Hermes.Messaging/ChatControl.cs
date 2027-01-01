@@ -1,12 +1,29 @@
 using System.Globalization;
+using System.Text;
 using Hermes.Context;
 
 namespace Hermes.Messaging;
 
-public enum MessagingCommand { Personality, Retry, Undo, Context, Compress, Insights, Model }
+public enum MessagingCommand { Personality, Retry, Undo, Context, Compress, Insights, Model, New, Title, Resume, Branch }
 
 public sealed record MessagingControl(MessagingCommand Command, string Argument = "")
 {
+    // The journal answers /resume listings and searches locally. A request delivered to
+    // the conversation handler has already resolved to a change of active conversation.
+    public bool CanRunWhenPaused => Command switch
+    {
+        MessagingCommand.Context or MessagingCommand.Insights => true,
+        MessagingCommand.Model or MessagingCommand.Personality => Argument is "" or "list",
+        MessagingCommand.Title => Argument.Length == 0,
+        MessagingCommand.Compress => ParseCompression()?.Preview == true,
+        _ => false
+    };
+
+    public bool ValidTitle() => Argument.Length is > 0 and <= 200 && Argument.EnumerateRunes().Count() <= 100 &&
+        !string.IsNullOrWhiteSpace(Argument) && !Argument.StartsWith("--", StringComparison.Ordinal) &&
+        !Argument.EnumerateRunes().Any(c => Rune.IsControl(c) || c.Value is '@' or '<' or '>' or '\u2028' or '\u2029' or '\ufffc' ||
+            Rune.GetUnicodeCategory(c) == UnicodeCategory.Format);
+
     public bool TryDays(out int days)
     {
         days = 30;
@@ -55,7 +72,10 @@ internal static class ChatControl
         /personality [name] — list or select a style, or use none to clear it
         /undo [N] — continue from before the last N turns
         /retry — ask the model again about the last prompt (may incur charges)
-        /new or /reset — start a new conversation
+        /new [name] or /reset — start a new conversation, stopping any active turn
+        /title [name] — show or set the current conversation name
+        /resume — list named chats here. Use /resume full for unnamed chats, /resume search WORD or /resume NAME
+        /branch [name] or /fork — continue on an independent copy in this chat
         /status — check this chat
         /help or /start — show this list
         You can also use ! instead of /.
@@ -75,6 +95,29 @@ internal static class ChatControl
         string name = text[1..(split < 0 ? text.Length : split)].ToLowerInvariant();
         if (name is "help" or "start" or "commands" or "?")
             return Help;
+        if (name is "new" or "reset" or "title" or "resume" or "sessions" or "session" or "switch" or "branch" or "fork")
+        {
+            if (split >= 0 && text.AsSpan(split).IndexOfAny('\n', '\r') >= 0) return Invalid;
+            string value = split < 0 ? "" : text[(split + 1)..].Trim();
+            if (value.Length > 256 || value.Any(char.IsControl)) return Invalid;
+            value = string.Join(' ', value.Split(' ', StringSplitOptions.RemoveEmptyEntries));
+            if (name is "new" or "reset" && value.Length == 0) return Reset;
+            if (name is "branch" or "fork" && value.Split(' ', 2)[0].Equals("--here", StringComparison.OrdinalIgnoreCase))
+                value = value[6..].TrimStart();
+            request = name switch
+            {
+                "new" or "reset" => new(MessagingCommand.New, value),
+                "title" => new(MessagingCommand.Title, value),
+                "branch" or "fork" => new(MessagingCommand.Branch, value),
+                _ => new(MessagingCommand.Resume, value)
+            };
+            if (request.Command != MessagingCommand.Resume && value.Length != 0 && !request.ValidTitle())
+            {
+                request = null;
+                return Invalid;
+            }
+            return request.Command == MessagingCommand.New ? Reset : Control;
+        }
         if (name is "compress" or "compact" or "insights" or "model")
         {
             if (split >= 0 && text.AsSpan(split).IndexOfAny('\n', '\r') >= 0) return Invalid;
@@ -114,7 +157,6 @@ internal static class ChatControl
         string? command = name switch
         {
             "stop" or "cancel" => Stop,
-            "new" or "reset" => Reset,
             "status" => Status,
             "usage" => Usage,
             _ => null

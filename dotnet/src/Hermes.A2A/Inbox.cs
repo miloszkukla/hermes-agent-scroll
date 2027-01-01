@@ -55,14 +55,16 @@ internal sealed class Inbox : PeerStore, IAsyncDisposable
     readonly Func<IReadOnlyList<ChatMessage>, CancellationToken, Task<string>> _reply;
     readonly FileStream _lease;
     readonly CancellationTokenSource _stop;
+    readonly Action? _ensureRunning;
 
     internal Inbox(string home, string scope, InboundSettings settings,
         Func<IReadOnlyList<ChatMessage>, CancellationToken, Task<string>> reply,
-        CancellationToken stop) : base(home, "inbound")
+        CancellationToken stop, Action? ensureRunning = null) : base(home, "inbound")
     {
         _settings = settings;
         _scope = scope;
         _reply = reply;
+        _ensureRunning = ensureRunning;
         _stop = CancellationTokenSource.CreateLinkedTokenSource(stop);
         try
         {
@@ -119,6 +121,8 @@ internal sealed class Inbox : PeerStore, IAsyncDisposable
                     return Turn(Read(row));
                 }
             }
+            // Replaying the same message ID reads a receipt even while dispatch is paused.
+            _ensureRunning?.Invoke();
             if (_running.Count >= 8 || _running.Values.Count(f => f.Owner == owner) >= 2)
                 throw new PeerError(-32051, "Too many active tasks.");
             using (var count = Command("SELECT COUNT(*),COUNT(*) FILTER(WHERE owner=$owner) FROM tasks", ("$owner", owner)))

@@ -30,7 +30,11 @@ public sealed partial class MainWindow
 
     internal async Task InboxAsync()
     {
-        if (_gateway != null) throw new InvalidOperationException("Return to this device to read the local routine inbox.");
+        if (_gateway is { } client)
+        {
+            await GatewayInboxAsync(client);
+            return;
+        }
         var host = _host;
         var scheduler = host.Routines;
         var sheet = new Sheet("Routine inbox", null, 805, 730);

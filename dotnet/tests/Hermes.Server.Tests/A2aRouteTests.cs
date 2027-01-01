@@ -7,7 +7,7 @@ using Hermes.Core;
 
 namespace Hermes.Server.Tests;
 
-public sealed class A2aRouteTests : IAsyncDisposable
+public sealed partial class A2aRouteTests : IAsyncDisposable
 {
     const string Alice = "synthetic-alice-credential-123456";
     const string Bob = "synthetic-bob-credential-123456";

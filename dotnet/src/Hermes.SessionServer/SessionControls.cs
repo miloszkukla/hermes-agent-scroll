@@ -11,6 +11,7 @@ internal sealed partial class SessionAuthority
         var operation = p.Require("operation");
         var payload = p.Get("payload");
         var request = p.Require("request_id");
+        if (operation == "rewind") return Rewind(state, p, payload, request);
         var signature = Wire.Digest(p);
         if (_registry.PreviousEdit(id, request, signature) is { } previous) return previous;
         var meta = _registry.State(id);
@@ -37,7 +38,11 @@ internal sealed partial class SessionAuthority
                 payload.Allow("archived");
                 var archived = payload.Flag("archived");
                 result["archived"] = archived;
-                change = () => _host.Store.Archive(id, archived);
+                change = () =>
+                {
+                    _host.Store.Archive(id, archived);
+                    if (archived) StopSide(id);
+                };
                 break;
             case "sidebar":
                 payload.Allow("pinned");
@@ -99,7 +104,7 @@ internal sealed partial class SessionAuthority
     LiveSession Control(Viewer viewer, JsonElement p)
     {
         var state = Mounted(viewer, p.Require("session_id"));
-        if (state.Generation != p.Number("execution_generation")) throw new RpcFault("generation_conflict");
+        CheckTurn(state, p);
         return state;
     }
 
@@ -116,9 +121,10 @@ internal sealed partial class SessionAuthority
 
     object Steer(Viewer viewer, JsonElement p)
     {
-        p.Allow("profile", "session_id", "execution_generation", "text");
+        p.Allow("profile", "session_id", "execution_generation", "active_admission_id", "expected_queue_held", "text");
         var state = Control(viewer, p);
         var text = p.Require("text", 256 * 1024);
+        RequireDispatch();
         if (state.Current is { Cancel.IsCancellationRequested: false, Steering: { } inbox } active &&
             RetainedInput().Bytes + text.Length <= QueueUsage.InputBudget && inbox.TrySubmit(text, out var committed))
         {
@@ -141,7 +147,9 @@ internal sealed partial class SessionAuthority
     object ResumeQueue(Viewer viewer, JsonElement p)
     {
         var state = Mounted(viewer, p.Require("session_id"));
+        CheckReviewed(state, p);
         if (!state.Held) return Handle(state);
+        RequireDispatch();
         EnsureCapacity(state);
         state.Hold = QueueHold.None;
         StartNext(state);

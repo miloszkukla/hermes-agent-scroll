@@ -102,13 +102,26 @@ public sealed partial class MainWindow
         {
             var configure = Ui.Button("Configure", async (_, _) =>
             {
-                try { await ConnectionEditorAsync(owner, name, file); }
+                try
+                {
+                    if (file == "web.json") await ConfigureWebAsync(owner);
+                    else await ConnectionEditorAsync(owner, name, file);
+                }
                 catch (Exception ex) { owner.Fail(ex); }
             });
             var panel = new StackPanel { Spacing = 4 };
             panel.Children.Add(Ui.Label(name, "section"));
             panel.Children.Add(Ui.Label(file, "signal"));
-            form.Children.Add(Ui.Columns(panel, configure, "*,Auto"));
+            if (file == "web.json")
+            {
+                var raw = Ui.Button("Edit JSON", async (_, _) =>
+                {
+                    try { await ConnectionEditorAsync(owner, name, file); }
+                    catch (Exception ex) { owner.Fail(ex); }
+                }, "flat");
+                form.Children.Add(Ui.Columns(panel, Ui.Row(raw, configure), "*,Auto"));
+            }
+            else form.Children.Add(Ui.Columns(panel, configure, "*,Auto"));
         }
         form.Children.Add(new Separator());
         form.Children.Add(Ui.Label("Active agent folder", "section"));
@@ -157,6 +170,9 @@ public sealed partial class MainWindow
         dialog.Form.Children.Add(Ui.Field(file, content, prices
             ? "Saving immediately updates local estimates for all dates. No data leaves this device."
             : "Saving updates this connection immediately. Changes take effect on the next interactive turn."));
+        if (mcp)
+            dialog.Form.Children.Add(Ui.Label(
+                """To offer a server’s resources and prompts, add "tools":{"resources":true,"prompts":true} to that server. Each request still needs approval.""", "muted"));
         if (prices)
         {
             var example = Ui.Label("""
@@ -207,9 +223,7 @@ public sealed partial class MainWindow
             else if (peers) A2aTools.Validate(json);
             else if (mcp) McpSession.ValidateConfiguration(json);
             else WebTools.ValidateConfiguration(json);
-            if (new FileInfo(path).LinkTarget != null || (File.Exists(path) ? File.ReadAllText(path) : null) != previous)
-                throw new IOException("The connection file changed. Reopen this editor to load the latest version.");
-            Profile.WriteAtomic(path, json);
+            profile.SaveConnection(file, json, previous);
             return Task.CompletedTask;
         };
         await dialog.OpenAsync(owner, content, _lifetime.Token);
