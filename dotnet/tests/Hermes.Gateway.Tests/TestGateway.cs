@@ -58,7 +58,7 @@ internal sealed class TestGateway : IAsyncDisposable
 
     public async Task<Peer> HandshakeAsync(string ticket, string profile = "default", bool accept = true,
         bool contextBudget = false, bool transcriptPaging = false, string instance = "instance", bool subagents = false,
-        bool sideQuestions = false, bool queueUpdates = false)
+        bool sideQuestions = false, bool queueUpdates = false, bool background = false, bool review = true)
     {
         var peer = await _connections.Reader.ReadAsync(_stop.Token);
         Assert.Equal(["hermes-gateway-v1", "hermes-gateway-ticket." + ticket], peer.Protocols);
@@ -78,6 +78,8 @@ internal sealed class TestGateway : IAsyncDisposable
                 .Concat(subagents ? ["dotnet-session-subagents-v1"] : Array.Empty<string>())
                 .Concat(sideQuestions ? ["dotnet-session-btw-v1"] : Array.Empty<string>())
                 .Concat(queueUpdates ? ["dotnet-session-queue-v1"] : Array.Empty<string>())
+                .Concat(background ? ["dotnet-session-background-v1"] : Array.Empty<string>())
+                .Concat(background && review ? ["dotnet-session-review-v1"] : Array.Empty<string>())
         });
         if (accept)
         {

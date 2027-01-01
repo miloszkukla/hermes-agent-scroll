@@ -210,6 +210,7 @@ public sealed partial class SessionStore : IDisposable
             GoalSchema(tx);
             LoopSchema(tx);
             WorkerSchema(tx);
+            SideJobSchema(tx);
         });
     }
 

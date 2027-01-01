@@ -259,6 +259,7 @@ public sealed partial class MainWindow : Window
         _current.PropertyChanged -= DraftChanged;
         _current = chat;
         RestoreInput(chat);
+        RestoreBackgroundLabel(chat);
         if (chat.IsGroup) _groupTimer.Start();
         else _groupTimer.Stop();
         Chat.DataContext = chat;

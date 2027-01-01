@@ -7,7 +7,7 @@ namespace Hermes.Storage;
 
 /// <summary>A detached, text-only view. LastSequence is the committed visible tail, including omitted rows.</summary>
 internal sealed class SideQuestionSnapshot(SessionStore owner, SessionInfo session, SessionRoute? route,
-    IReadOnlyList<ChatMessage> messages, long lastSequence, bool truncated)
+    IReadOnlyList<ChatMessage> messages, long lastSequence, bool truncated, long revision)
 {
     private int _claimed;
     internal SessionInfo Session { get; } = session;
@@ -15,6 +15,7 @@ internal sealed class SideQuestionSnapshot(SessionStore owner, SessionInfo sessi
     internal IReadOnlyList<ChatMessage> Messages { get; } = messages;
     internal long LastSequence { get; } = lastSequence;
     internal bool Truncated { get; } = truncated;
+    internal long Revision { get; } = revision;
 
     internal bool Claim(SessionStore source) => ReferenceEquals(owner, source) && Interlocked.Exchange(ref _claimed, 1) == 0;
 }
@@ -73,7 +74,7 @@ public sealed partial class SessionStore
             rows.Add(new(role, text, Sequence: sequence));
         }
         rows.Reverse();
-        return new SideQuestionSnapshot(this, session, route, rows.AsReadOnly(), last, truncated);
+        return new SideQuestionSnapshot(this, session, route, rows.AsReadOnly(), last, truncated, SideRevision(tx, id));
     });
 
     private (SessionInfo Session, SessionRoute? Route) SideDestination(SqliteTransaction tx, string id,

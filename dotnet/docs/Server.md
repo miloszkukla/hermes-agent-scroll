@@ -153,6 +153,8 @@ The [native session server](../src/Hermes.SessionServer/README.md) exposes the A
 
 Mounted interactive WebSocket sessions also support [private side questions](../src/Hermes.SessionServer/README.md#private-side-questions). The owner attributes usage to the parent. The answer is delivered once to the requesting subscription and stays out of replay.
 
+Use `serve --workspace DIR --allow-background` to enable [private background tasks and reviews](../src/Hermes.SessionServer/README.md#background-tasks-and-reviews) for direct WebSocket chats. The API key grants any attached client access to the selected project through read and search tools. The configured API model provider may receive file contents and, for reviews, recent chat text. Up to six additional model requests per task can incur charges. This option is off by default and grants no HTTP tools. The service requires a local project with Files enabled and rejects SSH and Docker workspaces.
+
 Use `serve --workspace DIR --allow-delegation` for [approved read-only subagents](Subagents.md#expose-a-project-on-a-gateway) in direct WebSocket chats. The flag is off by default. See the [owner controls](../src/Hermes.SessionServer/README.md#read-only-workers) for workspace checks and recovery.
 
 Group conversations are disabled by default. Launching with `serve --group-profiles alpha,beta` allows those named profiles to participate in native group rooms. Shared room text is sent to each selected member's configured model provider and can incur separate charges. Members share no personal profile history, memory or tools.

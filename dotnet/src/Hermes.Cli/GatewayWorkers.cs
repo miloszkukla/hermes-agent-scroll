@@ -34,13 +34,13 @@ public sealed partial class CliApplication
         while (_editor is { } editor && !readable.IsCompleted)
         {
             var pending = editor.PendingKey;
-            var side = editor.Questions?.Pending;
+            var side = editor.Questions?.Ready;
             var ready = side == null ? await Task.WhenAny(readable, pending) :
                 await Task.WhenAny(readable, pending, side);
             if (ready == readable) break;
             if (ready == side)
             {
-                editor.Questions!.Publish();
+                editor.Questions!.PublishReady();
                 continue;
             }
             var key = await pending;
@@ -55,12 +55,14 @@ public sealed partial class CliApplication
                 if (string.IsNullOrWhiteSpace(line)) continue;
                 var (verb, argument) = SplitCommand(line);
                 if (verb is "/agents" or "/tasks") await GatewayWorkersSlashAsync(client, id, argument, token);
-                else if (verb == "/plan") diagnostics.WriteLine("Use /plan in a private local project chat.");
+                else if (BackgroundCommand.IsCommand(verb) && editor.Questions is { } jobs)
+                    await GatewayJobAsync(client, jobs, id, verb, argument, token, active: true);
+                else if (verb is "/plan" or "/init") diagnostics.WriteLine($"Use {verb} in a private local project chat.");
                 else if (verb == "/btw" && editor.Questions is { } questions)
                     await SideQuestionAsync(questions, id, argument, client, active: true);
                 else if (QueueCommand.IsCommand(line))
                     await GatewayQueueCommandAsync(client, queue, line, false, token, receipt);
-                else diagnostics.WriteLine("Use /q, /s, /stop, /agents, /tasks or /btw during a gateway turn. No command was sent.");
+                else diagnostics.WriteLine("Use /q, /s, /stop, /agents, /tasks, /btw, /bg or /review during a gateway turn. No command was sent.");
             }
         }
         return await readable && events.TryRead(out next) ? next : null;

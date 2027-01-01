@@ -47,6 +47,9 @@ public sealed partial class WindowTests
         public bool FailNextRequest { get; set; }
         public bool WaitForGoalCheck { get; set; }
         public bool WaitForSide { get; set; }
+        public bool WaitForBackground { get; set; }
+        public TaskCompletionSource<string> BackgroundStarted { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        public TaskCompletionSource ReleaseBackground { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
         public TaskCompletionSource<string> SideStarted { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
         public TaskCompletionSource SideCancelled { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
         public int SideCount { get; private set; }
@@ -60,6 +63,14 @@ public sealed partial class WindowTests
             {
                 FailNextRequest = false;
                 throw new HttpRequestException("Temporary failure", null, System.Net.HttpStatusCode.ServiceUnavailable);
+            }
+            if (messages[0].Content.StartsWith("You are an independent read-only assistant.", StringComparison.Ordinal))
+            {
+                Assert.All(tools, tool => Assert.True(tool.Name is "read_file" or "search_files"));
+                BackgroundStarted.TrySetResult(messages[^1].Content);
+                if (WaitForBackground) await ReleaseBackground.Task.WaitAsync(cancellationToken);
+                onUsage?.Invoke(new(15, 5));
+                return new("assistant", "One finding about the startup test.");
             }
             if (messages[^1].Content.StartsWith("Conversation snapshot\n", StringComparison.Ordinal))
             {

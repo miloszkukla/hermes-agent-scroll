@@ -405,13 +405,17 @@ public sealed partial class MainWindow
     private Task<bool> ApproveAsync(ChatViewModel chat, ApprovalRequest request, CancellationToken token) =>
         OnDispatcherAsync(() =>
         {
-            if (Toolsets.Group(request.ToolName) == Toolset.Desktop && (chat != _current || _closing || _settingsOpen))
+            bool project = request.ToolName is "inspect_project" or "save_instructions" or "save_plan";
+            if ((project || Toolsets.Group(request.ToolName) == Toolset.Desktop) && (chat != _current || _closing || _settingsOpen))
                 return Task.FromResult(false);
-            bool plan = request.ToolName == "save_plan";
-            if (plan && (chat != _current || _closing || _settingsOpen)) return Task.FromResult(false);
-            var sheet = plan ? new Sheet("Review project plan", "Save plan", 760, 640) :
-                new Sheet("Approval needed", "Allow once", 690, 510);
-            sheet.Cancel.Content = plan ? "Preview only" : "Deny";
+            var sheet = request.ToolName switch
+            {
+                "save_plan" => new Sheet("Review project plan", "Save plan", 760, 640),
+                "inspect_project" => new Sheet("Review project access", "Inspect project", 760, 600),
+                "save_instructions" => new Sheet("Review project guidance", "Save AGENTS.md", 780, 680),
+                _ => new Sheet("Approval needed", "Allow once", 690, 510)
+            };
+            sheet.Cancel.Content = request.ToolName is "save_plan" or "save_instructions" ? "Preview only" : "Deny";
             sheet.Form.Children.Add(Ui.Label(chat.Title + "  /  " + request.ToolName, "section"));
             if (chat.Workspace != null) sheet.Form.Children.Add(Ui.Label(chat.Workspace, "muted"));
             sheet.Form.Children.Add(Ui.Label(request.Description));

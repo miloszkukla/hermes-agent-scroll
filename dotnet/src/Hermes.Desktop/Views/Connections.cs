@@ -40,6 +40,7 @@ public sealed partial class MainWindow
                     if (!await ticketSheet.OpenAsync(this, ticket, _lifetime.Token)) return;
                 }
                 else await current.ReconnectAsync(_lifetime.Token);
+                ResetRemoteJobs();
                 _current.Warning = null;
                 if (_current.RoomId is { } room) await OpenGroupAsync(room);
                 else if (_current.Id is { } id) await OpenAsync(id);
@@ -63,6 +64,7 @@ public sealed partial class MainWindow
 
         if (_messagingTask is { IsCompleted: false })
             throw new InvalidOperationException("Stop messaging bots before switching connections.");
+        RequireStoppedBackgroundTasks();
         if (_open.Values.Any(c => c.Busy))
             throw new InvalidOperationException("Finish active local turns before switching connections.");
         if (_open.Values.Append(_current).Any(c => c.Files.Count > 0) || _fresh?.Files.Count > 0)
@@ -141,6 +143,7 @@ public sealed partial class MainWindow
     internal async Task UseGatewayAsync(GatewayClient client, bool requiresTicket = false)
     {
         RequireStoppedModel();
+        RequireStoppedBackgroundTasks();
         if (_messagingTask is { IsCompleted: false })
             throw new InvalidOperationException("Stop messaging bots before switching connections.");
         await SaveDraftAsync(_current);
@@ -154,6 +157,7 @@ public sealed partial class MainWindow
         client.Disconnected += _ => Dispatcher.UIThread.Post(() =>
         {
             if (_gateway != client || _closing) return;
+            ResetRemoteJobs();
             foreach (var chat in _open.Values.Concat(_rooms.Values.Select(r => r.Chat)))
             {
                 chat.Busy = false;
@@ -170,7 +174,10 @@ public sealed partial class MainWindow
 
     private void ResetViews()
     {
+        HideInspector();
         CollapseSplit();
+        ResetRemoteJobs();
+        _jobLabels.Clear();
         _personalities.Clear();
         ++_openRequest;
         ++_listRequest;

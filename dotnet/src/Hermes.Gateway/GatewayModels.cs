@@ -249,7 +249,7 @@ internal static class GatewayJson
     {
         var type = value.Require("type");
         var id = value.String("session_id");
-        var payload = type == "btw.complete" ? default : value.Get("payload");
+        var payload = type is "btw.complete" or "background.complete" ? default : value.Get("payload");
         var prompt = id is not null && type is "approval.request" or "clarify.request"
             ? Prompt(id, type.Split('.')[0], payload) : null;
         var text = type switch

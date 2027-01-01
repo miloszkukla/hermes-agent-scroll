@@ -15,6 +15,7 @@ public sealed partial class CliApplication
         {
             string[] commands = _args.Command == "local" ? LocalChatCommands :
                 gateway ? ["/help", "/context", "/ctx", "/activity", "/plan", "/controls", "/agents", "/tasks", "/btw",
+                    "/bg", "/background", "/review",
                     "/queue", "/q", "/steer", "/s", "/stop", "/quit", "/exit"] :
                 SlashHelp.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries)
                     .Where(s => s.StartsWith('/')).Concat(SkillCommands().Keys).Distinct().ToArray();
@@ -45,6 +46,7 @@ public sealed partial class CliApplication
         public void SwitchTo(SessionInfo? session, bool inheritStyle)
         {
             Questions.Cancel();
+            Questions.Jobs.Detach();
             ReferenceDraft = null;
             Held = null;
             Permit = null;
@@ -108,7 +110,8 @@ public sealed partial class CliApplication
         return files;
     }
 
-    private async Task<string?> PromptAsync(CancellationToken token, Conversation? chat = null)
+    private async Task<string?> PromptAsync(CancellationToken token, Conversation? chat = null,
+        TerminalSideQuestions? gateway = null)
     {
         var edit = chat?.Rewind;
         if (edit != null) DiscardTerminalInput(token);
@@ -123,7 +126,19 @@ public sealed partial class CliApplication
         if (edit != null) ShowPlainEdit(edit);
         diagnostics.Write(edit == null ? "you › " : "edit › ");
         diagnostics.Flush();
-        string? text = await ReadLineAsync(token);
+        var notices = chat?.Questions ?? gateway;
+        var lineRead = ReadLineAsync(token);
+        while (edit == null && notices?.Ready is { } ready && await Task.WhenAny(ready, lineRead) == ready)
+        {
+            token.ThrowIfCancellationRequested();
+            notices.PublishReady();
+            if (!lineRead.IsCompleted)
+            {
+                diagnostics.Write("you › ");
+                diagnostics.Flush();
+            }
+        }
+        string? text = await lineRead;
         while (text?.EndsWith('\\') == true)
         {
             diagnostics.Write("  … › ");
@@ -218,7 +233,7 @@ public sealed partial class CliApplication
                 }
                 if (typed && (chat.ReferenceDraft != null || chat.Held != null) && string.IsNullOrWhiteSpace(question))
                     continue;
-                if (typed && (question!.StartsWith('/') || TerminalEditor.IsSideQuestion(question)))
+                if (typed && (question!.StartsWith('/') || TerminalEditor.IsPrivateCommand(question)))
                 {
                     if (!await SlashAsync(chat, question, token))
                         break;
@@ -272,6 +287,9 @@ public sealed partial class CliApplication
                 break;
             case "/agents" or "/tasks":
                 NativeWorkerCommand(chat, WorkerCommand.Parse(argument));
+                break;
+            case "/bg" or "/background" or "/review":
+                await PrivateJobAsync(chat, action, argument, token);
                 break;
             case "/btw":
                 await SideQuestionAsync(chat.Questions, chat.Session?.Id, argument, model: chat.Model);
@@ -337,8 +355,8 @@ public sealed partial class CliApplication
             case "/history":
                 History(Current());
                 break;
-            case "/plan":
-                await ProjectPlanAsync(chat, argument, token);
+            case "/plan" or "/init":
+                await ProjectCommandAsync(chat, action, argument, token);
                 break;
             case "/activity":
                 if (argument.Length > 0) throw new ArgumentException("Use /activity to view the current task list.");
@@ -476,11 +494,14 @@ public sealed partial class CliApplication
         /agents [watch|status]   /tasks   /agents tail ID   /agents steer ID TEXT   /agents stop ID
         During a native turn, Ctrl+T toggles live worker updates.
         /btw QUESTION   /btw --cancel   Ask separately without changing the conversation.
+        /bg TEXT   /background TEXT   /review [FOCUS]   Run a separately approved background task.
+        /bg --list   /bg --show ID   /bg --stop ID   /bg -- TEXT
         /recall [QUERY]   /recall @session:PROFILE/ID [#MESSAGE]
         /retry repeats the last prompt in a new branch.   /personality [NAME] changes the reply style.
         /undo [N] branches N turns back.   /rewind [N | fork N] selects a prompt from the start.
         /rename TITLE  /pin   /unpin  /branch   /usage
         /plan [TASK] previews a project plan.   /activity shows the task list.
+        /init [NOTES] reviews project files and proposes an AGENTS.md update.
         /goal [OBJECTIVE]   /goal help   /subgoal add TEXT
         /loop [INTERVAL] TASK [--times N] [--until CONDITION]   /loop help
         /compact [--preview] [here N | --keep N | FOCUS]   /compress

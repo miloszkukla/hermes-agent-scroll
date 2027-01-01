@@ -49,6 +49,10 @@ public sealed partial class GatewayClient : IAsyncDisposable
         public long IncomingGeneration = snapshot.ExecutionGeneration;
         public string? CheckingSubagent;
         public readonly Queue<string> SideTasks = new();
+        public readonly string? Workspace = snapshot.Cwd;
+        public readonly string? Source = snapshot.Info.String("source");
+        public object? BackgroundMount = snapshot.Info.Flag("archived") ? null : new();
+        public long BackgroundSequence = snapshot.LastSequence;
         public readonly SemaphoreSlim ControlAccess = new(1, 1);
         public GatewayControlSnapshot? Control;
         public long ControlIncoming;
@@ -161,6 +165,7 @@ public sealed partial class GatewayClient : IAsyncDisposable
                 },
                 SubagentChanging = ObserveSubagentFence,
                 SideArriving = SideArriving,
+                MountChanging = SuspendBackground,
                 SideClosed = owner => RetireSideQuestions(connection: owner),
                 ControlArriving = id =>
                 {
@@ -191,6 +196,11 @@ public sealed partial class GatewayClient : IAsyncDisposable
                 connection.NativeSubagents = features.Contains("dotnet-session-subagents-v1");
                 if (connection.NativeSubagents) connection.SubagentReads = 1;
                 connection.NativeSideQuestions = features.Contains("dotnet-session-btw-v1");
+                connection.NativeBackground = features.Contains("dotnet-session-background-v1");
+                connection.NativeReview = connection.NativeBackground && features.Contains("dotnet-session-review-v1");
+                if (connection.NativeBackground) connection.BackgroundTasks = 1;
+                else if (features.Any(c => c.StartsWith("dotnet-session-", StringComparison.Ordinal)))
+                    connection.BackgroundTasks = -1;
                 connection.NativeQueue = features.Contains("dotnet-session-queue-v1");
                 if (connection.NativeSideQuestions) connection.SideQuestions = 1;
                 _picker = features.Contains("session-list-picker-v1");

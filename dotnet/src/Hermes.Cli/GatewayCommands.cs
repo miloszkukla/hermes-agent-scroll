@@ -138,7 +138,7 @@ public sealed partial class CliApplication
         {
             if (Interactive && text == null)
             {
-                text = await PromptAsync(token);
+                text = await PromptAsync(token, gateway: questions);
                 if (text == null || text.Trim() is "/quit" or "/exit")
                     break;
                 bool literal = QueueCommand.IsCommand(text);
@@ -148,6 +148,12 @@ public sealed partial class CliApplication
                     if (text == null) continue;
                 }
                 var (command, argument) = literal ? ("", "") : SplitCommand(text);
+                if (BackgroundCommand.IsCommand(command))
+                {
+                    await GatewayJobAsync(client, questions, snapshot.Id, command, argument, token);
+                    text = null;
+                    continue;
+                }
                 if (command == "/btw")
                 {
                     await SideQuestionAsync(questions, snapshot.Id, argument, client);
@@ -181,9 +187,9 @@ public sealed partial class CliApplication
                     text = null;
                     continue;
                 }
-                if (command == "/plan")
+                if (command is "/plan" or "/init")
                 {
-                    diagnostics.WriteLine("Use /plan in a private local project chat. Use /activity for this gateway’s task list.");
+                    diagnostics.WriteLine($"Use {command} in a private local project chat. Use /activity for this gateway’s task list.");
                     text = null;
                     continue;
                 }
@@ -220,6 +226,7 @@ public sealed partial class CliApplication
                 {
                     output.WriteLine("Type a message, /context, /activity, /controls, /agents or /quit. Use gateway list and --resume ID to change conversations.");
                     output.WriteLine(QueueCommand.Help);
+                    output.WriteLine(BackgroundCommand.Usage);
                     output.WriteLine(WorkerCommand.Usage);
                     output.WriteLine(SideUsage);
                     text = null;
@@ -237,7 +244,7 @@ public sealed partial class CliApplication
                 int code = await RunTurnAsync(snapshot.Id, snapshot.Model ?? "",
                     (callbacks, ct) => GatewayTurnAsync(client, queue, text ?? "", files, callbacks, ct), first, token);
                 first = false;
-                if (!Interactive || code != 0 && (code != 130 || questions.Pending == null))
+                if (!Interactive || code != 0 && (code != 130 || questions.Ready == null))
                     return code;
             }
             text = null;

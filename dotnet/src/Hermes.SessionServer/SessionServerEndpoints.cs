@@ -18,13 +18,14 @@ public static class SessionServerEndpoints
     /// routed to each selected member's configured provider and can incur charges.
     /// Optional inbox access accepts only the API scheduler for this profile, outside workspace mode.
     /// Read-only delegation also requires an approved workspace and separate approval for every batch.
+    /// Background and review tasks require separate opt-in and an approved local project for file reads.
     /// </summary>
     public static IAsyncDisposable MapSessionServer(WebApplication app, AgentHost host, ApiSessionRegistry registry,
         string? approvedWorkspace = null, IReadOnlyList<string>? groupProfiles = null, RoutineScheduler? apiJobs = null,
-        bool allowDelegation = false)
+        bool allowDelegation = false, bool allowBackground = false)
     {
         var owner = new SessionAuthority(host, registry, approvedWorkspace, groupProfiles, app.Lifetime.ApplicationStopping, apiJobs,
-            allowDelegation);
+            allowDelegation, allowBackground);
         var tickets = new Tickets();
         app.UseWebSockets();
         app.MapPost("/api/gateway/attach", (HttpContext context) =>

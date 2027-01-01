@@ -33,7 +33,8 @@ internal sealed class LocalApi : IAsyncDisposable
     }
 
     internal async Task StartAsync(bool enableWorkspace = false, IReadOnlyList<string>? groupProfiles = null,
-        RoutineScheduler? apiJobs = null, bool allowDelegation = false, string? workspaceOverride = null)
+        RoutineScheduler? apiJobs = null, bool allowDelegation = false, string? workspaceOverride = null,
+        bool allowBackground = false)
     {
         await StopAsync();
         Registry = new ApiSessionRegistry(Host);
@@ -48,7 +49,7 @@ internal sealed class LocalApi : IAsyncDisposable
             await next();
         });
         _owner = SessionServerEndpoints.MapSessionServer(_app, Host, Registry,
-            workspaceOverride ?? (enableWorkspace ? Workspace : null), groupProfiles, apiJobs, allowDelegation);
+            workspaceOverride ?? (enableWorkspace ? Workspace : null), groupProfiles, apiJobs, allowDelegation, allowBackground);
         await _app.StartAsync(TestContext.Current.CancellationToken);
     }
 

@@ -8,7 +8,29 @@ namespace Hermes.Cli;
 internal sealed class TerminalSideQuestions(TextWriter terminal, CancellationToken lifetime) : IDisposable
 {
     internal Task<string>? Pending { get; private set; }
+    internal TerminalJobs Jobs { get; } = new(terminal);
+    internal CancellationToken Lifetime => lifetime;
     private CancellationTokenSource? _waiting;
+    private Task? _either, _lastQuestion, _lastJob;
+
+    internal Task? Ready
+    {
+        get
+        {
+            if (Jobs.Pending is not { } job) return Pending;
+            if (Pending == null) return job;
+            if (Pending != _lastQuestion || job != _lastJob)
+                _either = Task.WhenAny(_lastQuestion = Pending, _lastJob = job);
+            return _either;
+        }
+    }
+
+    internal void PublishReady()
+    {
+        _either = _lastQuestion = _lastJob = null;
+        Publish();
+        if (!lifetime.IsCancellationRequested) Jobs.Publish();
+    }
 
     internal async Task StartAsync(Func<CancellationToken, Task<string>> ask, bool background)
     {
@@ -64,6 +86,7 @@ internal sealed class TerminalSideQuestions(TextWriter terminal, CancellationTok
 
     internal void Cancel(bool notify = false)
     {
+        _either = _lastQuestion = _lastJob = null;
         if (_waiting == null)
         {
             if (notify) terminal.WriteLine("No side question is pending.");
@@ -82,7 +105,11 @@ internal sealed class TerminalSideQuestions(TextWriter terminal, CancellationTok
         }
     }
 
-    public void Dispose() => Cancel();
+    public void Dispose()
+    {
+        Cancel();
+        Jobs.Detach();
+    }
 }
 
 public sealed partial class CliApplication

@@ -44,7 +44,10 @@ public sealed partial class CliApplication
         bool allowDelegation = _args.Has("allow-delegation");
         if (allowDelegation)
             diagnostics.WriteLine("WebSocket clients can approve read-only subagents in the shared workspace. Additional model calls may incur charges.");
-        await HermesApi.RunAsync(_host, ApiKey(), Port(), token, workspace, members, webhookConfig, a2aConfig, allowDelegation);
+        bool allowBackground = _args.Has("allow-background");
+        if (allowBackground)
+            diagnostics.WriteLine("WebSocket clients can start background jobs and reviews with read-only workspace access. Additional model calls may incur charges.");
+        await HermesApi.RunAsync(_host, ApiKey(), Port(), token, workspace, members, webhookConfig, a2aConfig, allowDelegation, allowBackground);
         return 0;
     }
 

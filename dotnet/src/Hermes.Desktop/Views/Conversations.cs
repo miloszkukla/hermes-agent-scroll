@@ -189,6 +189,7 @@ public sealed partial class MainWindow
             _open[row.Id] = chat;
             AdoptDraftTab(chat);
             _fresh = null;
+            if (SideDraft(originalDraft)) originalDraft = "";
             if (!host.Store.TrySaveDraft(row.Id, "", originalDraft))
                 throw new InvalidOperationException(DraftChangedElsewhere);
             FreshDraft.Retire(host.Profile, chat.SavedText);

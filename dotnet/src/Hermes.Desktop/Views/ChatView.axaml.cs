@@ -176,6 +176,7 @@ public sealed partial class ChatView : UserControl
     }
     private void ShowQueue(object? sender, RoutedEventArgs e) => Owner.QueueMenu(QueueButton);
     private void OpenWorkers(object? sender, RoutedEventArgs e) => Owner.Run(Owner.ShowWorkersAsync);
+    private void OpenBackground(object? sender, RoutedEventArgs e) => Owner.Run(() => Owner.ShowBackgroundAsync());
     private void Attach(object? sender, RoutedEventArgs e) => Owner.Run(Owner.AttachAsync);
     private void Transcribe(object? sender, RoutedEventArgs e) => Ui.Menu((Control)sender!,
     [

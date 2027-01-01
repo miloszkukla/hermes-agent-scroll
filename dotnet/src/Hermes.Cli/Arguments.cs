@@ -17,7 +17,7 @@ internal sealed class Arguments
     [
         "help", "version", "quiet", "verbose", "json", "yes", "no-stream", "interactive", "new", "wait", "all", "use",
         "read-only", "chat-only", "vision", "no-vision", "archived", "restore-workspace", "start", "recover",
-        "unread", "include-memory", "play", "no-color", "force-color", "allow-delegation",
+        "unread", "include-memory", "play", "no-color", "force-color", "allow-delegation", "allow-background",
         "paused", "catch-up", "create-if-missing", "gateway", "no-project-files", "triage",
         "apply", "no-provider", "no-identity", "no-memory", "no-skills", "no-sessions",
         "preview", "keep-unreasoned", "include-reasoning", "dry-run", "skip-missed", "run-now", "local-only", "portal", "include-lineage"
@@ -128,9 +128,12 @@ internal sealed class Arguments
             if (result.Has("webhooks")) throw new ArgumentException("Use --webhooks FILE with serve or gateway run.");
             if (result.Has("a2a")) throw new ArgumentException("Use --a2a FILE with serve or gateway run.");
             if (result.Has("allow-delegation")) throw new ArgumentException("Use --allow-delegation with serve or gateway run.");
+            if (result.Has("allow-background")) throw new ArgumentException("Use --allow-background with serve or gateway run.");
         }
         if (result.Has("allow-delegation") && !result.Has("workspace"))
             throw new ArgumentException("Use --allow-delegation with an explicit --workspace DIR.");
+        if (result.Has("allow-background") && !result.Has("workspace"))
+            throw new ArgumentException("Use --allow-background with an explicit --workspace DIR.");
         if (result.Has("source") && result.Command is not ("migrate" or "insights") &&
             !(result.Command == "skills" && result.Action is "browse" or "search" or "hub"))
             throw new ArgumentException("Use --source with insights, migrate, skills browse or skills search.");

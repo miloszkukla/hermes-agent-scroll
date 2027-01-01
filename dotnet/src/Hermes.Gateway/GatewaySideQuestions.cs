@@ -42,6 +42,9 @@ public sealed partial class GatewayClient
         internal readonly CancellationTokenSource Deadline = deadline;
         internal readonly TaskCompletionSource<string?> Answer = new(TaskCreationOptions.RunContinuationsAsynchronously);
         internal readonly Dictionary<string, string?> Early = new(StringComparer.Ordinal);
+        internal GatewayBackgroundRequest? Background;
+        internal bool CancelSent;
+        internal volatile bool OwnerCancelled;
         internal string? TaskId;
         internal long? SentAfter;
     }
@@ -49,6 +52,7 @@ public sealed partial class GatewayClient
     bool CurrentSideParent(SideWait wait) =>
         _connection == wait.Connection && wait.Connection.IsOpen &&
         wait.Parent.ConnectionIdentity == wait.Connection.MountIdentity &&
+        (wait.Background == null || wait.Parent.BackgroundMount == wait.Background.Mount) &&
         _sessions.GetValueOrDefault(wait.Parent.Id) == wait.Parent && wait.Parent.RewindBaseline == null &&
         wait.Parent.Owner.InstanceId == InstanceId && wait.Parent.Owner.ProfileId == ProfileId;
 
@@ -68,6 +72,7 @@ public sealed partial class GatewayClient
     {
         lock (_sideGate)
         {
+            if (state != null) state.BackgroundMount = null;
             foreach (var wait in _sideWaits.ToArray())
                 if (wait.Connection == connection || wait.Parent == state) wait.Deadline.Cancel();
         }
@@ -118,6 +123,11 @@ public sealed partial class GatewayClient
     {
         try
         {
+            if (frame.String("type") == "background.complete")
+            {
+                BackgroundArriving(connection, frame);
+                return;
+            }
             if (frame.String("session_id") is not { } id || !_sessions.TryGetValue(id, out var state) ||
                 frame.String("replay_epoch") != state.Epoch || !MatchesSideOwner(frame, state)) return;
             long? sequence = frame.Long("seq");
@@ -135,7 +145,7 @@ public sealed partial class GatewayClient
             {
                 foreach (var wait in _sideWaits)
                 {
-                    if (wait.Connection != connection || wait.Parent != state || !CurrentSideParent(wait) ||
+                    if (wait.Background != null || wait.Connection != connection || wait.Parent != state || !CurrentSideParent(wait) ||
                         wait.SentAfter == null || sequence <= wait.SentAfter || wait.Question != question ||
                         wait.TaskId != null && wait.TaskId != task) continue;
                     var text = payload.String("text");

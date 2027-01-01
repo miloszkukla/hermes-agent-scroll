@@ -12,7 +12,7 @@ public sealed class TerminalSideQuestionTests
     [InlineData("/btw-limit", false)]
     [InlineData("How does /btw work?", false)]
     public void SideQuestionLinesStayOutOfEditorRecall(string text, bool expected) =>
-        Assert.Equal(expected, TerminalEditor.IsSideQuestion(text));
+        Assert.Equal(expected, TerminalEditor.IsPrivateCommand(text));
 
     [Fact]
     public void TerminalBoundsKeepUnicodeCharactersIntactAndSuppressHiddenFormatting()

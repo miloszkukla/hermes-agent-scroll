@@ -7,7 +7,7 @@ namespace Hermes.SessionServer;
 
 internal sealed partial class SessionAuthority
 {
-    static void CheckDelegationWorkspace(AgentHost host, string workspace)
+    static void CheckReadOnlyWorkspace(AgentHost host, string workspace)
     {
         static bool Contains(string root, string path) =>
             path.Equals(root, StringComparison.OrdinalIgnoreCase) ||
@@ -17,10 +17,10 @@ internal sealed partial class SessionAuthority
         var home = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
         var directory = new DirectoryInfo(workspace);
         if (directory.Parent == null || Contains(workspace, home) || Contains(workspace, profiles) || Contains(profiles, workspace))
-            throw new ArgumentException("Select a project directory outside the profiles store for read-only delegation.");
+            throw new ArgumentException("Select a project directory outside the profiles store for read-only tasks.");
         for (var entry = directory; entry != null; entry = entry.Parent)
             if (entry.LinkTarget != null || (entry.Attributes & FileAttributes.ReparsePoint) != 0)
-                throw new ArgumentException("Choose a delegation workspace without linked path components.");
+                throw new ArgumentException("Choose a project directory without linked path components.");
     }
 
     // A worker belongs to one admitted parent turn. A session ID, a previous generation

@@ -3,7 +3,6 @@ using Avalonia.Controls;
 using Avalonia.Input;
 using Avalonia.Media;
 using Hermes.Application;
-using Hermes.Context;
 using Hermes.Desktop.ViewModels;
 using Hermes.Gateway;
 
@@ -149,6 +148,11 @@ public sealed partial class MainWindow
                 _status.Text = host.Pause.IsPaused ? "New work is paused." : "Review the provider for this conversation first.";
                 return;
             }
+            if (gateway != null && host.RedactCredentials(question) != question)
+            {
+                _status.Text = "Remove sensitive values before sending a question to the gateway.";
+                return;
+            }
             using var stop = CancellationTokenSource.CreateLinkedTokenSource(lifetime);
             _stop = stop;
             _input.IsReadOnly = true;
@@ -176,7 +180,7 @@ public sealed partial class MainWindow
                 }
                 stop.Token.ThrowIfCancellationRequested();
                 if (!Current) return;
-                _answer.Text = SecretRedactor.Redact(text);
+                _answer.Text = host.RedactCredentials(text);
                 _result.IsVisible = true;
                 _status.Text = "Answered separately. Your conversation is unchanged.";
             }

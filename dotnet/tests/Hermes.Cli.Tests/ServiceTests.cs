@@ -107,6 +107,18 @@ public sealed class ServiceTests
     }
 
     [Fact]
+    public void BackgroundJobsRequireAnExplicitServerWorkspaceAndIndependentOptIn()
+    {
+        Assert.False(Arguments.Parse(["serve", "--workspace", "folder", "--allow-delegation"]).Has("allow-background"));
+        Assert.True(Arguments.Parse(["serve", "--workspace", "folder", "--allow-background"]).Has("allow-background"));
+        Assert.True(Arguments.Parse(["gateway", "run", "--allow-background", "--workspace", "folder"]).Has("allow-background"));
+        Assert.Throws<ArgumentException>(() => Arguments.Parse(["serve", "--allow-background"]));
+        Assert.Throws<ArgumentException>(() => Arguments.Parse(["gateway", "run", "--allow-background"]));
+        Assert.Throws<ArgumentException>(() => Arguments.Parse(["gateway", "chat", "--workspace", "folder", "--allow-background"]));
+        Assert.Throws<ArgumentException>(() => Arguments.Parse(["ask", "--workspace", "folder", "--allow-background"]));
+    }
+
+    [Fact]
     public async Task LocalServerIssuesGrantAndStreamsThroughTheNativeGateway()
     {
         using var f = new CliFixture();

@@ -18,6 +18,7 @@ internal sealed partial class SessionAuthority : IAsyncDisposable
     readonly ApiSessionRegistry _registry;
     readonly string? _workspace;
     readonly bool _allowDelegation;
+    readonly ApiBackgroundWorkspace? _backgroundWorkspace;
     readonly RoutineScheduler? _apiJobs;
     readonly GroupAuthority? _groups;
     readonly HashSet<Viewer> _groupViewers = [];
@@ -76,7 +77,8 @@ internal sealed partial class SessionAuthority : IAsyncDisposable
     sealed record Prompt(string Id, string Kind, object Payload, TaskCompletionSource<string> Answer);
 
     internal SessionAuthority(AgentHost host, ApiSessionRegistry registry, string? approvedWorkspace,
-        IReadOnlyList<string>? groupProfiles, CancellationToken stopping, RoutineScheduler? apiJobs, bool allowDelegation)
+        IReadOnlyList<string>? groupProfiles, CancellationToken stopping, RoutineScheduler? apiJobs, bool allowDelegation,
+        bool allowBackground)
     {
         if (registry.Host != host) throw new ArgumentException("Use the session registry belonging to this agent host.");
         if (apiJobs != null && !apiJobs.UsesDatabase(Path.Combine(host.Profile.Home, "api-routines.db")))
@@ -89,6 +91,9 @@ internal sealed partial class SessionAuthority : IAsyncDisposable
             profiles.Distinct(StringComparer.OrdinalIgnoreCase).Count() != profiles.Length ||
             profiles.Except(host.Profile.Names(), StringComparer.Ordinal).Any()))
             throw new ArgumentException("Select two to six distinct existing local group profiles.", nameof(groupProfiles));
+        if (allowBackground && (string.IsNullOrWhiteSpace(approvedWorkspace) || !LocalFilesAvailable(host) ||
+            approvedWorkspace.StartsWith(@"\\", StringComparison.Ordinal) || approvedWorkspace.StartsWith("//", StringComparison.Ordinal)))
+            throw new ArgumentException("Background tasks require an approved local project and the Files toolset.");
         if (approvedWorkspace != null)
         {
             _workspace = Path.TrimEndingDirectorySeparator(Path.GetFullPath(approvedWorkspace));
@@ -98,16 +103,25 @@ internal sealed partial class SessionAuthority : IAsyncDisposable
         if (allowDelegation && (_workspace == null || host.Settings.SubagentLimit < 1 ||
             !host.Settings.Allows(Toolset.Delegation | Toolset.Files)))
             throw new ArgumentException("Delegation requires an approved workspace, files and delegation tools, and a positive worker limit.");
-        if (allowDelegation) CheckDelegationWorkspace(host, _workspace!);
+        if (allowDelegation || allowBackground) CheckReadOnlyWorkspace(host, _workspace!);
         _allowDelegation = allowDelegation;
         _stopping = CancellationTokenSource.CreateLinkedTokenSource(stopping);
         try
         {
+            if (allowBackground)
+            {
+                try { _backgroundWorkspace = new ApiBackgroundWorkspace(host.Profile, _workspace!); }
+                catch (InvalidOperationException)
+                {
+                    throw new ArgumentException("Choose an accessible local project for background tasks.", nameof(approvedWorkspace));
+                }
+            }
             if (profiles != null)
                 _groups = new GroupAuthority(host, registry, profiles, GroupChanged, _stopping.Token);
         }
         catch
         {
+            _backgroundWorkspace?.Dispose();
             _stopping.Dispose();
             throw;
         }
@@ -161,6 +175,11 @@ internal sealed partial class SessionAuthority : IAsyncDisposable
         {
             CheckProfile(p);
             if (method == "prompt.btw") return AskSide(viewer, p);
+            if (method is "prompt.background" or "prompt.cancel_background")
+            {
+                if (_backgroundWorkspace == null) throw new RpcFault("unknown_method", -32601);
+                return method == "prompt.background" ? Background(viewer, p) : CancelBackground(viewer, p);
+            }
             ObservePause();
             if (method == "client.capabilities")
             {
@@ -218,6 +237,11 @@ internal sealed partial class SessionAuthority : IAsyncDisposable
         yield return "session-list-picker-v1";
         yield return "session-transcript-v1";
         yield return "dotnet-session-btw-v1";
+        if (_backgroundWorkspace != null)
+        {
+            yield return "dotnet-session-background-v1";
+            yield return "dotnet-session-review-v1";
+        }
         yield return "dotnet-session-queue-v1";
         yield return "dotnet-session-rewind-v1";
         if (_allowDelegation) yield return "dotnet-session-subagents-v1";
@@ -331,7 +355,8 @@ internal sealed partial class SessionAuthority : IAsyncDisposable
         lock (_registry.Gate)
         {
             _registry.Changed -= ExternalChange;
-            workers = [.. _workers, .. _sideQuestions.Values.Select(side => side.Completion)];
+            workers = [.. _workers, .. _sideQuestions.Values.Select(side => side.Completion),
+                .. _background.Values.Select(side => side.Completion)];
         }
         try
         {
@@ -340,6 +365,10 @@ internal sealed partial class SessionAuthority : IAsyncDisposable
             // Unstarted work is durable and will be offered for review on the next mount.
             lock (_registry.Gate) _sessions.Clear();
         }
-        finally { _stopping.Dispose(); }
+        finally
+        {
+            _backgroundWorkspace?.Dispose();
+            _stopping.Dispose();
+        }
     }
 }

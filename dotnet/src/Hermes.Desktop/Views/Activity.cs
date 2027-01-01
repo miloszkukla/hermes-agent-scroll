@@ -46,6 +46,7 @@ public sealed partial class MainWindow
         if (_current != chat || _remoteActivity is not { } panel) return;
         DrawPlan(panel, plan?.Todos.Select(t => new PlanEntry(t.Id, t.Content, t.Status, t.Parent)).ToArray() ?? []);
         panel.Children.Add(Ui.Button("Subagent activity", (_, _) => Run(ShowWorkersAsync), "outline"));
+        panel.Children.Add(Ui.Button("Background tasks and reviews", (_, _) => Run(() => ShowBackgroundAsync()), "outline"));
         panel.Children.Add(Ui.Button("Ask a side question", (_, _) => Run(() => OpenSideQuestionAsync(chat)), "outline"));
         panel.Children.Add(new Separator());
         panel.Children.Add(Ui.Label("The connected gateway supplies the plan and manages background commands.", "muted"));
@@ -91,6 +92,7 @@ public sealed partial class MainWindow
             if (!_current.ApiManaged && !_current.RunsLocalModel)
             {
                 panel.Children.Add(Ui.Button("Subagent activity", (_, _) => Run(ShowWorkersAsync), "outline"));
+                panel.Children.Add(Ui.Button("Background tasks and reviews", (_, _) => Run(() => ShowBackgroundAsync()), "outline"));
                 panel.Children.Add(Ui.Button("Ask a side question", (_, _) => Run(() => OpenSideQuestionAsync(_current)), "outline"));
             }
             panel.Children.Add(new Separator());

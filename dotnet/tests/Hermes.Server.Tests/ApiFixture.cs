@@ -66,12 +66,13 @@ internal sealed class ApiFixture : IAsyncDisposable
     }
 
     internal async Task StartAsync(string? webhookConfig = null, string? approvedWorkspace = null, string? a2aConfig = null,
-        bool allowDelegation = false)
+        bool allowDelegation = false, bool allowBackground = false)
     {
         _stop = CancellationTokenSource.CreateLinkedTokenSource(Token);
         var ready = new TaskCompletionSource<Uri>(TaskCreationOptions.RunContinuationsAsynchronously);
         _server = HermesApi.RunCoreAsync(Host, Key, 0, _stop.Token, approvedWorkspace, webhookConfig: webhookConfig,
-            started: uri => ready.TrySetResult(uri), a2aConfig: a2aConfig, allowDelegation: allowDelegation);
+            started: uri => ready.TrySetResult(uri), a2aConfig: a2aConfig, allowDelegation: allowDelegation,
+            allowBackground: allowBackground);
         if (await Task.WhenAny(_server, ready.Task).WaitAsync(TimeSpan.FromSeconds(30), Token) == _server)
             await _server;
         Client = new HttpClient(new SocketsHttpHandler { UseProxy = false })

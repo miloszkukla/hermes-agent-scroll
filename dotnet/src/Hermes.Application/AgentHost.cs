@@ -184,6 +184,14 @@ public sealed partial class AgentHost : IDisposable
         return LearningGraph.Build(Profile.Home, includeMemory, secrets, token);
     }
 
+    /// <summary>Mask configured credentials before displaying or forwarding operator text.</summary>
+    public string RedactCredentials(string text)
+    {
+        string[] secrets;
+        lock (_settingsLock) secrets = KnownSecrets(_settings, _temporaryKey);
+        return SecretRedactor.Redact(text, secrets);
+    }
+
     private static string[] KnownSecrets(Preferences settings, string? activeKey)
     {
         string?[] names = [settings.KeyVariable, settings.Subagents?.KeyVariable, settings.Speech?.KeyVariable,
@@ -271,6 +279,7 @@ public sealed partial class AgentHost : IDisposable
     {
         using var lease = Claim(sessionId);
         Store.Delete(sessionId);
+        RevokeSideJobs(sessionId);
         ForgetTools(sessionId);
     }
 
@@ -278,7 +287,11 @@ public sealed partial class AgentHost : IDisposable
     {
         using var lease = Claim(sessionId);
         Store.Archive(sessionId, archived);
-        if (archived) ForgetTools(sessionId);
+        if (archived)
+        {
+            RevokeSideJobs(sessionId);
+            ForgetTools(sessionId);
+        }
     }
 
     public void ReleaseChat(string sessionId)
@@ -601,6 +614,7 @@ public sealed partial class AgentHost : IDisposable
 
     public void Dispose()
     {
+        CloseSideJobs();
         CloseSideQuestions();
         CloseWorkers();
         CloseLocalModels();

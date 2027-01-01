@@ -33,6 +33,8 @@ public sealed partial class ChatView
             new("inbox", "View routine results and continue their chats"),
             new("agents", "Inspect, steer or stop a subagent in this chat"),
             new("btw", "Ask a side question without adding a chat turn"),
+            new("bg", "Inspect independent jobs or start a background task"),
+            new("review", "Request a separate review of recent work"),
             new("queue", "List, edit, move or add follow-ups"),
             new("steer", "Send an instruction to this active turn"),
             new("stop", "Interrupt only this active turn"),
@@ -59,6 +61,7 @@ public sealed partial class ChatView
             return result.Where(choice => choice.Name is "new" or "local" or "help" or "status" or "pause").ToList();
         result.AddRange([
             new("plan", "Draft a project plan and review the Markdown before saving"),
+            new("init", "Inspect a project and review new guidance for AGENTS.md"),
             new("loop", "Schedule recurring checks in this conversation"),
             new("projects", "Organize folders and browse project chats"),
             new("skin", "Customize appearance, background and chat font"),

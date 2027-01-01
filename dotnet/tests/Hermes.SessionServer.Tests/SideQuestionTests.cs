@@ -18,7 +18,7 @@ public sealed class SideQuestionTests
 
     // Observe the actual frames on both sockets. A typed client may silently
     // discard an answer that does not belong to one of its own requests.
-    sealed class Socket : IDisposable
+    internal sealed class Socket : IDisposable
     {
         readonly ClientWebSocket _socket = new();
         int _id;

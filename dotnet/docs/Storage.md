@@ -32,6 +32,18 @@ After an interruption, inspect the chat before resuming. No saved timer can star
 
 Clearing a loop or deleting its chat revokes its schedule. Branches, exports and portable backups omit loop state, including waiting timers and interrupted ticks. Already sent prompts and replies remain part of the chat history.
 
+## Background tasks and reviews
+
+In a private chat, `/bg` starts a separate task and `/review` uses an approved snapshot of recent dialogue. A new reply in the foreground does not change that snapshot. Removing or replacing reviewed messages before approval requires a fresh review. Neither command appends a prompt, tool result or answer to the parent conversation.
+
+Each private chat can have two active jobs across all local windows and terminals. The chat keeps the latest 50 finished receipts. A receipt shows the job ID, kind, status, model, timing, reported tokens and request count. A successful job may also retain a redacted finding of up to 32 KiB of UTF-8 text. Hermes masks known credentials and paths, with a narrow exception for simple relative source references such as `src/Foo.cs:42`. Findings can still contain sensitive project information. Keep the profile directory private.
+
+You can inspect a job from another window. Only the original owner can stop an individual job or report completion. A stop request withholds a late answer. Archiving the chat from any window stops its active jobs, even if you immediately restore the chat. When an owner exits unexpectedly, the next lookup marks its unfinished work interrupted and leaves other owners' jobs running. Opening the chat never repeats a job. Check the last result before starting another request.
+
+Reported usage is added to the parent chat and its [usage history](Usage.md) even when a job is later cancelled or its receipt expires. A provider may have processed a request before the app received usage. An unsafe model label is withheld and its tokens remain unpriced.
+
+Deleting the chat removes its receipts. Search, model replay, branches, exports and portable backups exclude job receipts and findings. An API-managed chat has a separate limit of one active side job and no private job history. Its short-lived reservation stores no prompt or response. A random operation ID remains until the chat is deleted so the server can reject duplicate admissions.
+
 ## Reading a large transcript
 
 The local history window starts with the newest messages. Earlier pages stay in chronological order, even while another client appends replies. Compaction leaves the original visible messages in place. Summaries and imported system prefixes used only for model replay never appear as extra rows.

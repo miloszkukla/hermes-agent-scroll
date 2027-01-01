@@ -106,6 +106,39 @@ The RPC returns a `task_id` starting with `btw_`. Watch for one `btw.complete` e
 
 Send plain text up to 4,000 UTF-16 code units and 8,192 UTF-8 bytes. File references, staged uploads and client-selected model routes are unsupported. Only active interactive API sessions qualify. Private profiles and scheduled job sessions stay outside this method. A pause prevents new requests. A busy owner returns `side_question_busy`. The limit is one question per chat and four per host, with a 180-second answer deadline. A provider that ignores cancellation keeps its slot until the call exits.
 
+## Background tasks and reviews
+
+The operator can enable read-only tasks for a specific local project. Both commands are disabled by default.
+
+```sh
+hermes-dotnet serve --workspace /absolute/path/to/project --allow-background
+```
+
+**Anyone with the API key can request work on that project.** Choose a directory whose contents may go to the API profile’s configured model provider. A task can incur extra charges. The server requires the Files toolset and rejects SSH, Docker, the entire home, filesystem roots, linked paths and the profiles store. It keeps an open handle to the approved directory. Replacing the project at the same path requires a new launch. Files in the live directory can change between reads.
+
+The owner permits only `read_file` and `search_files`. It grants no writes, command execution, web tools, memory, delegation or route changes. Enabling delegation separately leaves these restrictions in place. HTTP turns, scheduled jobs and groups cannot use this feature. When embedding, set `allowBackground: true` together with `approvedWorkspace` on `HermesApi.RunAsync` or `SessionServerEndpoints.MapSessionServer`.
+
+| Command | Input sent to the configured model |
+| --- | --- |
+| `/bg TASK` | A new task with the supplied instructions, independent of the conversation history. |
+| `/review [FOCUS]` | Up to ten recent committed user and assistant texts in this chat, plus optional focus. Long text may be shortened or omitted. Requires saved conversation text. |
+
+Both use fresh, private working context. Neither includes queued drafts, partial replies, staged attachments or previous tool output. The foreground can continue, including through an outstanding approval. A background task cannot answer that approval, change a hold, cancel a turn or add messages to the chat.
+
+Use the [C# client](../Hermes.Gateway/README.md) to prepare a request with `PrepareBackground`. Review the destination, workspace and sharing policy before calling `RunBackgroundAsync`. Only the native opt-in owner advertises `dotnet-session-background-v1` and `dotnet-session-review-v1`. The original Python owner can broadcast background results, use additional tools and retain a separate conversation. Check `PrivateBackgroundReplies` before sending sensitive work.
+
+For direct WebSocket calls, create or resume the chat first. Send `prompt.background` with its `session_id` and current `subscription_id`. The default mode is `background`. A review with no focus uses empty text.
+
+```json
+{"jsonrpc":"2.0","id":5,"method":"prompt.background","params":{"session_id":"CHAT_ID","subscription_id":"MOUNT_ID","mode":"review","text":""}}
+```
+
+The acknowledgement returns `task_id` and `mode`. Match one private `background.complete` event by session, subscription, replay epoch, authority epoch and the payload’s task ID and mode. Its `text` is the answer or a generic failure prefixed with `error:`. A fast result can arrive before the acknowledgement. The owner sends no parent event sequence, partial output, tool trace or approval request. The API retains task status and usage accounting. Prompt and result text stay out of task storage, transcript and replay.
+
+To cancel, call `CancelBackgroundAsync` or send `prompt.cancel_background` with the original session, subscription and task IDs. A successful response contains the same task ID and `cancelled: true`. No answer follows that cancellation. Cancelling a local wait alone does not confirm a remote stop. Disconnecting, remounting, detaching, rewinding, archiving, deleting or stopping the server revokes delivery and signals cancellation. A provider may already have processed the call. Never automatically resubmit after an uncertain connection failure.
+
+The owner accepts one background task or review per API chat and up to four across the host. The five-minute deadline covers up to six model requests and sixteen file operations. Smaller profile limits still apply. A provider ignoring cancellation keeps its slot until it exits. Input is plain text up to 4,000 UTF-16 code units and 8,192 UTF-8 bytes, without attachment or file expansion directives. The answer limit is 16,384 UTF-16 code units and 32,768 UTF-8 bytes. A new task can return `background_busy`, `background_unavailable` or `dispatch_paused`. A local pause still allows cancellation.
+
 ## Read-only workers
 
 The operator can enable `delegate_task` for one workspace at launch.

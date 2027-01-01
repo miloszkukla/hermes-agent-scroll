@@ -95,6 +95,7 @@ public sealed partial class MainWindow
         ("File history", () => FileHistoryAsync()),
         ("Git changes", () => ShowChangesAsync()),
         ("Chat activity", ShowActivityAsync),
+        ("Background tasks and reviews", () => ShowBackgroundAsync()),
         ("Subagent activity", ShowWorkersAsync),
         ("Ask a side question", () => OpenSideQuestionAsync(_current)),
         ("Manage chat goal", () => ManageGoalAsync(_current)),
@@ -360,7 +361,11 @@ public sealed partial class MainWindow
         /goal [OBJECTIVE]  /goal resume [N]  /subgoal add TEXT
         /agents or /tasks  ·  inspect, steer or stop a subagent
         /btw QUESTION  ·  ask separately about this conversation
+        /bg TASK  ·  start independent work after review
+        /bg  ·  see tasks, review results or stop a background job
+        /review [FOCUS]  ·  request an independent review of recent work
         /plan [TASK]  ·  prepare a read-only project plan, then review the Markdown
+        /init [NOTES]  ·  review project guidance before updating AGENTS.md
         /q or /queue  ·  list follow-ups, add TEXT, edit N TEXT, rm N, move A B, clear
         /q hold or /q drain  ·  hold or review the saved queue
         /s or /steer TEXT  ·  add guidance to the current turn

@@ -1,5 +1,6 @@
 using System.Globalization;
 using System.Text;
+using Hermes.Application;
 
 namespace Hermes.Cli;
 
@@ -47,8 +48,8 @@ internal sealed class TerminalEditor(TextWriter terminal, IReadOnlyList<string> 
         token.ThrowIfCancellationRequested();
         var buffer = new PromptBuffer(purpose == "you" ? _history : [],
             purpose == "you" ? commands : purpose == "add"
-                ? ["/steer", "/s", "/queue", "/q", "/stop", "/pause", "/agents", "/tasks", "/btw"] :
-            purpose == "command" ? ["/agents", "/tasks", "/btw", "/steer", "/s", "/queue", "/q", "/stop"] :
+                ? ["/steer", "/s", "/queue", "/q", "/stop", "/pause", "/agents", "/tasks", "/btw", "/bg", "/background", "/review"] :
+            purpose == "command" ? ["/agents", "/tasks", "/btw", "/steer", "/s", "/queue", "/q", "/stop", "/bg", "/background", "/review"] :
             purpose == "local" ? ["/stop"] : []);
         if (purpose == "you")
         {
@@ -69,13 +70,13 @@ internal sealed class TerminalEditor(TextWriter terminal, IReadOnlyList<string> 
             var frame = Layout(buffer.Text, buffer.Cursor, Console.WindowWidth, Console.WindowHeight, purpose);
             Draw(previous, frame, false);
             previous = frame;
-            if (purpose == "you" && Questions?.Pending is { } side &&
+            if (purpose == "you" && Questions?.Ready is { } side &&
                 await Task.WhenAny(side, PendingKey).WaitAsync(token) == side)
             {
                 // Clear the visible lines only. The draft, selection and pending key remain in the editor.
                 Draw(previous, new Frame([""], 0, 0), true);
                 previous = null;
-                Questions.Publish();
+                Questions.PublishReady();
                 continue;
             }
             var action = EditorAction.Continue;
@@ -134,7 +135,7 @@ internal sealed class TerminalEditor(TextWriter terminal, IReadOnlyList<string> 
             if (action == EditorAction.End)
                 return null;
             if (purpose == "you" && !string.IsNullOrWhiteSpace(buffer.Text) && _history.LastOrDefault() != buffer.Text &&
-                !IsSideQuestion(buffer.Text))
+                !IsPrivateCommand(buffer.Text))
             {
                 if (_history.Count >= 100)
                     _history.RemoveAt(0);
@@ -144,10 +145,14 @@ internal sealed class TerminalEditor(TextWriter terminal, IReadOnlyList<string> 
         }
     }
 
-    internal static bool IsSideQuestion(string line)
+    internal static bool IsPrivateCommand(string line)
     {
         var text = line.AsSpan().TrimStart();
-        return text.StartsWith("/btw", StringComparison.OrdinalIgnoreCase) && (text.Length == 4 || char.IsWhiteSpace(text[4]));
+        if (text.IsEmpty || text[0] != '/') return false;
+        int length = 1;
+        while (length < text.Length && !char.IsWhiteSpace(text[length])) length++;
+        string command = text[..length].ToString().ToLowerInvariant();
+        return command is "/btw" or "/plan" or "/init" || BackgroundCommand.IsCommand(command);
     }
 
     private void Draw(Frame? previous, Frame current, bool submit)

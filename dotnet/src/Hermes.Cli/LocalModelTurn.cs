@@ -5,7 +5,8 @@ namespace Hermes.Cli;
 
 public sealed partial class CliApplication
 {
-    private const string LocalPlanUnavailable = "Use /plan in a private local project chat. This GGUF chat has no project tools.";
+    private const string LocalPlanUnavailable = "Use /plan or /init in a private local project chat. This GGUF chat has no project tools.";
+    private const string LocalBackgroundUnavailable = "This GGUF chat has one serving slot. Background jobs and reviews are unavailable.";
 
     private string? LocalQueueCommand(string line, bool held, bool active, out bool stop)
     {
@@ -74,7 +75,13 @@ public sealed partial class CliApplication
                     await editor.NextKeyAsync(token);
                     var line = await editor.ReadAsync(token, "local", "/");
                     if (string.IsNullOrWhiteSpace(line)) continue;
-                    if (SplitCommand(line).Command == "/plan")
+                    string command = SplitCommand(line).Command;
+                    if (BackgroundCommand.IsCommand(command))
+                    {
+                        diagnostics.WriteLine(LocalBackgroundUnavailable);
+                        continue;
+                    }
+                    if (command is "/plan" or "/init")
                     {
                         diagnostics.WriteLine(LocalPlanUnavailable);
                         continue;

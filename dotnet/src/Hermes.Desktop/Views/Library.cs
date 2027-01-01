@@ -52,6 +52,7 @@ public sealed partial class MainWindow
         if (choice == _host.Profile.Name) return;
         RequireStoppedModel();
         RequireStoppedApi();
+        RequireStoppedBackgroundTasks();
         if (_gateway != null) throw new InvalidOperationException("Return to this device before switching agents.");
         if (_messagingTask is { IsCompleted: false })
             throw new InvalidOperationException("Stop messaging bots before switching agents.");

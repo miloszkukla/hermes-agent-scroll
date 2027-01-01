@@ -39,6 +39,10 @@ internal sealed class GatewayConnection : IAsyncDisposable
     internal volatile int SubagentReads;
     internal bool NativeSubagents { get; set; }
     internal bool NativeSideQuestions { get; set; }
+    internal bool NativeBackground { get; set; }
+    internal bool NativeReview { get; set; }
+    internal volatile int BackgroundTasks;
+    internal Action<GatewayConnection, string>? MountChanging { get; init; }
     internal bool NativeQueue { get; set; }
     internal volatile int SideQuestions;
     internal Action<GatewayConnection, JsonElement>? SideArriving { get; init; }
@@ -162,12 +166,13 @@ internal sealed class GatewayConnection : IAsyncDisposable
                     var parameters = frame.Get("params");
                     if (method == "event" && parameters.Get("type") is { ValueKind: JsonValueKind.String } kind)
                     {
-                        if (kind.ValueEquals("btw.complete"))
+                        if (kind.ValueEquals("btw.complete") || kind.ValueEquals("background.complete"))
                         {
                             SideArriving?.Invoke(this, parameters);
                             // Native replies are private and unsequenced. Main's events still
                             // occupy a parent stream slot even for viewers who did not ask.
-                            if (parameters.Long("seq") == null) continue;
+                            if (parameters.Long("seq") == null || NativeBackground && kind.ValueEquals("background.complete"))
+                                continue;
                         }
                         if (kind.ValueEquals("session.updated") || kind.ValueEquals("session.info") ||
                             kind.ValueEquals("message.start") || kind.ValueEquals("message.complete"))
@@ -231,6 +236,18 @@ internal sealed class GatewayConnection : IAsyncDisposable
         Action? beforeSend = null, TimeSpan? responseTimeout = null)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(method);
+        if (method is "session.resume" or "session.detach" && MountChanging is { } changing)
+        {
+            // A remount can be on the wire while its response and replacement snapshot are
+            // still pending. Invalidate previous background consent at the transport boundary.
+            var args = JsonSerializer.SerializeToElement(parameters, Wire);
+            parameters = args;
+            if (args.String("session_id") is { } session)
+            {
+                var previous = beforeSend;
+                beforeSend = () => { previous?.Invoke(); changing(this, session); };
+            }
+        }
         var id = Interlocked.Increment(ref _nextId);
         var answer = new TaskCompletionSource<JsonElement>(TaskCreationOptions.RunContinuationsAsynchronously);
         _pending[id] = answer;

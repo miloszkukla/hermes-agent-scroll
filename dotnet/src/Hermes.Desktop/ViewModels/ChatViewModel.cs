@@ -139,6 +139,9 @@ public sealed partial class ChatViewModel : ObservableObject
     [ObservableProperty] public partial SessionLoop? Loop { get; set; }
     [ObservableProperty] public partial bool Busy { get; set; }
     [ObservableProperty] public partial string? WorkerLabel { get; set; }
+    [ObservableProperty] public partial string? BackgroundLabel { get; set; }
+    public bool HasBackground => BackgroundLabel != null;
+    partial void OnBackgroundLabelChanged(string? value) => OnPropertyChanged(nameof(HasBackground));
     public bool HasWorkers => WorkerLabel != null;
     partial void OnWorkerLabelChanged(string? value) => OnPropertyChanged(nameof(HasWorkers));
     partial void OnBusyChanged(bool value)

@@ -51,7 +51,7 @@ public sealed partial class GatewayClient
 
     async Task ProjectAsync(GatewayConnection connection, GatewayEvent item)
     {
-        if (item.Type == "btw.complete")
+        if (item.Type is "btw.complete" or "background.complete")
         {
             // The live reader already correlated the answer. Count only its stream position.
             if (item.SessionId is { } id && _sessions.TryGetValue(id, out var parent) &&
@@ -124,7 +124,7 @@ public sealed partial class GatewayClient
                 return;
             state.Sequence = sequence;
         }
-        if (item.Type == "btw.complete") return;
+        if (item.Type is "btw.complete" or "background.complete") return;
         // A child never owns the parent turn. This also applies to events restored through replay.
         if (item.Type.StartsWith("subagent.", StringComparison.Ordinal))
         {

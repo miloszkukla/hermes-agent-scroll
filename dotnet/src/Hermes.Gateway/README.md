@@ -198,9 +198,38 @@ Console.WriteLine(answer.Text);
 
 `SupportsSideQuestions` is null until discovery. No model request is sent to check support. The typed client sends only `session_id` and plain `text`, up to 4,000 UTF-16 code units and 8,192 UTF-8 bytes. It rejects lines starting with `@file:` and never attaches staged files or switches to a local model. A separate viewer can mount the parent with `ResumeSummaryAsync` first.
 
-The client matches the connection, profile, parent mount, exact question and owner-acknowledged task ID even when the answer arrives first. It returns a `GatewaySideAnswer` directly to the caller. Unrelated or replayed side answers never enter `Received`, the parent transcript, its queue or pending approvals. The client can wait for up to 16 concurrent questions. Owners may impose tighter limits.
+The client matches the connection, profile, parent mount, exact question and owner-acknowledged task ID even when the answer arrives first. It returns a `GatewaySideAnswer` directly to the caller. Unrelated or replayed side answers never enter `Received`, the parent transcript, its queue or pending approvals. The client can wait for up to 16 side questions and background tasks combined. Owners may impose tighter limits.
 
 An explicit refusal raises `GatewayRpcException`. A reported failure returns a generic error without exposing server diagnostics. The client waits up to 30 seconds for an acknowledgement and 210 seconds overall. A lost acknowledgement or answer raises `GatewaySideQuestionException`. Its `TaskId` is present only after a verified acknowledgement. Cancellation stops the local wait. The remote provider might still be working. Reconnecting never resubmits a question. Asking again starts a separate request.
+
+## Background tasks and private reviews
+
+Use `/bg TASK` to ask the mounted owner to run a separate task. Use `/review` with an optional focus only when the owner advertises private reviews. Both operations can make billable requests to the owner's provider. Prepare the request before showing the consent dialog. Preparation sends nothing.
+
+| What the operator must review | Pinned main | Opt-in native workspace |
+|---|---|---|
+| Available actions | Background tasks | Background tasks and reviews |
+| Permissions | The owner's full launch policy and toolsets. The agent may run commands, edit files or use external services. | Read and search files in the approved workspace. Reviews also send recent saved dialogue to the model. |
+| Storage and sharing | The agent saves a separate `bg_*` conversation. Other subscribed viewers can receive the result, even one marked silent. | Only the requesting subscription receives the result. The API retains task status and usage accounting. |
+| Stop | Abandon the local wait. The task can continue. | Request cancellation of the exact admitted task on the original subscription. |
+
+Show `Endpoint`, `Profile`, `Scope`, `SessionId`, `Workspace`, the full `Text` and the applicable permissions and sharing rules. The endpoint identifies the gateway, while the owner chooses the model provider. The short scope fingerprint distinguishes routes on the same origin. Treat every request where `PrivateReply` is false as shared.
+
+```csharp
+var request = client.PrepareBackground(chat.Id, taskText, review: isReview);
+if (!await ConfirmWithOperatorAsync(request)) return;
+var result = await client.RunBackgroundAsync(request, waitToken,
+    admitted: taskId => RememberTask(request, taskId));
+if (!result.Silent) ShowSeparateResult(result.Text);
+```
+
+Keep the original request through confirmation. A new mount or connection invalidates it. A request can be sent only once. The callback receives the owner-acknowledged task ID and should return promptly. If `request.CanCancel` is true, use `await client.CancelBackgroundAsync(request, taskId, token)` while that wait is live. A confirmed stop ends the wait with `OperationCanceledException`. Cancelling `waitToken` alone stops local waiting on either owner.
+
+`SupportsBackgroundTasks` is null when support is unknown. Main has no discovery flag. Only the [native owner](../Hermes.SessionServer/README.md) with `--workspace DIR --allow-background` advertises `dotnet-session-background-v1` and `dotnet-session-review-v1`. The client checks both before sending a review. Unsupported operations never fall back to a normal prompt, a different gateway or local inference.
+
+The client sends plain text up to 4,000 UTF-16 code units and 8,192 UTF-8 bytes. File and folder references, hidden controls and attachments are excluded. Results are bounded to 16,384 UTF-16 code units and 32,768 UTF-8 bytes. A silent result contains no display text. A reported failure omits the owner's diagnostics. The wait allows 30 seconds for admission and 330 seconds overall. A lost acknowledgement or result raises `GatewayBackgroundException`, with `TaskId` when known. Neither reconnection nor event replay resubmits work or revives a cancelled wait.
+
+**Compatibility check.** The Release client ran three tasks on an isolated copy of pinned main with a loopback provider. A fresh chat, a chat with prior dialogue and a silent task each produced one provider call and two stored rows in a separate task session. The prior dialogue was absent from that task's provider input. A second viewer saw all three completion events. The parent admissions, transcript, revision and execution generation stayed unchanged. The client suppressed the silent text.
 
 ## Inspecting and directing subagents
 

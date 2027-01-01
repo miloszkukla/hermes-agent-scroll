@@ -83,12 +83,13 @@ public sealed class LocalModelChatTests
     {
         using var f = new CliFixture();
         var input = await SelectAsync(f);
-        const string lines = "yes\n/plan do not send\n/q\n/q add /quit\n/s never\n/stop\n/pause break\n/q saved\n" +
+        const string lines = "yes\n/plan do not send\n/init\n/bg task\n/review\n/q\n/q add /quit\n/s never\n/stop\n/pause break\n/q saved\n" +
             "/queue another\n/q list\n/pause off\n/draft\n/exit\n";
         var result = await f.RunWith(lines, true, input.Arguments);
         Assert.True(result.Code == 0, result.Error);
         Assert.Contains("one serving slot", result.Error);
-        Assert.Contains("GGUF chat has no project tools", result.Error);
+        Assert.Equal(2, result.Error.Split("GGUF chat has no project tools").Length - 1);
+        Assert.Equal(2, result.Error.Split("Background jobs and reviews are unavailable").Length - 1);
         Assert.Contains("No active turn", result.Error);
         Assert.Contains("One held local message", result.Error);
         Assert.Contains("Use /draft first", result.Error);

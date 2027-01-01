@@ -8,7 +8,7 @@ internal static partial class WorkerSummary
 {
     // Only the final answer is eligible. The caller includes the task, context and known
     // credentials in the same denylist. Never persist a raw prefix if a full scan is impossible.
-    internal static string? Clean(string? content, IEnumerable<string>? knownSecrets)
+    internal static string? Clean(string? content, IEnumerable<string>? knownSecrets, bool privateFinding = false)
     {
         if (string.IsNullOrEmpty(content) || content.Length > 256 * 1024) return null;
         var sensitive = new HashSet<string>(StringComparer.Ordinal);
@@ -23,15 +23,23 @@ internal static partial class WorkerSummary
             sensitive.Add(Plain(item));
         }
 
-        string redacted = SecretRedactor.Redact(Plain(content), sensitive);
-        // Keep findings, not workspace paths or unreviewed URLs embedded in them.
-        redacted = Word().Replace(redacted, match => match.ValueSpan.IndexOfAny('/', '\\') >= 0 ? "[path]" : match.Value);
+        string plain = Plain(content);
+        string redacted = SecretRedactor.Redact(plain, sensitive);
+        // Never turn a token that included hidden controls into a valid source reference.
+        bool references = privateFinding && plain == content.ReplaceLineEndings("\n");
+        redacted = Word().Replace(redacted, match =>
+        {
+            if (match.ValueSpan.IndexOfAny('/', '\\') < 0 && (!privateFinding || !EncodedPath().IsMatch(match.ValueSpan)))
+                return match.Value;
+            return references && SafeReference(match.Value) ? match.Value : "[path]";
+        });
         redacted = redacted.Trim();
         if (redacted.Length == 0) return null;
-        int offset = 0, remaining = 8000;
+        int offset = 0, remaining = privateFinding ? 32 * 1024 : 8000;
         foreach (var rune in redacted.EnumerateRunes())
         {
-            if (remaining-- == 0) break;
+            remaining -= privateFinding ? rune.Utf8SequenceLength : 1;
+            if (remaining < 0) break;
             offset += rune.Utf16SequenceLength;
         }
         return redacted[..offset];
@@ -52,4 +60,23 @@ internal static partial class WorkerSummary
 
     [GeneratedRegex(@"\S+", RegexOptions.CultureInvariant)]
     private static partial Regex Word();
+
+    // Display-only references. No path is resolved, opened or made into a link.
+    private static bool SafeReference(string word) =>
+        word.Length <= 256 && !word.Contains("..") && !word.Contains("./") &&
+        SourceReference().IsMatch(word) && !SensitiveName().IsMatch(word);
+
+    [GeneratedRegex(@"^(?:src|lib|test|tests|app|apps|include|pkg|internal|modules|packages)/" +
+        @"(?:[A-Za-z][A-Za-z0-9._-]{0,62}/){0,6}[A-Za-z][A-Za-z0-9._-]{0,95}\." +
+        @"(?:cs|axaml|xaml|fs|vb|js|ts|jsx|tsx|py|rb|rs|go|java|swift|cpp|hpp|c|h|kt|sql|css|html|vue)" +
+        @":[1-9][0-9]{0,6}(?::[1-9][0-9]{0,6})?\z", RegexOptions.CultureInvariant)]
+    private static partial Regex SourceReference();
+
+    [GeneratedRegex(@"key|pass|secret|auth|token|credential|private|cert|ssh|wallet|profile|cookie|vault",
+        RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
+    private static partial Regex SensitiveName();
+
+    [GeneratedRegex(@"[\u2044\u2215\u2216\u29f5\u29f8\ufe68\uff0f\uff3c]|%[a-f0-9]{2}|%u[0-9a-f]{4}|&(?:#|sol;|bsol;)",
+        RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
+    private static partial Regex EncodedPath();
 }

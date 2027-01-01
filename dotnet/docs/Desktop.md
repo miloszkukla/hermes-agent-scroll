@@ -50,6 +50,18 @@ Select **Settings → Behavior → Show Hermes in the system tray** to add a men
 
 An accent dot on an inactive tab means a direct chat turn ended while you were elsewhere. Open that tab to clear the dot. The tray tooltip reports counts without showing conversation titles or messages. The tray preference belongs to the current profile on this device.
 
+## Independent tasks and reviews
+
+Start a task with `/bg Measure which tests cover cold startup`. Use `/review Check the claim about startup time` to give an independent reviewer up to ten recent saved messages. A draft, an answer still arriving, hidden reasoning, raw tool logs and attachments stay outside this context. You can start either command during a reply.
+
+Check the model, endpoint, access and exact task or review evidence before approving. The private worker can only read and search the selected project, or use no tools in Chat mode. It can use up to six model requests and 16 file operations in five minutes. File contents may leave the device and provider charges may apply. Its finding stays separate from the conversation.
+
+![One background result alongside the finished reply and queued follow-up](images/background-result.png)
+
+Open **Background tasks** with `/bg` or `/bg --list`. Choose **View result**, **Copy result** or **Stop task**. A foreground **Stop** leaves independent tasks alone. Switch chats as needed. To stop a private task, return to its original chat in the same window. Finish or stop private tasks before switching agents or connections. Closing the app stops private work. An interrupted task never restarts by itself.
+
+An original Hermes gateway may run commands, edit files, save another chat and show the result to other viewers. **Stop waiting** leaves that owner in control. A native owner requires `--allow-background` and an approved workspace. Its answer goes only to the requesting connection. Connected lists are temporary. See [private and gateway controls](TerminalBackground.md) for mode differences.
+
 ## Manage queued messages
 
 Type `/q` during a turn to see the next messages. `/q Explain the tests` adds a separate turn. To guide the current turn use `/s Focus on the tests` instead. `/stop` cancels the active reply and keeps queued private messages on hold. Type `/q hold` to finish the active reply and hold the rest.
@@ -67,6 +79,14 @@ In a private project, enter `/plan Add a terminal command to export notes`. Omit
 Review the destination and full Markdown. **Save plan** creates a new file under `.hermes/plans/`. **Preview only** leaves the project unchanged. In **Read only** mode you get a preview directly. Copy the Markdown before closing the panel if you want to keep an unsaved plan. The proposal stays out of the parent conversation, its task list and its file history. Use `/activity` for the task list and [`/diff` for local changes](GitChanges.md). See the [terminal guide](TerminalPlan.md) for the corresponding workflow.
 
 ![Review of the destination and generated Markdown](images/plan-approval.png)
+
+## Create or update project instructions
+
+In a private chat with a local project, enter `/init` or `/init Include the Release build and test commands`. Inspect the provider, project and any existing `AGENTS.md` before authorizing a read-only scan. Hermes must read or search the project successfully before proposing instructions. Verify the proposed commands yourself.
+
+![Changes and proposed project guidance before saving](images/guidance-review.png)
+
+In Ask mode, **Save AGENTS.md** writes the displayed proposal only if the previous file still matches. **Preview only** leaves the file untouched. Human guidance outside the marked section stays in place. Start a new chat in this project with project instructions enabled to use the saved guidance. An existing chat can retain the earlier instructions until a context refresh. See [file boundaries](TerminalInit.md#file-boundaries) for the size limit and conflict behavior.
 
 ## Ask a side question
 

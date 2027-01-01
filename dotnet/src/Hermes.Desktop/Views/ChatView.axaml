@@ -130,6 +130,9 @@
     <StackPanel x:Name="Entry" Grid.Row="3" VerticalAlignment="Bottom" Margin="20,0" MaxWidth="960" Spacing="14">
       <TextBlock x:Name="Greeting" Text="Welcome to Hermes Agent" IsVisible="False" FontSize="31"
                  TextAlignment="Center" TextWrapping="Wrap" FontWeight="SemiBold" Margin="0,0,0,4"/>
+      <Button x:Name="BackgroundButton" Classes="outline" IsVisible="{Binding HasBackground}"
+              HorizontalAlignment="Left" Click="OpenBackground" Content="{Binding BackgroundLabel}"
+              AutomationProperties.Name="Inspect background tasks and reviews"/>
       <Border IsVisible="{Binding HasWarning}" Background="{DynamicResource Solid}" Padding="12,6" CornerRadius="6">
         <Grid ColumnDefinitions="*,Auto" ColumnSpacing="10">
           <SelectableTextBlock Text="{Binding Warning}" TextWrapping="Wrap" Foreground="{DynamicResource Danger}"

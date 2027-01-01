@@ -4,20 +4,20 @@ The source target was [Hermes Agent on main at 3adeaf6](https://github.com/milos
 
 ## Release results
 
-The clean Linux x64 build used .NET SDK 11.0.101, runtime 11.0.1 and Avalonia 12.1.6. Restore and compilation ran with warnings treated as errors. All **5,348 tests** passed in **28 test projects**, including both optional gateway checks. There were no skipped tests or build warnings. Counts come from the individual Release TRX reports. Each data-driven case counts as one test.
+The clean Linux x64 build used .NET SDK 11.0.101, runtime 11.0.1 and Avalonia 12.1.6. Restore and compilation ran with warnings treated as errors. All **5,684 tests** passed in **28 test projects**, including both optional gateway checks. There were no skipped tests or build warnings. Counts come from the individual Release TRX reports. Each data-driven case counts as one test.
 
 | Test area | Passed | Test area | Passed | Test area | Passed |
 | --- | ---: | --- | ---: | --- | ---: |
-| A2A | 54 | History | 94 | Server | 197 |
-| Application | 891 | Images | 67 | SessionServer | 125 |
+| A2A | 54 | History | 94 | Server | 206 |
+| Application | 962 | Images | 67 | SessionServer | 143 |
 | Audio | 19 | Learning | 112 | SkillHub | 65 |
 | Backup | 64 | LocalModels | 139 | Speech | 77 |
 | Board | 25 | Mcp | 54 | Starmap | 31 |
-| Cli | 432 | Messaging | 355 | Storage | 211 |
-| Code | 55 | Migration | 123 | Tools | 592 |
+| Cli | 462 | Messaging | 355 | Storage | 262 |
+| Code | 55 | Migration | 123 | Tools | 671 |
 | Context | 149 | Portal | 81 | Web | 118 |
-| Desktop | 168 | Routines | 181 |  |  |
-| Gateway | 451 | Runtime | 418 |  |  |
+| Desktop | 178 | Routines | 181 |  |  |
+| Gateway | 519 | Runtime | 418 |  |  |
 
 ## Reproduce from source
 
@@ -78,6 +78,9 @@ XAML_MCP=1 dotnet run --project src/Hermes.Desktop -- --home /path/to/disposable
 - **Queues and interruption** · During a streamed Linux desktop reply, two follow-ups were added, reordered and edited. Stopping held both messages. After review they ran once in the new order. Linux terminal tests also exercised steering and held drafts with private and native gateway owners. A C# client replaced an input at the tail, steered a live reply, stopped it and rejected duplicate interruption on the original Python owner.
 - **Project plans** · The Linux terminal and desktop used a loopback provider that inspected a file. Requests advertised only `read_file` and `search_files`. Preview left the project unchanged. The approved Markdown under `.hermes/plans/` matched the reviewed bytes. Terminal paste and `--yes` did not bypass the save decision.
 - **Project changes** · A Linux desktop with a real Git fixture separated staged and unstaged edits to the same file, included an untracked file in the working and combined comparisons, and made no inference calls for `/diff`. Managed reader tests cover packed objects, nested excludes, metadata changes, hostile helper configuration, unsupported stores and partial results.
+
+- **Project instructions** · In a Linux desktop, no request went to the provider before the inspection approval. The approved run read one project file with a two-tool client and wrote an approved section while preserving the original CRLF bytes. Linux terminal checks changed the file during each approval and confirmed both stale decisions were refused.
+- **Background work** · A Linux desktop ran `/bg` beside a held reply with one queued follow-up. The follow-up ran once, a new draft survived, and `/review` received saved conversation evidence. Two viewers observed an original owner’s completion. Only the requesting viewer received the answer from a native owner. An independent process-death check verified that one failed job left another process’s live job alone.
 
 ## Package checks and limits
 

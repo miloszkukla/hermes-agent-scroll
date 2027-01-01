@@ -8,7 +8,8 @@ internal static class GatewayTerminalFixture
     internal const string Credential = "private-remote-credential";
 
     internal static async Task<CliResult> Run(CliFixture f, string[] command, Func<Peer, Task> respond,
-        bool native = false, string? lines = null, bool queueUpdates = false, object? snapshot = null)
+        bool native = false, string? lines = null, bool queueUpdates = false, object? snapshot = null,
+        bool background = false, TerminalDialogue? dialogue = null)
     {
         await using var server = await TestGateway.StartAsync(app =>
         {
@@ -19,20 +20,22 @@ internal static class GatewayTerminalFixture
             });
             app.MapPost("/api/auth/ws-ticket", () => new { ticket = "terminal-ticket", ttl_seconds = 30 });
         });
-        using var source = new StringReader(lines ?? "");
+        using var source = dialogue?.Input ?? new StringReader(lines ?? "");
         using var output = new StringWriter();
-        using var diagnostics = new StringWriter();
-        var app = new CliApplication(source, output, diagnostics, lines != null, f.CreateProvider)
+        using var diagnostics = dialogue ?? new StringWriter();
+        bool interactive = lines != null || dialogue != null;
+        var app = new CliApplication(source, output, diagnostics, interactive, f.CreateProvider)
         {
             RemoteVariable = name => name == "HERMES_REMOTE_SESSION_TOKEN" ? Credential : null
         };
         var task = app.RunAsync(["--home", f.Root, .. command, "--remote", server.BaseUrl.AbsoluteUri], f.Token);
-        var handshake = server.HandshakeAsync("terminal-ticket", transcriptPaging: false, subagents: native, queueUpdates: queueUpdates);
+        var handshake = server.HandshakeAsync("terminal-ticket", transcriptPaging: false, subagents: native,
+            queueUpdates: queueUpdates, background: background);
         if (await Task.WhenAny(task, handshake) == task) Assert.Fail("Unexpected early exit. " + diagnostics);
         var peer = await handshake.WaitAsync(TimeSpan.FromSeconds(15), f.Token);
         var mount = await peer.RequestAsync("session.resume");
         Assert.Equal("chat", mount.Params.GetProperty("session_id").GetString());
-        if (lines == null) Assert.True(mount.Params.GetProperty("omit_messages").GetBoolean());
+        if (!interactive) Assert.True(mount.Params.GetProperty("omit_messages").GetBoolean());
         if (snapshot != null) await peer.ResultAsync(mount, snapshot);
         else await peer.ReplySnapshotAsync(mount);
         await respond(peer);

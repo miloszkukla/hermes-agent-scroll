@@ -108,6 +108,14 @@ The [desktop](Subagents.md) and [terminal](TerminalWorkers.md) now distinguish t
 
 **Check** · In a Linux desktop and a terminal, approve two children, steer the first and stop the second. Verify the parent gets one finding and one cancellation. In a separate C# viewer against the pinned Python owner, mount two already-running children after the parent goes idle. Read the log and transcript on demand, direct only the selected child and reject both old controls when a successor starts. The original owner can run background children. Native batches wait for all children and save no raw child transcript.
 
+## Independent tasks and reviews
+
+Main’s [background prompt](https://github.com/miloszkukla/hermes-agent-scroll/blob/3adeaf6889d7de273a430f43b72c1df0ed474d2e/tui_gateway/methods_prompt.py#L1392) starts an agent with its own conversation. Its [review command](https://github.com/miloszkukla/hermes-agent-scroll/blob/3adeaf6889d7de273a430f43b72c1df0ed474d2e/hermes_cli/cli_commands_mixin.py#L1481) hands a conversation snapshot and optional focus to a reviewer. Main can integrate a completion into the parent session.
+
+**Implemented with limits.** [Desktop](Desktop.md#independent-tasks-and-reviews) and [terminal](TerminalBackground.md) let the foreground reply and queue proceed. `/bg` starts from the task alone. `/review` includes bounded recent saved evidence. Each private job requires approval, has a fixed provider and workspace, and can at most read and search files. Findings and costs have their own receipts. A killed owner cannot replay a job. Another client can read a private receipt but cannot cancel a job it did not start.
+
+**Connected sessions.** The original Python owner can broadcast even a silent completion to other viewers. A connected client reviews that risk before starting a task. A native owner requires an explicit server flag and returns results only to the requesting subscription. Neither client retries an unconfirmed start. See `Desktop/BackgroundWorkTests.cs` and [gateway behavior](../src/Hermes.Gateway/README.md).
+
 ## Side questions
 
 Main can answer a [side question](https://github.com/miloszkukla/hermes-agent-scroll/blob/3adeaf6889d7de273a430f43b72c1df0ed474d2e/agent/side_question.py) during a turn. Its [gateway protocol](https://github.com/miloszkukla/hermes-agent-scroll/blob/3adeaf6889d7de273a430f43b72c1df0ed474d2e/gateway/session_tui_side.py) identifies completions by task ID. The initial port lacked an independent request path. Passing the question through the ordinary composer risked turning it into steering or a new turn.
@@ -131,6 +139,10 @@ Main [writes a project plan](https://github.com/miloszkukla/hermes-agent-scroll/
 [Project plans](Desktop.md#plan-project-work) use a separate read-only reader and at most eight tool rounds. The native clients keep the proposal out of chat history and require approval for a new file under `.hermes/plans/`. Read-only mode previews the result. [Local diffs](GitChanges.md) compare raw files against the index or HEAD without invoking repository helpers, filters or a shell. A separate session view reads retained checkpoints. Local-only scope, unsupported Git layouts and omitted paths are documented in the guide.
 
 **Check** · Attempt a model-requested write during planning. Decline a plan, swap the selected folder while reviewing another and approve one unchanged proposal. Only the final approved document should exist. Compare staged and unstaged edits to the same file, plus an untracked file. See [application planning tests](../tests/Hermes.Application.Tests/ProjectPlanTests.cs), [desktop workspace tests](../tests/Hermes.Desktop.Tests/ProjectChangesTests.cs) and [Git fixtures](../tests/Hermes.Tools.Tests/GitChangesTests.cs).
+
+### Project instructions
+
+Main [queues an inspection prompt](https://github.com/miloszkukla/hermes-agent-scroll/blob/3adeaf6889d7de273a430f43b72c1df0ed474d2e/hermes_cli/cli_commands_mixin.py#L1169) in the current project. The native [`/init` workflow](TerminalInit.md) asks before sending the current instructions to a provider. It permits a separate, read-only scan. The operator then sees the exact diff and final file before allowing a save. Only a marked section is generated. A changed file or folder invalidates the approval. Unrelated text and the existing file encoding survive a merge.
 
 ## Additional checks
 

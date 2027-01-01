@@ -148,13 +148,18 @@ public sealed partial class CliApplication
             else if (line.TrimStart().StartsWith('/'))
             {
                 var (command, argument) = SplitCommand(line);
+                if (BackgroundCommand.IsCommand(command))
+                {
+                    diagnostics.WriteLine(LocalBackgroundUnavailable);
+                    continue;
+                }
                 if (command == "/pause")
                 {
                     try { PauseSlash(argument); }
                     catch (Exception ex) when (ex is not OutOfMemoryException) { diagnostics.WriteLine(SafeError(ex)); }
                     continue;
                 }
-                if (command == "/plan")
+                if (command is "/plan" or "/init")
                 {
                     diagnostics.WriteLine(LocalPlanUnavailable);
                     continue;

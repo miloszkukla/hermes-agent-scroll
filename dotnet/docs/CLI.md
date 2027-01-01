@@ -69,6 +69,8 @@ For a private `chat` session with a selected workspace, type `Review @file:READM
 | Commands | Effect |
 | --- | --- |
 | `/activity` | Read the latest saved task list for this chat, including a plan from a previous session. |
+| `/bg TASK`, `/review [FOCUS]` | [Start a separate task or review](TerminalBackground.md) with its own approval and stop control. |
+| `/init [NOTES]` | [Prepare project instructions](TerminalInit.md) and review the exact `AGENTS.md` update. |
 | `/plan [TASK]` | [Draft a project plan](TerminalPlan.md) and decide whether to save the Markdown. |
 | `/q`, `/q TEXT`, `/q drain` | [Inspect, edit and review](TerminalQueue.md) pending prompts. Leave chat with `/quit` or `/exit`. |
 | `/s TEXT`, `/stop` | Guide the current turn or interrupt it and hold pending private messages. |

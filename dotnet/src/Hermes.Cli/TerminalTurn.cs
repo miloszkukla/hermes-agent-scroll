@@ -85,14 +85,19 @@ public sealed partial class CliApplication
 
         async Task ComposeAsync(char first)
         {
-            diagnostics.WriteLine("\nUse /steer TEXT, /q TEXT, /stop, /btw QUESTION, /agents or /pause and press Enter. Output resumes after this line.");
+            diagnostics.WriteLine("\nUse /steer, /q, /stop, /btw, /bg, /review, /agents or /pause and press Enter. Output resumes after this line.");
             string? line = await editor.ReadAsync(lifetime.Token, "add", first == '/' ? "/" : "/steer ");
             if (string.IsNullOrWhiteSpace(line))
                 return;
             var (command, argument) = SplitCommand(line);
-            if (command == "/plan")
+            if (BackgroundCommand.IsCommand(command))
             {
-                diagnostics.WriteLine("Wait for this reply and the pending queue to finish before using /plan.");
+                await PrivateJobAsync(chat, command, argument, lifetime.Token, active: true);
+                return;
+            }
+            if (command is "/plan" or "/init")
+            {
+                diagnostics.WriteLine($"Wait for this reply and the pending queue to finish before using {command}.");
                 return;
             }
             if (command == "/btw")
@@ -163,11 +168,11 @@ public sealed partial class CliApplication
                     break;
                 readable ??= events.Reader.WaitToReadAsync(lifetime.Token).AsTask();
                 var key = editor.PendingKey;
-                var side = chat.Questions.Pending;
+                var side = chat.Questions.Ready;
                 var ready = side == null ? await Task.WhenAny(running, readable, key) :
                     await Task.WhenAny(running, readable, key, side);
                 if (ready == side)
-                    chat.Questions.Publish();
+                    chat.Questions.PublishReady();
                 else if (ready == readable)
                 {
                     await readable;

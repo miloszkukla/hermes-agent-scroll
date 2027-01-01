@@ -348,6 +348,7 @@ public sealed partial class CliApplication(
           --webhooks FILE                        Enable signed incoming webhooks (docs/Webhooks.md)
           --a2a FILE                             Enable authenticated agent-to-agent requests
           --workspace DIR --allow-delegation     Offer approved read-only subagents to WebSocket chats
+          --workspace DIR --allow-background     Offer background prompts and reviews in that workspace
           --group-profiles alpha,beta            Enable groups for two to six existing profiles
           Shared room text goes to each selected member’s configured provider and can incur charges.
           No memory, tools or profile history is shared.
