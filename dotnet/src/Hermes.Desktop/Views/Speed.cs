@@ -70,6 +70,8 @@ public sealed partial class MainWindow
             }
             else
             {
+                if (chat.Reasoning != null)
+                    throw new InvalidOperationException("Use /reasoning reset before selecting speed.");
                 if (!Current() || chat.NeedsProviderReview || chat.WorkingElsewhere)
                     throw new InvalidOperationException(FastHint);
                 chat.Submitting = true;

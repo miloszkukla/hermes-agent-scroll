@@ -101,12 +101,14 @@ public sealed class PauseChatTests
     }
 
     [Fact]
-    public async Task SwitchingModelForgetsTheHeldInput()
+    public async Task HeldInputBlocksModelChangeWithoutLosingTheOriginalPrompt()
     {
         using var f = new CliFixture();
         var result = await f.RunWith("/pause\nPrivate prompt\n/model other\n/pause off\n/draft\n/quit\n", true, "chat");
-        Assert.Contains("no unsent", result.Error);
-        Assert.Empty(f.Requests);
+        Assert.Contains("Resolve the pending /draft", result.Error);
+        var call = Assert.Single(f.Requests);
+        Assert.Equal("stored-model", call.Options.Model);
+        Assert.Equal("Private prompt", call.Messages[^1].Content);
     }
 
     [Fact]

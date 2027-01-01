@@ -79,6 +79,7 @@ public sealed class AgentLoop(IChatProvider provider)
             {
                 if (string.IsNullOrWhiteSpace(reply.Content))
                     throw new InvalidDataException("The model returned no visible response.");
+                inbox?.MarkFinalAnswer();
                 await CommitAsync(reply).ConfigureAwait(false);
                 if (inbox != null && await inbox.DrainAsync(CommitInputAsync, cancellationToken, finishIfEmpty: true).ConfigureAwait(false))
                     continue;

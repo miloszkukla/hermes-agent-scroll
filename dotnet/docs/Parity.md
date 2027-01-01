@@ -205,6 +205,12 @@ The [native owner](../src/Hermes.SessionServer/README.md#review-and-change-a-que
 
 **Check** · Reorder two messages during a reply, edit an item from another client and attempt a stale clear. The queue must survive. Review the new order, resume it and verify that each message appears once. See [desktop](../tests/Hermes.Desktop.Tests/QueueCommandTests.cs), [host](../tests/Hermes.Application.Tests/QueueAdmissionTests.cs) and [terminal](TerminalQueue.md) coverage.
 
+### Typing before an answer finishes
+
+[Main routes busy input](https://github.com/miloszkukla/hermes-agent-scroll/blob/3adeaf6889d7de273a430f43b72c1df0ed474d2e/hermes_cli/cli_tui_mixin.py#L1415-L1463) according to its selected policy. The two native clients keep the existing controls until the operator chooses [`/busy queue`, `steer` or `interrupt`](BusyInput.md). The choice applies to a single freshly typed line and its original turn. An interrupt keeps a draft for a separate decision. It does not start a replacement request.
+
+**Check** · Let the answer finish between the first key and Enter. Let a second queued turn start. Paste a slash command and open a tool question midway through another line. In every case the later turn or question must remain unaffected. Exercise all three modes with a reader, a reasoning choice or a reviewed speed tier. The saved line must never inherit these grants.
+
 ## Project plans and changes
 
 Main [writes a project plan](https://github.com/miloszkukla/hermes-agent-scroll/blob/3adeaf6889d7de273a430f43b72c1df0ed474d2e/agent/plan_prompt.py) and [compares local changes](https://github.com/miloszkukla/hermes-agent-scroll/blob/3adeaf6889d7de273a430f43b72c1df0ed474d2e/hermes_cli/working_diff.py). The first port displayed the task list for `/plan` and used `/diff` for one checkpoint. Move those workflows to `/activity` and `/checkpoint-diff` in the terminal.
@@ -244,6 +250,15 @@ The [main registry](https://github.com/miloszkukla/hermes-agent-scroll/blob/3ade
 **Check** · Filter on a narrow terminal, resize, cancel with a draft and exercise the shortcut during active queue handling. In a connected chat check that diagnostics omit private profile settings. In Avalonia, keep an attachment and an unsent message across the report.
 
 The [timestamp and status commands](https://github.com/miloszkukla/hermes-agent-scroll/blob/3adeaf6889d7de273a430f43b72c1df0ed474d2e/hermes_cli/commands.py#L196-L202) work with their aliases. [Terminal display](TerminalDisplay.md) describes the static busy mark, platform limits on battery readings and the distinction between live and saved times. Desktop preserves access to running services while hiding counters. Connected choices do not edit the remote profile.
+
+### Private model, tool and display settings
+
+| Pinned behavior | Native choice | Verification |
+| --- | --- | --- |
+| [Session model](https://github.com/miloszkukla/hermes-agent-scroll/blob/3adeaf6889d7de273a430f43b72c1df0ed474d2e/hermes_cli/commands.py#L190-L193) and [reasoning](https://github.com/miloszkukla/hermes-agent-scroll/blob/3adeaf6889d7de273a430f43b72c1df0ed474d2e/hermes_cli/commands.py#L222-L226) | [Select a model](ModelOptions.md) on the current provider and review reasoning effort for direct messages. No global, hidden-reasoning or one-turn controls. | Change the provider or session during review. Retry with a held prompt and a pending queue. Check that the input stays available and that only approved direct generation receives the requested effort. |
+| [Tool groups and MCP](https://github.com/miloszkukla/hermes-agent-scroll/blob/3adeaf6889d7de273a430f43b72c1df0ed474d2e/hermes_cli/commands.py#L245-L252) and [reload](https://github.com/miloszkukla/hermes-agent-scroll/blob/3adeaf6889d7de273a430f43b72c1df0ed474d2e/hermes_cli/commands.py#L302-L303) | [Review group changes](ToolControls.md) for future turns. Inspect local configurations without reloading the environment or starting processes. | Change settings from another window before accepting. A stale selection must fail. Keep an existing executor alive and verify the next turn uses the new groups. |
+| [Tool progress](https://github.com/miloszkukla/hermes-agent-scroll/blob/3adeaf6889d7de273a430f43b72c1df0ed474d2e/hermes_cli/commands.py#L206-L209) | [Cycle four levels](ToolProgress.md) and toggle focus separately from logging. | In a split window, hide tool lines on one side while the other side is running. Decline a change. Check the decision, stored receipt and usage. |
+| [Session details](https://github.com/miloszkukla/hermes-agent-scroll/blob/3adeaf6889d7de273a430f43b72c1df0ed474d2e/hermes_cli/commands.py#L175-L179) and [usage](https://github.com/miloszkukla/hermes-agent-scroll/blob/3adeaf6889d7de273a430f43b72c1df0ed474d2e/hermes_cli/commands.py#L319-L322) | [Current chat reports](SessionReports.md) separate recorded totals, estimated context and partial cost. No live rate limit checks or resets. | Compare two chats, change the model and compact the transcript. Only the active context shrinks. Keep missing usage and unknown prices visible. |
 
 ## Where profile commands run
 

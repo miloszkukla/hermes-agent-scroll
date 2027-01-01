@@ -33,6 +33,7 @@ public sealed partial class CliApplication
             return;
         }
 
+        if (chat.Reasoning != null) throw new InvalidOperationException("Use /reasoning reset before selecting speed.");
         _host.Pause.EnsureRunning();
         var review = _host.ReviewFastMode(chat.Session?.Id, chat.Model, mode.Value);
         PrintTerminalPreview(review.Details);
@@ -53,15 +54,22 @@ public sealed partial class CliApplication
     private FastSelection? DirectFastMode(Conversation chat, string? question, bool typed)
     {
         if (chat.Fast is not { } choice) return null;
-        if (!typed || !PrivateWriteTerminal || _editor?.Recalled == true || string.IsNullOrWhiteSpace(question) ||
-            question.TrimStart().StartsWith('/') || WorkspaceReferences.HasReferences(question) || AttachedContext.IsExpanded(question) ||
-            chat.Files.Count != 0 || !string.IsNullOrEmpty(chat.Skill) || chat.Permit != null || chat.Held != null ||
-            chat.ReferenceDraft != null || chat.Rewind != null || chat.Mixture != null || chat.Live != null ||
-            chat.Session is { } current && (chat.Parked.ContainsKey(current.Id) || _host.Store.QueuedInputs(current.Id).Count != 0))
+        if (!DirectText(chat, question, typed))
         {
             diagnostics.WriteLine("No speed preference for this input.");
             return null;
         }
         return choice;
+    }
+
+    private bool DirectText(Conversation chat, string? question, bool typed)
+    {
+        if (!typed || !PrivateWriteTerminal || _editor?.Recalled == true || string.IsNullOrWhiteSpace(question) ||
+            question.TrimStart().StartsWith('/') || WorkspaceReferences.HasReferences(question) || AttachedContext.IsExpanded(question) ||
+            chat.Files.Count != 0 || !string.IsNullOrEmpty(chat.Skill) || chat.Permit != null || chat.Held != null ||
+            chat.ReferenceDraft != null || chat.Rewind != null || chat.Mixture != null || chat.Live != null ||
+            chat.Session is { } current && (chat.Parked.ContainsKey(current.Id) || _host.Store.QueuedInputs(current.Id).Count != 0))
+            return false;
+        return true;
     }
 }

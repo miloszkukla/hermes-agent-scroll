@@ -34,24 +34,15 @@ public sealed partial class MainWindow
         var today = DateOnly.FromDateTime(DateTime.UtcNow);
         var details = new StackPanel { Spacing = 16 };
         var id = chat.Id;
-        var workspace = chat.Workspace;
-        var budget = await Task.Run(() => id == null
-            ? host.NewContextBreakdown(workspace, token, canUseDesktop: true)
-            : host.ContextBreakdown(id, token, canUseDesktop: true), token);
-        long context = budget.ContextUsed;
-        if (chat != _current || host != _host) return;
-        var current = Ui.Label("", "signal");
-        sheet.Form.Children.Add(current);
-        sheet.Form.Children.Add(Ui.Columns(Ui.Label(chat.Usage, "section"), Ui.Label($"Estimated context   {context:N0} / {host.Settings.ContextWindow:N0}", "muted"), "*,Auto"));
-        sheet.Form.Children.Add(new ProgressBar { Height = 4, Maximum = host.Settings.ContextWindow, Value = Math.Min(context, host.Settings.ContextWindow) });
-        sheet.Form.Children.Add(new Separator());
+        sheet.Form.Children.Add(Ui.Label("PROFILE TOTALS", "signal"));
         var profile = Ui.Label(host.Profile.Name, "display");
         profile.FontSize = 23;
         sheet.Form.Children.Add(Ui.Columns(profile, period, "*,Auto"));
         sheet.Form.Children.Add(details);
         string? route = null;
         sheet.Actions.Children.Insert(0, Ui.Button("Activity insights", (_, _) => { route = "insights"; sheet.Close(); }, "outline"));
-        sheet.Actions.Children.Insert(0, Ui.Button("Context", (_, _) => { route = "context"; sheet.Close(); }, "outline"));
+        if (!chat.ApiManaged)
+            sheet.Actions.Children.Insert(0, Ui.Button("Current chat", (_, _) => { route = "chat"; sheet.Close(); }, "outline"));
 
         int request = 0;
         async Task Update()
@@ -71,7 +62,6 @@ public sealed partial class MainWindow
             catch (Exception ex) when (ex is not OperationCanceledException and not OutOfMemoryException) { labels = null; }
             if (request != generation || host != _host) return;
             var names = new UsageLabels(labels == null ? null : labels.Visible);
-            current.Text = "CURRENT CHAT  //  " + names.Title(chat.Title);
             details.Children.Clear();
             var counters = new Grid { ColumnDefinitions = new("*,*,*"), ColumnSpacing = 14 };
             int index = 0;
@@ -157,7 +147,7 @@ public sealed partial class MainWindow
         await Update();
         if (host == _host) await sheet.OpenAsync(this, period, token);
         if (host != _host || token.IsCancellationRequested) return;
-        if (route == "context" && chat == _current) await ContextWindowAsync();
+        if (route == "chat" && chat == _current && chat.Id == id) await SessionReportAsync();
         if (route == "insights") await InsightsAsync();
     }
 

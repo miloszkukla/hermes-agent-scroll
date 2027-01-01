@@ -40,7 +40,7 @@
                HorizontalAlignment="Stretch" MaxWidth="990" AutoScrollToSelectedItem="False">
         <ListBox.ItemTemplate>
           <DataTemplate x:DataType="vm:ChatItem">
-            <StackPanel Margin="28,8" Spacing="6">
+            <StackPanel Margin="28,8" Spacing="6" IsVisible="{Binding ShowRow}">
               <StackPanel Orientation="Horizontal" Spacing="10" IsVisible="{Binding Preview}">
                 <TextBlock Classes="muted" VerticalAlignment="Center" Text="Large message · preview"/>
                 <Button Classes="outline" Click="ReadFull" IsVisible="{Binding CanLoadFull}" Content="Load full message"/>
@@ -78,7 +78,7 @@
                                      FontFamily="{DynamicResource ChatFont}" LineHeight="{DynamicResource ChatLineHeight}"/>
               </StackPanel>
               <StackPanel IsVisible="{Binding IsTool}" Spacing="4">
-                <Button Classes="outline" Click="ToggleDetail" HorizontalAlignment="Left">
+                <Button Classes="outline" Click="ToggleDetail" HorizontalAlignment="Left" IsVisible="{Binding ProgressVisible}">
                   <StackPanel Orientation="Horizontal" Spacing="8">
                     <ic:SymbolIcon Symbol="Wrench" FontSize="16"/>
                     <TextBlock Text="{Binding ToolLabel}" Classes.error="{Binding IsError}"/>
@@ -134,12 +134,13 @@
     <Border Grid.Row="2" x:Name="Feedback" Margin="20,4" IsVisible="{Binding Busy}">
       <Grid ColumnDefinitions="Auto,*,Auto" ColumnSpacing="10">
         <ProgressBar Width="54" Height="3" VerticalAlignment="Center" IsIndeterminate="{Binding Busy}" Foreground="{DynamicResource AccentInk}"/>
-        <TextBlock Grid.Column="1" Classes="muted" Text="{Binding Activity}" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" MaxLines="1"/>
+        <TextBlock Grid.Column="1" Classes="muted" Text="{Binding ActivityLabel}" ToolTip.Tip="{Binding ActivityLabel}" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" MaxLines="1"/>
         <Button Grid.Column="2" Classes="compact" x:Name="WorkerButton" IsVisible="{Binding HasWorkers}"
                 Click="OpenWorkers" AutomationProperties.Name="Inspect subagents" Content="{Binding WorkerLabel}"/>
       </Grid>
     </Border>
     <StackPanel x:Name="Entry" Grid.Row="3" VerticalAlignment="Bottom" Margin="20,0" MaxWidth="960" Spacing="14">
+      <TextBlock Classes="muted" x:Name="FocusSummary" Text="{Binding FocusLabel}" IsVisible="{Binding ShowFocus}" TextWrapping="Wrap"/>
       <TextBlock x:Name="Greeting" Text="Welcome to Hermes Agent" IsVisible="False" FontSize="31"
                  TextAlignment="Center" TextWrapping="Wrap" FontWeight="SemiBold" Margin="0,0,0,4"/>
       <Border IsVisible="{Binding HasBrowser}" Background="{DynamicResource Surface}" Padding="14,8" CornerRadius="10">
@@ -162,6 +163,17 @@
           </StackPanel>
           <Button Grid.Column="1" x:Name="NormalSpeedButton" Classes="outline" Click="NormalSpeed" Content="Normal"
                   IsEnabled="{Binding !Busy}" ToolTip.Tip="Clear the speed preference for new messages"/>
+        </Grid>
+      </Border>
+      <Border IsVisible="{Binding HasReasoning}" Background="{DynamicResource Surface}" Padding="14,8" CornerRadius="10">
+        <Grid ColumnDefinitions="*,Auto" ColumnSpacing="10">
+          <StackPanel Spacing="2" VerticalAlignment="Center">
+            <TextBlock Classes="signal" Text="{Binding ReasoningLabel}" ToolTip.Tip="{Binding ReasoningLabel}"
+                       TextTrimming="CharacterEllipsis" MaxLines="1"/>
+            <TextBlock Classes="muted" Text="Applies to direct messages only. Charges can vary." TextWrapping="Wrap"/>
+          </StackPanel>
+          <Button Grid.Column="1" x:Name="ResetReasoningButton" Classes="outline" Click="ResetReasoning" Content="Reset"
+                  IsEnabled="{Binding !Busy}" ToolTip.Tip="Restore configured reasoning for direct messages"/>
         </Grid>
       </Border>
       <Border IsVisible="{Binding HasLiveStatus}" Background="{DynamicResource Surface}" Padding="14,8" CornerRadius="10">
@@ -280,6 +292,8 @@
                 </DataTemplate>
               </ItemsControl.ItemTemplate>
             </ItemsControl>
+            <TextBlock x:Name="BusyHint" Classes="muted" Margin="6,0" IsVisible="False"
+                       TextWrapping="Wrap" AutomationProperties.Name="Busy input mode"/>
             <TextBox x:Name="Composer" Classes="editor" Margin="6,0" Text="{Binding Draft}" MinHeight="52" MaxHeight="172"
                      AutomationProperties.Name="Message Hermes" PlaceholderText="Start with a goal"/>
             <Popup x:Name="Completions" Placement="TopEdgeAlignedLeft" VerticalOffset="-6"

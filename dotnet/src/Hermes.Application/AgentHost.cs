@@ -42,6 +42,7 @@ public sealed record TurnCallbacks(
     public ReviewedWorkspaceInput? WorkspaceInput { get; init; }
     public LiveReplyShare? LiveReply { get; init; }
     public FastSelection? Fast { get; init; }
+    public ReasoningSelection? Reasoning { get; init; }
     public Func<DesktopRequest, CancellationToken, Task<ToolResult>>? Desktop { get; init; }
 }
 
@@ -67,6 +68,7 @@ public sealed partial class AgentHost : IDisposable
     public GitWorktrees Worktrees { get; }
     public ImageGenerator Images { get; }
     public IReportChannels Reports { get; }
+    public BusyInputSettings BusyInput { get; }
     public NousPortal Portal { get; }
     public Preferences Settings { get { lock (_settingsLock) return _settings; } }
 
@@ -75,6 +77,7 @@ public sealed partial class AgentHost : IDisposable
     {
         using var registration = RetentionLease.Register(profile.Home);
         Profile = profile;
+        BusyInput = new BusyInputSettings(profile);
         Pause = new DispatchPause(profile);
         Reports = reports ?? new ReportChannels();
         Portal = portal ?? new NousPortal();
@@ -177,8 +180,10 @@ public sealed partial class AgentHost : IDisposable
     }
 
     /// <summary>Start a new private chat from an attended local composer.</summary>
-    public SessionInfo CreateInteractiveChat(string? title = null, string? workspace = null, string? model = null)
+    public SessionInfo CreateInteractiveChat(string? title = null, string? workspace = null, string? model = null,
+        ReasoningSelection? reasoning = null)
     {
+        if (reasoning != null) return CreateReasoningChat(title, workspace, model, reasoning);
         var settings = Settings;
         return Store.CreateBound(title, workspace, model ?? settings.Model, RouteFor(settings), interactive: true);
     }
@@ -399,7 +404,7 @@ public sealed partial class AgentHost : IDisposable
             using var steering = callbacks.Steering;
             Pause.EnsureRunning();
             if (unattended || workspaceOnly || queued != null || expectedWorkspace != null || accessOverride != null ||
-                callbacks.LiveReply != null || callbacks.Fast != null || callbacks.WorkspaceInput != null ||
+                callbacks.LiveReply != null || callbacks.Fast != null || callbacks.Reasoning != null || callbacks.WorkspaceInput != null ||
                 callbacks.MessagingStyle || callbacks.AllowDelegation || callbacks.WorkerScope != null ||
                 callbacks.Approve == null || callbacks.ReviewSnapshot == null || attachments is { Count: > 0 } ||
                 modelOverride != null && modelOverride != browser.Model || text.AsSpan().TrimStart().StartsWith("/") ||
@@ -458,10 +463,18 @@ public sealed partial class AgentHost : IDisposable
         string? modelOverride, string? expectedWorkspace, Preferences? expectedSettings, QueueClaim? queued,
         ProviderOptions? expectedProvider = null, LiveGrant? live = null, BrowserConnection? browser = null)
     {
-        if (callbacks?.Browser != null || browser == null && callbacks?.ReviewSnapshot != null)
+        if (callbacks?.Browser != null || browser == null && callbacks?.ReviewSnapshot != null ||
+            browser != null && callbacks?.Reasoning != null)
             throw new InvalidOperationException("Connect the reader only to a direct, attended private turn.");
         if (callbacks?.LiveReply != null)
             throw new InvalidOperationException("Share only a direct, attended private text message.");
+        ReasoningTurn? reasoning = null;
+        if (callbacks?.Reasoning != null)
+        {
+            reasoning = BeginReasoningTurn(sessionId, text, callbacks, attachments, unattended, accessOverride,
+                workspaceOnly, modelOverride, expectedWorkspace, queued, expectedProvider, live);
+            callbacks = callbacks with { Reasoning = null, OfferFallbacks = false };
+        }
         FastTurn? fast = null;
         if (callbacks?.Fast != null)
         {
@@ -497,6 +510,7 @@ public sealed partial class AgentHost : IDisposable
         if (modelOverride != null) session = session with { Model = modelOverride };
         var provider = Provider(session.Model, out var settings, out var secrets, out var primary, session);
         if (browser != null && !browser.SameRoute(primary)) throw ReaderChanged();
+        if (reasoning != null) CheckReasoningTurn(reasoning, primary, beforeCommit: true);
         if (fast != null && primary != fast.Selection.Review.Provider) throw FastChanged();
         if (callbacks?.WorkspaceInput is { } reviewed)
         {
@@ -556,8 +570,9 @@ public sealed partial class AgentHost : IDisposable
         if (live != null) CheckLiveReply(live, primary);
         if (fast != null) CheckFastTurn(fast.Selection, fast.Boundary, beforeCommit: true);
         if (browser != null) await web.EnsureReaderAsync(cancellationToken).ConfigureAwait(false);
+        if (reasoning != null) CheckReasoningTurn(reasoning, primary, beforeCommit: true);
         var committed = bundleInput == null
-            ? Store.AppendBatch(sessionId, pending, queued, prompt?.Enrollment, initialTitle, expectedLive: live?.Boundary ?? fast?.Boundary ?? browser?.Boundary)
+            ? Store.AppendBatch(sessionId, pending, queued, prompt?.Enrollment, initialTitle, expectedLive: live?.Boundary ?? fast?.Boundary ?? browser?.Boundary ?? reasoning?.Boundary)
             : AppendBundle(bundleInput, stored, primary, text, tools.Definitions, pending, prompt?.Enrollment,
                 initialTitle, cancellationToken);
         if (browser != null) browser.Boundary = browser.Boundary! with { LastSequence = committed[^1].Sequence };
@@ -612,8 +627,26 @@ public sealed partial class AgentHost : IDisposable
             FastWindow = fast.Window,
             AllowRequestRetries = false
         });
+        async Task<IReadOnlyList<ChatMessage>> SelectReviewedAsync(IReadOnlyList<ChatMessage> rows, CancellationToken token)
+        {
+            CheckReasoningTurn(reasoning!, primary, beforeCommit: false);
+            var selected = await compressor.SelectAsync(rows, token).ConfigureAwait(false);
+            CheckReasoningTurn(reasoning!, primary, beforeCommit: false);
+            return selected;
+        }
+        if (reasoning != null)
+            generation = _createProvider(primary with
+            {
+                ReasoningEffort = reasoning.Selection.Effort, AllowRequestRetries = false,
+                BeforeRequestAsync = token =>
+                {
+                    token.ThrowIfCancellationRequested();
+                    CheckReasoningTurn(reasoning, primary, beforeCommit: false);
+                    return Task.CompletedTask;
+                }
+            });
         var answer = await new AgentLoop(generation).RunAsync(transcript, tools.Definitions, tools.ExecuteAsync, Publish,
-            preview?.Observe(delta) ?? delta, browser == null ? compressor.SelectAsync : SelectForReader,
+            preview?.Observe(delta) ?? delta, browser != null ? SelectForReader : reasoning != null ? SelectReviewedAsync : compressor.SelectAsync,
             usage => RecordUsage(usage, fallbacks?.ActiveModel ?? primary.Model),
             settings.MaxIterations, cancellationToken,
             Commit, callbacks.Steering)

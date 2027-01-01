@@ -15,7 +15,7 @@ Extract the archive for your platform. Open `desktop/Hermes.Desktop` on Linux, `
 
 ![Local or hosted model setup](images/model-setup.png)
 
-Use the model selector or `/model` to change one chat. When the destination, protocol or key variable changes, **Review provider** shows the previous origin, the proposed URL and the model. A chat imported or restored without a known destination also needs review. **Switch provider** applies to this chat. Sending the next message can share previous messages, attachments and tool results. The draft stays in the composer until you send it. Open a fresh chat to keep those contexts separate.
+Use the model selector or [`/model`](ModelOptions.md) to change one chat. Try `/reasoning medium` to review a reasoning effort for direct messages. `/reasoning reset` restores the configured effort. When the destination, protocol or key variable changes, **Review provider** shows the previous origin, the proposed URL and the model. A chat imported or restored without a known destination also needs review. **Switch provider** applies to this chat. Sending the next message can share previous messages, attachments and tool results. The draft stays in the composer until you send it. Open a fresh chat to keep those contexts separate.
 
 **Settings → Model → Fallback models** lets you configure [alternate providers](Fallbacks.md) for outages. You review each switch before any conversation content goes to the proposed destination. Use **Token prices** on the same tab for optional [cost estimates](Usage.md).
 
@@ -186,6 +186,12 @@ Type `/pause` or `/pause Reviewing changes` in a private chat, including while a
 
 An admitted turn may finish, including tools and permission prompts. Use **Stop** to interrupt it. New messages stay in the composer. Queued work, loops and goals held by the pause require a separate review. Scheduled routines can run on their next check once both pauses are clear. A connected gateway has its own operator. Select **Held** in a group chat to inspect the exact waiting messages before allowing the group to continue.
 
+## Input during replies
+
+Choose [`/busy queue`, `/busy steer` or `/busy interrupt`](BusyInput.md) at the idle private prompt. The new hint shows which key submits a fresh line during a reply. Interrupt keeps that line as a draft. Review any held queue before sending again. Enter `/busy default` to return to the original controls.
+
+Use [`/verbose focus`](ToolProgress.md) to hide intermediate tool activity. You still see decisions, warnings and usage. Repeat to restore the previous level.
+
 ## Files and permissions
 
 | Selection | What the agent can do |
@@ -194,7 +200,7 @@ An admitted turn may finish, including tools and permission prompts. Use **Stop*
 | **Read only** | Use eligible read tools, inspect the selected project, browse skills and follow a plan. Project instructions and saved context can reach the model. |
 | **Ask before changes** | Also request operations such as edits, shell commands, delegation or external connections. Read the approval each time. |
 
-**Settings → Tools** can narrow the available groups. `/tools` previews the interactive selection locally. Discovery of tools from [MCP](MCP.md) servers has its own approval step. Toggling a tool group does not scrub earlier transcript content. Start a new conversation after changing which instructions, memories or skills may be included.
+**Settings → Tools** can narrow the available groups. `/tools` previews the interactive selection locally. [`/toolsets`](ToolControls.md) lists the groups. Try `/tools disable terminal` to see exactly what a change would affect. `/mcp` and `/reload` inspect local configuration without starting a server. Discovery of tools from [MCP](MCP.md) servers has its own approval step. Toggling a tool group does not scrub earlier transcript content. Start a new conversation after changing which instructions, memories or skills may be included.
 
 **Offer tools through search** lets the model look up enabled board and MCP tools by name instead of sending every schema in each request. The model can search the current list, inspect a schema and call one matching tool. Approval still shows the underlying action. The list is rebuilt from the permissions on each turn.
 
@@ -318,7 +324,7 @@ If another window saved different text, choose **Compare drafts** to keep your v
 - Use **Chat activity** for the current plan and background jobs. **Stop** requests cancellation. A server may have received the request already. Type a correction during a turn and press **Ctrl+G**. Local steering is recorded between model or tool steps. If the turn ends first, the text stays in the composer.
 - To schedule a separate follow-up in a local chat, type a message during a turn and choose **Queue → Queue draft as a new turn**. Up to 12 messages and their attachments are stored in the profile. Use **Review saved queue** to edit, reorder or remove them. Stopping, closing or restarting holds unsent turns. Review the destination and choose **Resume queue** to continue. Only delivered messages appear in chat search and exports.
 - Local text drafts are saved when navigating or closing. Before leaving unsent attachments or connected drafts, Hermes offers to keep editing, save locally or discard. Local drafts and their attachments are unencrypted. Reopen the same profile, connection and chat to recover a saved input.
-- Search titles and transcripts from the sidebar. Use `/recall` for [filtered cross-chat recall](History.md). `/compress` reduces the context sent to future calls while retaining the stored transcript. `/usage` shows reported token totals.
+- Search titles and transcripts from the sidebar. Use `/recall` for [filtered cross-chat recall](History.md). `/compress` reduces the context sent to future calls while retaining the stored transcript. [`/status` and `/usage`](SessionReports.md) show details and recorded usage for this conversation. Open **Token usage** for the whole profile.
 - Open `/context` to check how instructions, tools and messages use your model’s budget. `/compress --preview --keep 3` previews a cut while retaining the three newest user exchanges. `/insights 14` shows two weeks of local activity by UTC day and hour.
 
 ![Side-by-side local conversations](images/split.png)

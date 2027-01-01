@@ -65,6 +65,9 @@ public sealed partial class MainWindow
         ("Compose a prompt", () => ComposeAsync(_current)),
         ("Processing speed", () => FastAsync(_current)),
         ("Public web reader", () => BrowserAsync(_current)),
+        ("Cycle tool progress", () => ChangeProgressAsync(_current, "")),
+        (_toolProgress.Focus ? "Leave focus view" : "Enter focus view", () => ChangeProgressAsync(_current, "focus")),
+        ("Model and reasoning for this chat", () => SessionModelAsync(_current)),
         (PrimaryPane.ShowTimestamps ? "Hide message times" : "Show message times", () => DisplayAsync(_current, true)),
         (UsageButton.IsVisible ? "Hide usage and context" : "Show usage and context", () => DisplayAsync(_current, false)),
         ("Save transcript", () => SaveTranscriptAsync(_current)),
@@ -131,6 +134,7 @@ public sealed partial class MainWindow
         ("Artifacts", ArtifactsAsync),
         ("Web sources", SourcesAsync),
         ("Generated images", () => GalleryAsync()),
+        ("Current chat usage", () => SessionReportAsync()),
         ("Token usage", UsageAsync),
         ("Context breakdown", ContextWindowAsync),
         ("Activity insights", () => InsightsAsync()),
@@ -162,7 +166,7 @@ public sealed partial class MainWindow
         var commands = new List<(string, Action)>();
         foreach (var name in new[] { "new", "model", "local", "goal", "projects", "skills", "memory", "learn", "undo", "status", "compress", "branch", "cron", "kanban", "help" })
         {
-            if (_current.Remote && name is "learn" or "projects" or "local") continue;
+            if (_current.Remote && name is "learn" or "projects" or "local" or "model") continue;
             commands.Add(("/" + name, () => Run(() => SlashAsync(_current, "/" + name))));
         }
         if (!_current.Remote) commands.Add(("Pause or resume work…", () => Run(ManageDispatchAsync)));
@@ -196,6 +200,11 @@ public sealed partial class MainWindow
 
     private async Task<bool> SlashAsync(ChatViewModel chat, string text)
     {
+        if (ModelControl(text))
+        {
+            await SessionModelAsync(chat, chat.Draft.Trim() == text ? chat.Draft : null);
+            return true;
+        }
         if (SessionCommand(text))
         {
             await SessionCommandAsync(chat, text, chat.Draft == "/" || chat.Draft.Trim() == text ? chat.Draft : null);
@@ -205,9 +214,12 @@ public sealed partial class MainWindow
         string command = fields[0].ToLowerInvariant();
         string? value = fields.Length > 1 ? fields[1] : null;
         if (!chat.Remote && command == "/retry" && HoldNewWork(chat)) return true;
-        if (chat.RunsLocalModel && (value != null || command is not ("/new" or "/local" or "/help" or "/status")))
+        if (command is "/status" or "/usage" && value != null)
+            throw new ArgumentException("Use /status or /usage without arguments. Reports are read only.");
+        if (chat.RunsLocalModel && command is not ("/context" or "/ctx") &&
+            (value != null || command is not ("/new" or "/local" or "/help" or "/status" or "/usage")))
         {
-            chat.Warning = "Use /help, /status, /pause, /new or /local here. Start with // to send a literal slash.";
+            chat.Warning = "Use /help, /status, /usage, /context, /pause, /new or /local here. Start with // to send a literal slash.";
             return true;
         }
         if (chat.Draft.Trim() == text || chat.Draft == "/") chat.Draft = "";
@@ -237,8 +249,16 @@ public sealed partial class MainWindow
             case "/clear": await FreshAsync(); break;
             case "/local": await ManageLocalModelAsync(); break;
             case "/help": await HelpAsync(); break;
-            case "/status": case "/usage": await UsageAsync(); break;
-            case "/context": case "/ctx": await ContextWindowAsync(); break;
+            case "/status": case "/usage": await SessionReportAsync(command == "/status"); break;
+            case "/context": case "/ctx":
+                bool expanded = value?.Trim().ToLowerInvariant() switch
+                {
+                    null or "" => false,
+                    "all" or "--all" or "full" or "details" => true,
+                    _ => throw new ArgumentException("Use /context [all] or /ctx [all].")
+                };
+                await ContextWindowAsync(expanded, readOnly: true);
+                break;
             case "/insights": await InsightsAsync(value); break;
             case "/settings": await SettingsAsync(); break;
             case "/skin": case "/theme": await AppearanceAsync(value); break;
@@ -251,19 +271,6 @@ public sealed partial class MainWindow
             case "/restore": await BackupAsync(true); break;
             case "/journey": case "/starmap": case "/memory-graph": await JourneyAsync(); break;
             case "/split": await SplitAsync(); break;
-            case "/model":
-                if (value == null) await ChooseModelAsync();
-                else
-                {
-                    if (chat.Id is { } id)
-                    {
-                        var choice = _host.ReviewProvider(id);
-                        if (choice.NeedsConfirmation) { await ChooseModelAsync(); break; }
-                        _host.ChooseChatModel(choice, value);
-                    }
-                    chat.Model = value;
-                }
-                break;
             case "/skills": await SkillsAsync(); break;
             case "/hub": await SkillHubAsync(value); break;
             case "/memory": await MemoryAsync(); break;
@@ -291,6 +298,11 @@ public sealed partial class MainWindow
                     chat.Warning = ImageCommand.Hint;
                     break;
                 }
+                if (IsSavedToolControl(prompt.Content))
+                {
+                    chat.Warning = ToolControlCommand.Hint;
+                    break;
+                }
                 var last = new ChatItem(prompt);
                 if (last.IsAutomaticPrompt) throw new InvalidOperationException("Review this goal or loop before resuming.");
                 if (last.HasWorkspaceContext)
@@ -304,14 +316,6 @@ public sealed partial class MainWindow
                 if (chat.Id != null) await ExportAsync(chat.Id, value == "json");
                 else throw new InvalidOperationException("There is no conversation to export yet.");
                 break;
-            case "/tools":
-            {
-                var tools = await _host.DescribeToolsAsync(chat.Workspace, _lifetime.Token, canUseDesktop: true);
-                await ShowTextAsync("Agent tools", tools.Count == 0 ? "Tools are disabled." :
-                    "Interactive tools for this chat. MCP discovery requires separate approval.\n\n" +
-                    string.Join("\n\n", tools.Select(t => t.Name + "\n" + t.Description)));
-                break;
-            }
             case "/stop": await StopAsync(); break;
             default:
                 var name = command.TrimStart('/');
@@ -392,6 +396,8 @@ public sealed partial class MainWindow
         /plugins           Inspect installed plugin manifests on this device
         /platforms         List messaging platforms or pause or resume a retry
         /billing [plan]    View your signed-in Nous balance or plan
+        /verbose [off|new|all|verbose]   Set tool progress or cycle without arguments
+        /verbose focus [on|off|status]   Hide tool lines and remember the previous level
         /image PATH        Attach a workspace image without sending. Quote paths with spaces.
         Ctrl+,             Preferences
         Ctrl+L             Focus composer
@@ -403,13 +409,14 @@ public sealed partial class MainWindow
         On macOS, use Command in place of Ctrl.
 
         /new [NAME]  /model  /local  /title [NAME]  /status  /tools  /projects  /skin
+        /tools list  /tools enable|disable GROUP...  /toolsets  /mcp  /reload [mcp|skills]
         /resume [NAME | ID | N]  /resume search TEXT  /branch [--here] [NAME]
         /prompt [TEXT] or /compose [TEXT]  ·  edit or send a multiline prompt
         /save [md | html | json] [FILENAME] [redact]  ·  review a transcript
         /skills  /hub [query]  /memory  /cron  /inbox  /kanban  /messaging  /settings
         /memory or /skills with pending, approval on|off, diff ID, approve ID or reject ID
         /learn [focus]  /journey  /soul  /checkpoints  /file-history  /rollback [ID]  /activity
-        /context  /compress [--preview] [--keep N | focus]  /insights [days]  /usage  /api  /webhooks
+        /context [all] or /ctx [all]  /compress [--preview] [--keep N | focus]  /insights [days]  /usage  /api  /webhooks
         /retry  /undo [N]  /rewind [N | fork N]  /split  /personality
         /goal [OBJECTIVE]  /goal resume [N]  /subgoal add TEXT
         /agents or /tasks  ·  inspect, steer or stop a subagent
@@ -432,8 +439,11 @@ public sealed partial class MainWindow
         /loop [INTERVAL] TASK [--times N] [--until CONDITION]
         /moa [question]  /bundles  /curator  /recall [query]  /images  /sources  /export [json]  /backup  /restore  /autoprune  /help
         /palette [filter]  /version or /v  /debug (local summary only)
+        /busy [status|queue|steer|interrupt|default]  ·  choose what Enter does during a private reply
         /fast [normal|fast|auto|cold|ultrafast|status]  ·  review processing speed for private turns
         /browser [connect|status|disconnect]  ·  remember public pages across direct text turns
+        /model ID [--session] [--reasoning LEVEL]  ·  /model reset
+        /reasoning [LEVEL|reset|status] [--session]  ·  effort for private direct messages
         /timestamps or /ts [on|off|status]  /statusbar or /sb [on|off|status] (usage and context)
 
         Start with a skill name, such as /code-review,

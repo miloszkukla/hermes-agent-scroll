@@ -81,7 +81,9 @@ public sealed partial class MainWindow
         return chart;
     }
 
-    internal async Task ContextWindowAsync()
+    internal Task ContextWindowAsync() => ContextWindowAsync(expanded: false, readOnly: false);
+
+    private async Task ContextWindowAsync(bool expanded, bool readOnly)
     {
         var chat = _current;
         var host = _host;
@@ -103,8 +105,11 @@ public sealed partial class MainWindow
         }
         else
         {
+            if (readOnly && chat.ApiManaged) throw new InvalidOperationException("Inspect context in a private local chat.");
+            bool usePrivateContext = !chat.ApiManaged;
             report = await Task.Run(() => id == null
                 ? host.NewContextBreakdown(workspace, token, canUseDesktop: true)
+                : usePrivateContext ? host.PrivateContext(id, token, canUseDesktop: true)
                 : host.ContextBreakdown(id, token, canUseDesktop: true), token);
         }
         if (host != _host || chat != _current || gateway != _gateway || id != chat.Id || token.IsCancellationRequested) return;
@@ -136,8 +141,7 @@ public sealed partial class MainWindow
         body.Add(Breakdown(report.Categories, report.EstimatedTotal, 16));
         if (report.HasBudgetDetails)
         {
-            body.Add(Ui.Label($"{Ui.Quantity(report.ToolCount, "tool")}   ·   {Ui.Quantity(report.ActiveMessages, "active message")}   ·   " +
-                $"{Ui.Quantity(report.CompactedMessages, "message")} covered by summaries", "muted"));
+            body.Add(Ui.Label(CompressionDetail(report), "muted"));
             void AddDetails(string label, IReadOnlyList<ContextUsageCategory> parts)
             {
                 if (parts.Count == 0) return;
@@ -145,7 +149,7 @@ public sealed partial class MainWindow
                 {
                     Header = label, HorizontalAlignment = HorizontalAlignment.Stretch,
                     HorizontalContentAlignment = HorizontalAlignment.Stretch,
-                    Content = Breakdown(parts, report.EstimatedTotal, 40)
+                    Content = Breakdown(parts, report.EstimatedTotal, 40), IsExpanded = expanded
                 });
             }
             AddDetails("Tools by group", report.Toolsets);
@@ -158,7 +162,7 @@ public sealed partial class MainWindow
             body.Add(Ui.Label("MCP discovery is skipped, so its tools can add to this estimate.", "muted"));
         body.Add(Ui.Label("This view excludes unsent drafts. Tokenization and provider overhead can change the final count. Usage totals cover earlier requests too.", "muted"));
         bool compact = false;
-        if (!chat.Remote && id != null && !chat.Busy && chat.HasComposer)
+        if (!readOnly && !chat.Remote && !chat.RunsLocalModel && id != null && !chat.Busy && chat.HasComposer)
         {
             sheet.Actions.Children.Insert(0, Ui.Button("Compress context", (_, _) =>
             {

@@ -9,7 +9,7 @@ public sealed partial class CliApplication
 {
     private async Task<int> SubmitConversationAsync(Conversation chat, string? question, CancellationToken token,
         ChatMessage? retry = null, ReviewedWorkspaceInput? review = null, string? typedLine = null, string? shortcut = null,
-        LiveReplyShare? liveReply = null, FastSelection? fast = null, BrowserConnection? browser = null)
+        LiveReplyShare? liveReply = null, FastSelection? fast = null, BrowserConnection? browser = null, ReasoningSelection? reasoning = null)
     {
         if (chat.Browser != browser) throw new InvalidOperationException(ReaderOnly);
         if (retry == null && _host.Pause.IsPaused)
@@ -34,7 +34,7 @@ public sealed partial class CliApplication
             review = OpenRewindBranch(chat, selected, review);
         chat.Rewind = null;
         chat.Session ??= typedLine != null && PrivateWriteTerminal
-            ? _host.CreateInteractiveChat(null, chat.Workspace, chat.Model)
+            ? _host.CreateInteractiveChat(null, chat.Workspace, chat.Model, reasoning)
             : _host.CreateChat(null, chat.Workspace, chat.Model);
         string text = review?.Message ?? retry?.Content ?? prefix + question;
         var attachments = retry == null ? (chat.Files.Count == 0 ? null : chat.Files.ToArray()) : retry.Attachments;
@@ -44,14 +44,19 @@ public sealed partial class CliApplication
         chat.Permit = null;
         int code = await RunTurnAsync(id, chat.Model ?? chat.Session.Model ?? _host.Settings.Model,
             (callbacks, ct) => NativeTurnAsync(chat, id, text, chat.Model, attachments,
-                callbacks with { Personality = chat.Personality, OfferFallbacks = Interactive && CanAsk && liveReply == null && fast == null && browser == null,
+                callbacks with { Personality = chat.Personality, OfferFallbacks = Interactive && CanAsk && liveReply == null && fast == null && browser == null && reasoning == null,
                     Browser = browser, ReviewSnapshot = browser == null ? null : ApproveTerminalSelectionAsync,
-                    WorkspaceInput = review, LiveReply = liveReply, Fast = fast }, ct), chat.First, token,
+                    WorkspaceInput = review, LiveReply = liveReply, Fast = fast, Reasoning = reasoning }, ct), chat.First, token,
             onPaused: () => held = true);
         if (browser != null && code != 0)
         {
             chat.DisconnectReader();
             diagnostics.WriteLine(BrowserCommand.Disconnected);
+        }
+        if (reasoning != null && code != 0)
+        {
+            chat.Reasoning = null;
+            diagnostics.WriteLine("Reasoning choice cleared. Review /reasoning again before a new direct message.");
         }
         if (fast != null && code != 0)
         {

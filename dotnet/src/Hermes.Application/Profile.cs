@@ -232,7 +232,7 @@ public sealed class Profile
         if (current.LastSession != sessionId) SaveCore(current with { LastSession = sessionId });
     }
 
-    private FileStream LockSettings()
+    internal FileStream LockSettings()
     {
         var path = Path.Combine(Home, "settings.lock");
         for (int attempt = 0; ; attempt++)

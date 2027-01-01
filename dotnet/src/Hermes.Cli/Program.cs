@@ -150,6 +150,7 @@ public sealed partial class CliApplication(
             _editor = null;
             _displaySurface = null;
             _display = new();
+            _toolProgress = new();
             RecordInput(null, null);
         }
     }

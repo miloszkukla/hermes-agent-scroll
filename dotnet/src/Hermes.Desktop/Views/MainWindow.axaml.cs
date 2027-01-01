@@ -262,6 +262,7 @@ public sealed partial class MainWindow : Window
         _current.PropertyChanged -= DraftChanged;
         if (_current != chat) EndLiveView();
         _current = chat;
+        if (!chat.Busy) chat.SetProgress(_toolProgress);
         RestoreInput(chat);
         RestoreBackgroundLabel(chat);
         if (chat.IsGroup) _groupTimer.Start();

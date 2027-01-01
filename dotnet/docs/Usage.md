@@ -1,6 +1,6 @@
 # Token usage
 
-Open **Token usage** in the desktop command center for the current chat and a summary across the selected profile. In a private terminal chat, `/usage` shows only the current conversation. Run the CLI's `usage` command to see the profile across conversations.
+Open **Token usage** in the desktop command center or run `hermes-dotnet usage` for the selected profile. For [one chat](SessionReports.md), use **Current chat usage** on desktop or type `/usage` in a private desktop or terminal chat.
 
 ```bash
 hermes-dotnet -p default usage

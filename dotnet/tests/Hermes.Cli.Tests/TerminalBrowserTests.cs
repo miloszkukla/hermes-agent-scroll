@@ -30,6 +30,20 @@ public sealed class TerminalBrowserTests
     }
 
     [Fact]
+    public async Task BrowserNeedsNormalProcessingAndCannotSilentlyClearReasoning()
+    {
+        using var f = new CliFixture();
+        Configure(f);
+        var run = await f.RunWith("/reasoning high\ny\n/browser connect\nneeds effort\n/reasoning reset\n" +
+            "/browser connect\ny\nread page\n/browser disconnect\n/exit\n", true, "chat");
+        Assert.Equal(0, run.Code);
+        Assert.Contains("Use /reasoning reset before connecting", run.Error);
+        Assert.Equal(1, run.Error.Split("browser_connect").Length - 1);
+        Assert.Equal(["high", null], f.Requests.Select(r => r.Options.ReasoningEffort));
+        Assert.Equal(["needs effort", "read page"], f.Requests.Select(r => r.Messages[^1].Content));
+    }
+
+    [Fact]
     public async Task StatusAndDeclineDoNotCreateOrSendMessages()
     {
         using var f = new CliFixture();
@@ -44,6 +58,10 @@ public sealed class TerminalBrowserTests
 
     [Theory]
     [InlineData("/fast on")]
+    [InlineData("/reasoning high")]
+    [InlineData("/tools disable web")]
+    [InlineData("/reload mcp")]
+    [InlineData("/busy interrupt")]
     [InlineData("/model other-model")]
     [InlineData("/live share")]
     [InlineData("/attach a.png")]

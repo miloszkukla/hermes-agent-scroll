@@ -28,6 +28,10 @@ public sealed partial class SessionStore
     internal (SessionInfo Session, SessionRoute? Route) Destination(string id) =>
         Read(tx => (Require(tx, id), Route(tx, id)));
 
+    // The existing revision counter includes route, queue and transcript reversals.
+    internal (LiveBoundary Boundary, long Revision) ReviewModel(string id) =>
+        Read(tx => (ReadLiveBoundary(tx, id) ?? throw Missing(), MixtureRevision(tx, id)));
+
     private static void Bind(SqliteTransaction tx, string id, SessionRoute route)
     {
         using var bind = Command(tx, """
@@ -48,11 +52,14 @@ public sealed partial class SessionStore
     });
 
     internal SessionInfo ChangeDestination(string id, SessionRoute? expected, string? priorModel,
-        int messageCount, SessionRoute destination, string model) => Write(tx =>
+        int messageCount, SessionRoute destination, string model, long? revision = null) => Write(tx =>
     {
         var row = Require(tx, id);
         if (row.ApiManaged || row.Archived || row.Model != priorModel || row.MessageCount != messageCount || Route(tx, id) != expected)
             throw new InvalidOperationException("The chat changed. Reopen it before choosing the provider and model.");
+        if (revision.HasValue && (MixtureRevision(tx, id) != revision ||
+            ReadLiveBoundary(tx, id) is not { Queued: false, Automatic: false }))
+            throw new InvalidOperationException("The conversation or queue changed. Review the model again.");
         using var update = Command(tx, "UPDATE sessions SET model=$model WHERE id=$id", ("model", model), ("id", id));
         update.ExecuteNonQuery();
         Bind(tx, id, destination);

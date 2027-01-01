@@ -18,6 +18,11 @@ public sealed partial class CliApplication
         }
         if (CanReviewLocalInput)
         {
+            if (chat.SendingBusyDraft is { } id && chat.BusyDrafts.ContainsKey(id))
+            {
+                diagnostics.WriteLine(BusyDraftHint);
+                return 1;
+            }
             chat.ReferenceDraft = null;
             chat.Rewind = null;
             if (edit == null && _editor?.RestoredSteering == true) typedLine = null;

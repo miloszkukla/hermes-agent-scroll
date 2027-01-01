@@ -68,6 +68,8 @@ public sealed partial class CliApplication
         if (action is not ("share" or "watch")) throw new ArgumentException(LiveRefusal);
         if (action == "share" && chat.Fast != null)
             throw new InvalidOperationException("Use /fast normal before sharing a reply.");
+        if (chat.Reasoning != null)
+            throw new InvalidOperationException("Use /reasoning reset before sharing a reply.");
         if (chat.Live is { Closed: false })
             throw new InvalidOperationException("Use /live stop before sharing or watching another reply.");
         chat.StopLive();

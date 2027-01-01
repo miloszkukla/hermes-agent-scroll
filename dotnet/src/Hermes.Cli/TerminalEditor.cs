@@ -31,6 +31,7 @@ internal sealed class TerminalEditor(TextWriter terminal, IReadOnlyList<string> 
     internal string? PaletteRequest { get; set; }
     internal IReadOnlyList<string> BundleShortcuts { get; set; } = [];
     internal Func<string, bool>? BundleInput { get; init; }
+    internal bool HasDraft => _draft.Length != 0;
     internal bool RestoredSteering { get; private set; }
     internal bool Recalled { get; private set; }
     internal bool LiteralInput { get; private set; }
@@ -101,7 +102,7 @@ internal sealed class TerminalEditor(TextWriter terminal, IReadOnlyList<string> 
         token.ThrowIfCancellationRequested();
         var buffer = new PromptBuffer(purpose == "you" && history ? _history : [],
             purpose == "you" ? commands.Concat(BundleShortcuts).Distinct().ToArray() : purpose == "add"
-                ? ["/steer", "/s", "/queue", "/q", "/stop", "/pause", "/agents", "/tasks", "/btw", "/bg", "/background", "/review", "/live"] :
+                ? ["/steer", "/s", "/queue", "/q", "/stop", "/pause", "/agents", "/tasks", "/btw", "/bg", "/background", "/review", "/live", "/browser", "/verbose", "/busy"] :
             purpose == "command" ? ["/agents", "/tasks", "/btw", "/steer", "/s", "/queue", "/q", "/stop", "/bg", "/background", "/review"] :
             purpose == "local" ? ["/stop"] : []);
         if (purpose == "you")
@@ -197,7 +198,7 @@ internal sealed class TerminalEditor(TextWriter terminal, IReadOnlyList<string> 
                     palette = new(PaletteEntries(), "", browse: buffer.Text.Length > 0);
                     break;
                 }
-                if (key.Key == ConsoleKey.Escape && purpose is "edit" or "pick" or "command" or "local")
+                if (key.Key == ConsoleKey.Escape && purpose is "edit" or "pick" or "command" or "local" or "busy")
                 {
                     DiscardTypeahead();
                     buffer.Load("");

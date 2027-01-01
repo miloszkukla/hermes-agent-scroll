@@ -43,11 +43,17 @@ public sealed partial class SessionStore
     /// Aggregate the current profile, including archived conversations, on inclusive UTC calendar dates.
     /// Undated historical totals are included only without date bounds. A null model denotes unknown attribution.
     /// </summary>
-    public UsageReport Usage(DateOnly? from = null, DateOnly? through = null, bool countsOnly = false)
+    public UsageReport Usage(DateOnly? from = null, DateOnly? through = null, bool countsOnly = false) =>
+        Usage(from, through, countsOnly, null, null);
+
+    private UsageReport Usage(DateOnly? from, DateOnly? through, bool countsOnly,
+        SqliteTransaction? snapshot, string? sessionId)
     {
         if (from > through)
             throw new ArgumentException("The first date cannot be after the last date.", nameof(from));
-        return Read(tx =>
+        return snapshot == null ? Read(Calculate) : Calculate(snapshot);
+
+        UsageReport Calculate(SqliteTransaction tx)
         {
             bool filtered = from.HasValue || through.HasValue;
             var total = new UsageCounter();
@@ -56,12 +62,12 @@ public sealed partial class SessionStore
             var models = new Dictionary<string, UsageCounter>(StringComparer.Ordinal);
             var sessions = new List<SessionUsage>();
             using var query = Command(tx, """
-                SELECT s.id, CASE WHEN $countsOnly THEN '' ELSE s.title END, s.archived, s.input_tokens, s.output_tokens,
+                SELECT s.id, CASE WHEN $countsOnly OR $id IS NOT NULL THEN '' ELSE s.title END, s.archived, s.input_tokens, s.output_tokens,
                        u.day, CASE WHEN $countsOnly THEN '' ELSE u.model END,
                        u.input_tokens, u.output_tokens, u.cached_tokens, u.requests
                 FROM sessions s LEFT JOIN usage_by_day u ON u.session_id=s.id
-                WHERE s.profile=$profile ORDER BY s.id
-                """, ("profile", Profile), ("countsOnly", countsOnly));
+                WHERE s.profile=$profile AND ($id IS NULL OR s.id=$id) ORDER BY s.id
+                """, ("profile", Profile), ("countsOnly", countsOnly), ("id", sessionId));
             using var row = query.ExecuteReader();
             bool more = row.Read();
             while (more)
@@ -83,7 +89,7 @@ public sealed partial class SessionStore
                         {
                             long cached = row.GetInt64(9), requests = row.GetInt64(10);
                             session.Add(input, output, cached, requests);
-                            Bucket(days, day).Add(input, output, cached, requests);
+                            if (sessionId == null) Bucket(days, day).Add(input, output, cached, requests);
                             if (!countsOnly) Bucket(models, row.GetString(6)).Add(input, output, cached, requests);
                         }
                     }
@@ -112,8 +118,8 @@ public sealed partial class SessionStore
                 }
             }
 
-            var (unknown, routes) = MixtureUsage(tx, from, through, countsOnly);
-            var (tierUnknown, tiers) = TierUsage(tx, from, through, countsOnly);
+            var (unknown, routes) = MixtureUsage(tx, from, through, countsOnly || sessionId != null, sessionId);
+            var (tierUnknown, tiers) = TierUsage(tx, from, through, countsOnly, sessionId);
             return new UsageReport(total.Totals, undated.Totals, total.Requests,
                 days.OrderByDescending(pair => pair.Key)
                     .Select(pair => new DailyUsage(pair.Key, pair.Value.Totals, pair.Value.Requests)).ToArray(),
@@ -121,7 +127,7 @@ public sealed partial class SessionStore
                     .OrderByDescending(item => Combined(item.Totals)).ThenBy(item => item.Model, StringComparer.Ordinal).ToArray(),
                 sessions.OrderByDescending(item => Combined(item.Totals)).ThenBy(item => item.Id, StringComparer.Ordinal).ToArray())
                 { UnknownUsageRequests = checked(unknown + tierUnknown), MixtureRoutes = routes, ServiceTiers = tiers };
-        });
+        }
     }
 
     private static decimal Combined(TokenUsage usage) => (decimal)usage.InputTokens + usage.OutputTokens;

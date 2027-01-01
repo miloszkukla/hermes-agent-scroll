@@ -26,6 +26,12 @@ public sealed partial class CliApplication
         // is handed to the approval editor, never allowed to race it for an answer.
         using var steering = new TurnSteering();
         using var lifetime = CancellationTokenSource.CreateLinkedTokenSource(token);
+        var mode = LocalTerminal && CanReviewLocalInput && chat.Live == null && callbacks.LiveReply == null &&
+            chat.Browser == null && callbacks.Browser == null && chat.Reasoning == null && callbacks.Reasoning == null
+            ? _host.BusyInput.Current : BusyInputMode.Default;
+        var busy = new BusyInputTurn(steering, mode);
+        bool accepting = false;
+        bool pendingNote = false;
         var events = Channel.CreateUnbounded<Func<Task>>(new() { SingleReader = true });
         var receipts = new List<Task>();
         void Post(Action action) => events.Writer.TryWrite(() => { action(); return Task.CompletedTask; });
@@ -85,7 +91,9 @@ public sealed partial class CliApplication
 
         async Task ComposeAsync(char first)
         {
-            diagnostics.WriteLine("\nUse /steer, /q, /stop, /btw, /bg, /review, /agents or /pause and press Enter. Output resumes after this line.");
+            diagnostics.WriteLine(chat.Browser != null
+                ? "\nUse /browser status, /browser disconnect, /agents, /stop or /pause and press Enter."
+                : "\nUse /steer, /q, /stop, /btw, /bg, /review, /agents, /verbose, /busy or /pause and press Enter. Output resumes after this line.");
             string? line = await editor.ReadAsync(lifetime.Token, "add", first == '/' ? "/" : "/steer ");
             if (string.IsNullOrWhiteSpace(line))
                 return;
@@ -102,10 +110,29 @@ public sealed partial class CliApplication
                 diagnostics.WriteLine(ReaderOnly);
                 return;
             }
+            if (command is "/verbose" or "/focus")
+            {
+                if (command == "/focus") diagnostics.WriteLine("Use /verbose focus [on|off|status] instead of /focus.");
+                else
+                {
+                    try { ChangeProgress(line, argument, active: true); }
+                    catch (Exception ex) when (ex is ArgumentException or InvalidOperationException)
+                    {
+                        diagnostics.WriteLine(SafeError(ex));
+                    }
+                }
+                return;
+            }
             if (command == "/live" && !HasLiveInvitation(line))
             {
                 if (!LiveControl(chat, argument))
                     diagnostics.WriteLine("During a reply use /live status or /live stop.");
+                return;
+            }
+            if (command == "/busy")
+            {
+                try { BusyCommand(chat, argument, active: true); }
+                catch (Exception ex) when (ex is not OutOfMemoryException) { diagnostics.WriteLine(SafeError(ex)); }
                 return;
             }
             if (WriteControlReason(line) is { } refusal)
@@ -123,7 +150,7 @@ public sealed partial class CliApplication
                 await PrivateJobAsync(chat, command, argument, lifetime.Token, active: true);
                 return;
             }
-            if (command is "/plan" or "/init" or "/prompt" or "/compose" or "/save" or "/diff" || IsSessionCommand(command))
+            if (command is "/draft" or "/plan" or "/init" or "/prompt" or "/compose" or "/save" or "/diff" || IsSessionCommand(command))
             {
                 diagnostics.WriteLine($"Wait for this reply and the pending queue to finish before using {command}.");
                 return;
@@ -150,6 +177,11 @@ public sealed partial class CliApplication
             }
             if (!QueueCommand.IsCommand(line))
             {
+                if (mode != BusyInputMode.Default)
+                {
+                    Keep(line, "Use this command at an idle prompt.");
+                    return;
+                }
                 editor.SaveDraft(line, steering: true);
                 diagnostics.WriteLine("Saved as a draft for the next prompt.");
                 return;
@@ -176,18 +208,122 @@ public sealed partial class CliApplication
         var forwarded = callbacks with
         {
             Steering = steering,
-            Committed = row => Post(() => callbacks.Committed?.Invoke(row)),
+            Committed = row => Post(() =>
+            {
+                if (row.Role == "user" && !accepting)
+                {
+                    if (chat.SendingBusyDraft == id) chat.BusyDrafts.Remove(id);
+                    if (mode != BusyInputMode.Default)
+                    {
+                        editor.DiscardTypeahead();
+                        diagnostics.WriteLine("Busy input · " + BusyInputSettings.Describe(mode));
+                    }
+                    accepting = true;
+                }
+                callbacks.Committed?.Invoke(row);
+            }),
             Delta = part => Post(() => callbacks.Delta?.Invoke(part)),
             Warning = warning => Post(() => callbacks.Warning?.Invoke(warning)),
             Usage = usage => Post(() => callbacks.Usage?.Invoke(usage)),
-            Approve = (request, ct) => Ask(() => ApproveAsync(request, ct), ct),
+            Approve = (request, ct) => busy.PromptAsync(() => Ask(() => ApproveAsync(request, ct), ct)),
             ReviewSnapshot = callbacks.Browser == null ? null :
-                (request, ct) => Ask(() => ApproveTerminalSelectionAsync(request, ct), ct),
-            Ask = (question, ct) => Ask(() => AskAsync(question, ct), ct)
+                (request, ct) => busy.PromptAsync(() => Ask(() => ApproveTerminalSelectionAsync(request, ct), ct)),
+            Ask = (question, ct) => busy.PromptAsync(() => Ask(() => AskAsync(question, ct), ct))
         };
         _host.WorkersChanged += Changed;
         var running = _host.SendAsync(id, text, forwarded, attachments, lifetime.Token, modelOverride: model,
             expectedSettings: expectedSettings, queued: queued);
+        void Keep(string line, string message)
+        {
+            if (HasLiveInvitation(line))
+            {
+                diagnostics.WriteLine(InvitationRefusal);
+                return;
+            }
+            if (!chat.BusyDrafts.TryAdd(id, line))
+            {
+                diagnostics.WriteLine("Another busy draft is already held. Use /draft after this reply.");
+                return;
+            }
+            diagnostics.WriteLine(message + " " + BusyDraftHint);
+        }
+
+        async Task DeliverBusyAsync(string line, Task<ChatMessage?> delivery)
+        {
+            var saved = await delivery;
+            Post(() =>
+            {
+                pendingNote = false;
+                if (saved == null) Keep(line, "Steering did not reach this turn.");
+                else diagnostics.WriteLine($"Steering note saved at message {saved.Sequence}.");
+            });
+        }
+
+        async Task BusyLineAsync(char first)
+        {
+            if (editor.HasDraft || chat.BusyDrafts.ContainsKey(id) || pendingNote || !accepting || busy.Begin() is not { } review)
+            {
+                editor.DiscardTypeahead();
+                diagnostics.WriteLine("Wait for this reply or review the existing draft. Nothing was sent.");
+                return;
+            }
+            var line = await editor.ReadAsync(lifetime.Token, "busy", first.ToString());
+            editor.DiscardTypeahead();
+            if (string.IsNullOrWhiteSpace(line)) return;
+            const string kept = "This input could not be applied to the original turn.";
+            bool admitted = false;
+            Task? admission = null;
+            try
+            {
+                if (!BusyInputSettings.Plain(line) || _host.Pause.IsPaused || _host.BusyInput.Current != mode ||
+                    chat.Session?.Id != id || chat.Live != null || _host.Store.Get(id) is not { Archived: false, ApiManaged: false })
+                {
+                    Keep(line, kept);
+                    return;
+                }
+                var queuedIds = _host.Store.QueuedInputs(id).Select(item => item.Id).ToArray();
+                if (chat.Permit != null && !chat.Permit.Order.SequenceEqual(queuedIds)) HoldPrivateQueue(chat);
+                busy.TryAdmit(review, () =>
+                {
+                    if (running.IsCompleted || lifetime.IsCancellationRequested || _host.Pause.IsPaused) return;
+                    if (mode == BusyInputMode.Queue)
+                    {
+                        admission = EnqueuePrivateAsync(chat, id, line, queuedIds, active: true, lifetime.Token);
+                        return;
+                    }
+                    if (mode == BusyInputMode.Steer)
+                    {
+                        if (callbacks.Fast != null || queuedIds.Length != 0 ||
+                            !steering.TrySubmit(line, out var delivery)) return;
+                        pendingNote = true;
+                        admitted = true;
+                        receipts.Add(DeliverBusyAsync(line, delivery));
+                        diagnostics.WriteLine("Steering note queued.");
+                        return;
+                    }
+                    lock (_turnLock)
+                    {
+                        if (mode != BusyInputMode.Interrupt || _turn == null || _turn.Token != token ||
+                            _turn.IsCancellationRequested || running.IsCompleted || !steering.TryCloseForInterrupt()) return;
+                        HoldPrivateQueue(chat);
+                        admitted = true;
+                        Keep(line, "Stopping this turn. Queued work will stay on hold.");
+                        receipts.Add(_turn.CancelAsync());
+                    }
+                });
+                if (admission != null)
+                {
+                    await admission;
+                    admitted = true;
+                }
+            }
+            catch (Exception ex) when (ex is not OutOfMemoryException)
+            {
+                diagnostics.WriteLine(SafeError(ex));
+            }
+            if (!admitted) Keep(line, kept);
+        }
+
         Task<bool>? readable = null;
         try
         {
@@ -213,13 +349,23 @@ public sealed partial class CliApplication
                 {
                     var pressed = await editor.NextKeyAsync(lifetime.Token);
                     if (pressed.Paste is { } paste)
-                        editor.StagePaste(paste);
+                    {
+                        if (mode == BusyInputMode.Default) editor.StagePaste(paste);
+                        else
+                        {
+                            editor.DiscardTypeahead();
+                            if (paste.Length != 0) Keep(paste, "Pasted input cannot control a running turn.");
+                        }
+                    }
                     else if (IdleKey(pressed))
                         diagnostics.WriteLine(IdleCommandHint);
                     else if (pressed.Key == ConsoleKey.T && pressed.Modifiers.HasFlag(ConsoleModifiers.Control))
                         Workers("watch");
                     else if (pressed.KeyChar == '/' || pressed.Key == ConsoleKey.G && pressed.Modifiers.HasFlag(ConsoleModifiers.Control))
                         await ComposeAsync(pressed.KeyChar);
+                    else if (mode != BusyInputMode.Default && !char.IsControl(pressed.KeyChar) &&
+                        (pressed.Modifiers & (ConsoleModifiers.Alt | ConsoleModifiers.Control)) == 0)
+                        await BusyLineAsync(pressed.KeyChar);
                     else if (!char.IsControl(pressed.KeyChar))
                     {
                         diagnostics.WriteLine("\nUse Ctrl+G or /steer to adjust this turn.");
@@ -243,6 +389,7 @@ public sealed partial class CliApplication
             events.Writer.TryComplete();
             while (events.Reader.TryRead(out var remaining))
                 await remaining();
+            if (mode != BusyInputMode.Default) editor.DiscardTypeahead();
         }
     }
 }

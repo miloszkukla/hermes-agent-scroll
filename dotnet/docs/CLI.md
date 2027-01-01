@@ -94,7 +94,8 @@ For a private `chat` session with a selected workspace, type `Review @file:READM
 | `/retry` | Resend the last saved user prompt in a separate branch. |
 | `/title [NAME]`, `/rename NAME`, `/pin`, `/unpin`, `/branch [--here] [NAME]` | Organize the current conversation or continue in a named copy. |
 | `/compact [FOCUS]`, `/compress here [N] [--preview]` | Summarize older messages or estimate a change while keeping recent exchanges. |
-| `/usage`, `/export [FILE]` | Check recorded totals or export history. |
+| `/status`, `/usage` | [Inspect this conversation](SessionReports.md), its recorded calls, context budget and available cost estimates. |
+| `/export [FILE]` | Export history. |
 | `/context [all]`, `/ctx [all]` | Estimate the active prompt, tool schemas, output reserve and remaining room. |
 | `/insights [N]`, `/insights --days N` | Summarize recent activity and metered requests in this profile. |
 | `/undo [N]`, `/rewind [N]`, `/rewind fork N` | [Return to an earlier prompt](TerminalRewind.md). Undo counts from the end. Rewind numbers from the beginning. |
@@ -112,7 +113,12 @@ For a private `chat` session with a selected workspace, type `Review @file:READM
 | `/projects`, `/project ID [DIR]` | List named projects or switch to a fresh conversation in one member folder. |
 | `/copy [NUMBER]`, `/paste` | Use the [local clipboard](TerminalClipboard.md) for a saved assistant reply or stage a PNG. Review the attachment before sending. |
 | `/fast [MODE]` | [Review processing speed](TerminalFast.md) for direct private turns. Faster tiers may cost more. Use `/fast off` to clear. |
-| `/model [ID\|pick]`, `/models`, `/settings`, `/status` | Inspect settings or set the current conversation's model. |
+| `/model [ID] [--session]`, `/model reset`, `/model pick` | [Choose a model for this conversation](ModelOptions.md). `/models` lists choices and `/settings` inspects configuration. |
+| `/reasoning [LEVEL]`, `/reasoning reset` | Review a [reasoning effort](ModelOptions.md#choose-a-level) for direct messages or clear it. |
+| `/busy [MODE]` | Choose [queue, steer, interrupt or default](BusyInput.md) for ordinary input during replies. |
+| `/verbose [LEVEL]`, `/verbose focus` | Adjust [tool progress](ToolProgress.md) separately from terminal logging. |
+| `/toolsets`, `/tools enable GROUP`, `/tools disable GROUP` | Inspect [tool groups](ToolControls.md) or review a change to the profile for future turns. |
+| `/mcp`, `/reload [mcp\|skills]` | Check saved configuration and local inventories without starting servers. |
 | `/personality [NAME]` | List built-in reply styles or select one for this conversation. |
 | `/skills`, `/skill NAME`, `/tools`, `/memory [user]`, `/cron` | Inspect local resources. A selected skill applies to the next prompt. |
 | `/SKILL-NAME [QUESTION]` | Immediately send the selected guide and optional question. A same-named bundle takes precedence and requires review. |

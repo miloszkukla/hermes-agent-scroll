@@ -9,6 +9,7 @@ public sealed partial class MainWindow
 
     private static bool NavigationCommand(ReadOnlySpan<char> line) =>
         Matches(line, "/version") || Matches(line, "/v") || Matches(line, "/debug") || Matches(line, "/palette") ||
+        Matches(line, "/verbose") || Matches(line, "/focus") ||
         Matches(line, "/ts") || Matches(line, "/timestamps") || Matches(line, "/sb") || Matches(line, "/statusbar");
 
     private Task ShowVersionAsync() => ShowTextAsync("About Hermes", HermesDiagnostics.VersionDetails);
@@ -26,6 +27,16 @@ public sealed partial class MainWindow
         var parts = text.Split((char[]?)null, 2, StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
         string name = parts[0].ToLowerInvariant();
         string? argument = parts.ElementAtOrDefault(1);
+        if (name == "/focus")
+        {
+            chat.Warning = "Use /verbose focus [on|off|status] instead of /focus.";
+            return;
+        }
+        if (name == "/verbose")
+        {
+            await ChangeProgressAsync(chat, argument ?? "", text);
+            return;
+        }
         if (name is "/ts" or "/timestamps" or "/sb" or "/statusbar")
         {
             await DisplayAsync(chat, name is "/ts" or "/timestamps", argument, text);

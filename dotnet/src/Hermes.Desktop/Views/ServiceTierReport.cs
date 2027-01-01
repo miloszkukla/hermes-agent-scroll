@@ -10,7 +10,7 @@ namespace Hermes.Desktop.Views;
 
 public sealed partial class MainWindow
 {
-    private static StackPanel ServiceTierRows(IReadOnlyList<ServiceTierSummary> rows, UsageLabels labels)
+    private static StackPanel ServiceTierRows(IReadOnlyList<ServiceTierSummary> rows, UsageLabels? labels)
     {
         const int limit = 20;
         var section = new StackPanel { Spacing = 10 };
@@ -19,7 +19,7 @@ public sealed partial class MainWindow
         section.Children.Add(Columns("MODEL", "REQUESTED", "REPORTED", "REQUESTS", heading: true));
         foreach (var row in rows.Take(limit))
         {
-            string model = labels.Model(row.Model);
+            string model = labels?.Model(row.Model) ?? row.Model;
             string reported = row.ReportedTier ?? "Missing";
             var group = new StackPanel { Spacing = 3 };
             group.Children.Add(Columns(model, row.RequestedTier, reported, $"{row.Requests:N0}"));
@@ -37,7 +37,8 @@ public sealed partial class MainWindow
             section.Children.Add(group);
         }
         if (rows.Count > limit)
-            section.Children.Add(Ui.Label($"Showing {limit} of {rows.Count:N0} groups. Use usage --json for all groups.", "muted"));
+            section.Children.Add(Ui.Label($"Showing {limit} of {rows.Count:N0} groups." +
+                (labels == null ? "" : " Use usage --json for all groups."), "muted"));
         return section;
 
         static bool Known(TokenUsage totals) => totals is not { InputTokens: 0, OutputTokens: 0, CachedTokens: 0 };

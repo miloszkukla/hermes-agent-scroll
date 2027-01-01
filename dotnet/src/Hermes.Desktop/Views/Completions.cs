@@ -25,7 +25,7 @@ public sealed partial class ChatView
             new("personality", "Choose a response style for this chat"),
             new("skills", "Browse skills"),
             new("memory", "Review agent notes and preferences"),
-            new("status", "Show token usage"),
+            new("status", "Inspect this chat, its model and recorded usage"),
             new("context", "Inspect this chat’s context and remaining space"),
             new("compress", "Summarize earlier context"),
             new("branch", "Continue in a copy of this chat"),
@@ -50,20 +50,40 @@ public sealed partial class ChatView
         ];
         if (_chat!.Remote)
         {
+            if (_chat.NeedsRecovery) result.Add(new("discard", "Review an interrupted request with its connected owner"));
             result.Add(new("retry", "Review the last prompt before rewinding and resending"));
             result.Add(new("activity", "Follow the connected chat’s plan"));
             result.Add(new("controls", "Review goals, loops and heartbeats on the gateway"));
             result.Add(new("loop", "Review recurring checks on the gateway"));
             return result;
         }
-        result.Add(new("local", "Inspect a GGUF file or return to your local model"));
+        result.Add(new("local", "Browse, copy or inspect GGUF files and manage a local model"));
+        result.Add(new("usage", "Show this chat’s recorded tokens and estimated cost"));
         result.Add(new("save", "Save a reviewed Markdown, HTML or JSON transcript"));
         result.Add(new("diff", "Review working, staged or session changes"));
         result.Add(new("pause", "Pause new work for this agent, or use /pause status or /pause off"));
         if (_chat.RunsLocalModel)
-            return result.Where(choice => choice.Name is "new" or "resume" or "local" or "help" or "status" or "pause" or "prompt" or "save").ToList();
+            return result.Where(choice => choice.Name is "new" or "resume" or "local" or "help" or "status" or "usage" or "context" or "pause" or "prompt" or "save").ToList();
+        result.Add(new("browser", "Keep a public page open across private chat turns"));
+        if (_chat.HasBrowser)
+            return result.Where(choice => MainWindow.ReaderControl("/" + choice.Name)).ToList();
         result.AddRange([
+            new("verbose", "Cycle tool progress or use /verbose focus to hide tool lines"),
+            new("busy", "Choose how Enter handles new text during a reply"),
+            new("reasoning", "Review effort for direct messages or reset to the configured value"),
+            new("fast", "Review an optional processing tier and possible charges"),
+            new("live", "Share or watch the next private reply on this device"),
+            new("moa", "Review one question with multiple models"),
+            new("copy", "Copy a saved assistant reply to the clipboard"),
+            new("paste", "Add a clipboard image to your draft"),
+            new("image", "Add a workspace image file to your draft"),
+            new("timestamps", "Show or hide message times"),
+            new("statusbar", "Show or hide usage and context counters"),
+            new("palette", "Find desktop actions by name"),
+            new("version", "Show the local application version"),
+            new("debug", "Show local diagnostics without uploading them"),
             new("plan", "Draft a project plan and review the Markdown before saving"),
+            new("worktree", "Inspect Git worktrees or review a new checkout"),
             new("init", "Inspect a project and review new guidance for AGENTS.md"),
             new("loop", "Schedule recurring checks in this conversation"),
             new("projects", "Organize folders and browse project chats"),
@@ -76,17 +96,29 @@ public sealed partial class ChatView
             new("soul", "Edit the agent’s identity for new chats"),
             new("activity", "Follow the plan and manage background commands"),
             new("messaging", "Start or stop local messaging bots"),
+            new("platforms", "Inspect messaging connections or manage a retry"),
+            new("sethome", "Review a private Telegram destination"),
+            new("handoff", "Prepare a private continuation note for Telegram"),
+            new("billing", "Check the signed-in Nous balance or plan"),
+            new("plugins", "Inspect installed plugin manifests"),
+            new("bundles", "Organize ordered groups of skills"),
+            new("curator", "Review inactive agent-created skills"),
+            new("blueprint", "Browse templates for routines"),
+            new("suggestions", "Review suggested routines for this profile"),
+            new("autoprune", "Review the retention policy for archived chats"),
             new("webhooks", "Manage the local API and incoming webhooks"),
             new("checkpoints", "Review recent file edits"),
             new("file-history", "Compare earlier versions and save a copy"),
             new("rollback", "Review restoring a file checkpoint"),
-            new("usage", "Show token usage by day and model"),
             new("insights", "Review usage trends, tools and skills"),
             new("recall", "Search earlier chats by topic, date and speaker"),
             new("images", "Browse this agent’s generated images"),
             new("retry", "Retry the last prompt in a new branch"),
             new("split", "Show two chats side by side or keep the focused chat"),
-            new("tools", "List available agent tools"),
+            new("tools", "Inspect available tools or review a group change"),
+            new("toolsets", "List tool groups and profile permissions"),
+            new("mcp", "Check local MCP configuration without starting a server"),
+            new("reload", "Recheck saved settings, skills or MCP configuration"),
             new("export", "Export to Markdown or JSON")
         ]);
         if (Owner.Host.Settings.Allows(Toolset.Skills))

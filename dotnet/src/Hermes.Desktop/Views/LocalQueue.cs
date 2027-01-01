@@ -200,7 +200,7 @@ public sealed partial class MainWindow
 
     private async Task RunLocalTurnsAsync(ChatViewModel chat, ChatMessage? initial = null, string? draft = null,
         SessionGoal? goal = null, int? additionalTurns = null, SessionLoop? loop = null, ReviewedWorkspaceInput? workspaceInput = null,
-        LiveReplyShare? share = null, FastSelection? fast = null, BrowserConnection? browser = null)
+        LiveReplyShare? share = null, FastSelection? fast = null, BrowserConnection? browser = null, ReasoningSelection? reasoning = null)
     {
         if (chat.Browser != browser) throw new InvalidOperationException(ReaderOnly);
         var host = _host;
@@ -231,7 +231,7 @@ public sealed partial class MainWindow
                 return;
             }
             var success = initial == null || await SendLocalTurnAsync(chat, initial, draft, null, null, cts.Token,
-                workspaceInput: workspaceInput, share: share, fast: fast, browser: browser);
+                workspaceInput: workspaceInput, share: share, fast: fast, browser: browser, reasoning: reasoning);
             if (browser != null)
             {
                 if (!success) chat.Browser = null;
@@ -253,6 +253,7 @@ public sealed partial class MainWindow
                 var message = await Task.Run(() => host.Store.QueuedMessage(id, item.Id, order), cts.Token);
                 if (chat.QueuePermit != permit || _closing || _checkingClose) break;
                 if (IsSavedImageCommand(message.Content)) throw new InvalidOperationException(ImageCommand.Hint);
+                if (IsSavedToolControl(message.Content)) throw new InvalidOperationException(ToolControlCommand.Hint);
                 success = await SendLocalTurnAsync(chat, message, null,
                     new QueueClaim(item.Id, session.Model, session.Workspace, order), permit.Settings, cts.Token);
             }

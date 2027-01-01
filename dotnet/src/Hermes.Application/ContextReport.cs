@@ -16,9 +16,19 @@ public sealed partial class AgentHost
     {
         token.ThrowIfCancellationRequested();
         var snapshot = Store.ReadContext(sessionId, workspaceOnly, expectedWorkspace, token);
+        return SnapshotContext(snapshot, token, accessOverride, workspaceOnly, canUseDesktop, allowDelegation);
+    }
+
+    internal ContextBreakdown PrivateContext(string sessionId, CancellationToken token, bool canUseDesktop = false) =>
+        SnapshotContext(Store.ReadContext(sessionId, false, null, token, privateReport: true, includeUsage: false),
+            token, null, false, canUseDesktop, false);
+
+    private ContextBreakdown SnapshotContext(ContextSnapshot snapshot, CancellationToken token,
+        AccessMode? accessOverride, bool workspaceOnly, bool canUseDesktop, bool allowDelegation)
+    {
         LocalModelSession? local;
         lock (_settingsLock) local = _localChat;
-        if (!workspaceOnly && local?.SessionId == sessionId)
+        if (!workspaceOnly && local?.SessionId == snapshot.Session.Id)
         {
             var history = snapshot.Active.Count == 0 ? [new ChatMessage("system", LocalModelSession.Prompt)] : snapshot.Active;
             return ContextEstimator.Measure(ContextCompressor.Resume(history), [], local.ContextLength, local.OutputTokens,
@@ -28,6 +38,8 @@ public sealed partial class AgentHost
                 CompactedMessages = snapshot.CompactedMessages, Compressions = snapshot.Summaries.Count
             };
         }
+        if (snapshot.ReportRoute?.Origin.StartsWith("Local GGUF · ", StringComparison.Ordinal) == true)
+            throw new InvalidOperationException("The saved local model is no longer running.");
         if (snapshot.Session.ApiManaged && !workspaceOnly)
             return EstimateContext(snapshot.Session.Workspace, snapshot, token,
                 snapshot.Session.Workspace == null ? AccessMode.Chat : AccessMode.Ask, true, false);

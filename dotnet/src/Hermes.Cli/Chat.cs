@@ -8,18 +8,21 @@ namespace Hermes.Cli;
 public sealed partial class CliApplication
 {
     private TerminalEditor? _editor;
+    internal TerminalPaste? InputKeys { get; init; }
 
     private void UseEditor(bool gateway = false, TerminalSideQuestions? questions = null)
     {
         var surface = gateway ? TerminalSurface.Connected : _args.Command == "local" ? TerminalSurface.Local : TerminalSurface.Private;
         bool chat = gateway || _args.Command is "chat" or "local";
         if (chat) StartDisplay(surface);
-        if (Interactive && terminal && ReferenceEquals(input, Console.In) && ReferenceEquals(diagnostics, Console.Error)
-            && TerminalEditor.Supported)
+        var keys = !ReferenceEquals(input, Console.In) && !ReferenceEquals(output, Console.Out) &&
+            !ReferenceEquals(diagnostics, Console.Error) ? InputKeys : null;
+        if (Interactive && terminal && (keys != null || ReferenceEquals(input, Console.In) &&
+            ReferenceEquals(diagnostics, Console.Error) && TerminalEditor.Supported))
         {
             string[] commands = !chat ? [] : TerminalCatalog.BuiltIns(surface).Select(row => row.Name)
                 .Concat(surface == TerminalSurface.Private ? SkillCommands().Keys.Where(key => !DisplayCommand(key)) : []).Distinct().ToArray();
-            _editor = new TerminalEditor(diagnostics, commands)
+            _editor = new TerminalEditor(diagnostics, commands, keys)
             {
                 Questions = questions,
                 PaletteEntries = chat ? () => PaletteEntries(surface) : null,
@@ -42,10 +45,14 @@ public sealed partial class CliApplication
         public QueuePermit? Permit;
         public string[]? SeenQueue;
         public IReadOnlyList<RoutineSuggestion>? DisplayedSuggestions;
+        public Dictionary<string, string> BusyDrafts { get; } = new(StringComparer.Ordinal);
+        public string? SendingBusyDraft;
         public bool QueueHeld;
         public MixtureDraft? Mixture;
         public RewindEdit? Rewind;
         public string? Model;
+        public bool SessionModel;
+        public ReasoningSelection? Reasoning;
         public List<ChatAttachment> Files { get; } = [];
         public Dictionary<string, StagedInput> Parked { get; } = new(StringComparer.Ordinal);
         public string? Skill;
@@ -81,6 +88,9 @@ public sealed partial class CliApplication
         {
             DisconnectReader();
             Fast = null;
+            Reasoning = null;
+            if (SessionModel) Model = null;
+            SessionModel = false;
             StopLive();
             Questions.Cancel();
             Questions.Jobs.Detach();
@@ -160,7 +170,17 @@ public sealed partial class CliApplication
     {
         var edit = chat?.Rewind;
         string? speed = chat?.Fast is { } fast && edit == null ? FastCommand.Word(fast.Mode) : null;
+        if (chat?.Reasoning is { } reasoning && edit == null) speed = "reasoning " + reasoning.Effort;
         if (chat?.Browser != null) speed = "reader";
+        if (chat != null && _toolProgress.Focus && edit == null)
+            speed = speed == null ? "focus" : speed + " · focus";
+        if (chat != null && CanReviewLocalInput && chat.Live == null && edit == null)
+        {
+            if (_editor != null && chat.Browser == null && chat.Reasoning == null && _host.BusyInput.Current is not BusyInputMode.Default and var mode)
+                speed = (speed == null ? "" : speed + " · ") + "busy " + mode.ToString().ToLowerInvariant();
+            if (chat.Session != null && chat.BusyDrafts.ContainsKey(chat.Session.Id))
+                diagnostics.WriteLine(BusyDraftHint);
+        }
         if (edit != null) DiscardTerminalInput(token);
         if (_editor != null)
         {
@@ -265,8 +285,12 @@ public sealed partial class CliApplication
             try
             {
                 if (HasLiveInvitation(question)) throw new ArgumentException(InvitationRefusal);
+                if (chat.Live != null && question != null && SplitCommand(question).Command == "/busy")
+                    throw new InvalidOperationException(BusyInputSettings.PrivateOnly);
                 if ((chat.Live != null || chat.Rewind != null) && ImageCommand.Matches(question))
                     throw new InvalidOperationException(ImageCommand.Hint);
+                if ((chat.Live != null || chat.Rewind != null) && ToolControlCommand.Matches(question))
+                    throw new InvalidOperationException(ToolControlCommand.Hint);
                 if (chat.Live != null && (chat.Rewind != null || question?.TrimStart().StartsWith('/') == true &&
                     SplitCommand(question).Command != "/live"))
                 {
@@ -295,6 +319,11 @@ public sealed partial class CliApplication
                     CheckReaderControl(question);
                 if (chat.Mixture != null && (!controls || !AllowedWhileMixtureHeld(question!)))
                     throw new InvalidOperationException(MixtureDraftHint);
+                if (controls && BusyDraftCommand(chat, question!))
+                {
+                    await ReviewBusyDraftAsync(chat, question!, token);
+                    continue;
+                }
                 if (controls && question == "/draft" && chat.Held is { } held)
                 {
                     await SubmitHeldAsync(chat, held, token);
@@ -335,7 +364,8 @@ public sealed partial class CliApplication
                 int code = chat.Live != null
                     ? await SubmitSharedTurnAsync(chat, question!, token)
                     : await SubmitConversationAsync(chat, question, token, typedLine: typed ? question : null,
-                        fast: DirectFastMode(chat, question, typed), browser: DirectBrowser(chat, question, typed));
+                        fast: DirectFastMode(chat, question, typed), browser: DirectBrowser(chat, question, typed),
+                        reasoning: DirectReasoning(chat, question, typed));
                 if (!Interactive)
                     return code;
             }
@@ -350,6 +380,11 @@ public sealed partial class CliApplication
                 {
                     chat.DisconnectReader();
                     diagnostics.WriteLine(BrowserCommand.Disconnected);
+                }
+                if (chat.Reasoning is { } reasoning && reasoning.SessionId != chat.Session?.Id)
+                {
+                    chat.Reasoning = null;
+                    diagnostics.WriteLine("Reasoning choice cleared. Use /reasoning to review it for this chat.");
                 }
                 if (chat.Fast is { } choice && choice.SessionId != chat.Session?.Id)
                 {
@@ -385,6 +420,12 @@ public sealed partial class CliApplication
 
         switch (action)
         {
+            case "/verbose":
+                ChangeProgress(command, argument);
+                break;
+            case "/focus":
+                diagnostics.WriteLine("Use /verbose focus [on|off|status] instead of /focus.");
+                break;
             case "/billing":
                 await BillingCommandAsync(command, argument, token);
                 break;
@@ -423,9 +464,10 @@ public sealed partial class CliApplication
                 break;
             case "/new" or "/clear" or "/reset":
                 var previous = PrepareDeparture(chat);
+                var nextModel = chat.SessionModel ? _host.Settings.Model : chat.Model ?? chat.Session?.Model;
                 var fresh = PrivateWriteTerminal
-                    ? _host.Sessions.NewInteractive(argument.Length == 0 ? null : argument, chat.Workspace, chat.Model ?? chat.Session?.Model)
-                    : _host.Sessions.New(argument.Length == 0 ? null : argument, chat.Workspace, chat.Model ?? chat.Session?.Model);
+                    ? _host.Sessions.NewInteractive(argument.Length == 0 ? null : argument, chat.Workspace, nextModel)
+                    : _host.Sessions.New(argument.Length == 0 ? null : argument, chat.Workspace, nextModel);
                 if (action == "/clear" && _editor != null)
                     diagnostics.Write("\u001b[2J\u001b[H");
                 SelectChat(chat, fresh, previous);
@@ -523,16 +565,19 @@ public sealed partial class CliApplication
                 await CompactAsync(Current().Id, argument, token);
                 break;
             case "/context" or "/ctx":
+                if (!PrivateWriteTerminal || chat.Session?.ApiManaged == true)
+                    throw new InvalidOperationException("Inspect context in a private local chat.");
                 ShowContext(chat.Session?.Id, ExpandedContext(argument), token, chat.Workspace);
                 break;
             case "/insights":
                 InsightsCommand(Arguments.Parse(["insights", .. argument.Split((char[]?)null,
                     StringSplitOptions.RemoveEmptyEntries)]), token, chat: true);
                 break;
-            case "/usage":
-                var session = Current();
-                output.WriteLine($"Session {session.Id} • {session.MessageCount} messages • {session.InputTokens} in • {session.OutputTokens} out");
-                if (!session.ApiManaged) SessionTiers(session.Id);
+            case "/usage" or "/status":
+                if (!PrivateWriteTerminal || chat.Session?.ApiManaged == true)
+                    throw new InvalidOperationException("Inspect session usage in a private local chat.");
+                if (argument.Length != 0) throw new ArgumentException(ReportArgumentsRefusal);
+                ShowSessionReport(chat.Session?.Id, chat.Workspace, chat.Model, action == "/status", token);
                 break;
             case "/export":
                 await ExportAsync(Current().Id, argument.Length == 0 ? null : argument, token);
@@ -562,31 +607,11 @@ public sealed partial class CliApplication
                 }
                 output.WriteLine(Clean(chat.Workspace ?? "(none)"));
                 break;
-            case "/model":
-                if (argument.Equals("pick", StringComparison.OrdinalIgnoreCase))
-                    argument = await PickModelAsync(_host.Settings, chat.Model ?? chat.Session?.Model ?? _host.Settings.Model, token) ?? "";
-                if (argument.Length != 0)
-                {
-                    if (chat.Session != null)
-                    {
-                        var choice = _host.ReviewProvider(chat.Session.Id);
-                        if (choice.NeedsConfirmation && !await ConfirmOnceAsync(ProviderWarning(choice, argument), token))
-                            break;
-                        chat.Session = _host.ChooseChatModel(choice, argument, confirmProvider: choice.NeedsConfirmation);
-                    }
-                    chat.Questions.Cancel();
-                    chat.Model = argument;
-                    chat.Fast = null;
-                    chat.ReferenceDraft = null;
-                    chat.Held = null;
-                }
-                output.WriteLine(Clean(chat.Model ?? chat.Session?.Model ?? _host.Settings.Model));
+            case "/model" or "/reasoning":
+                await SessionModelAsync(chat, command, action, argument, token);
                 break;
             case "/models":
                 await ModelsAsync(token);
-                break;
-            case "/status":
-                Status(false);
                 break;
             case "/config" or "/settings":
                 ShowSettings();
@@ -613,6 +638,9 @@ public sealed partial class CliApplication
             case "/platforms":
                 await PlatformsAsync(token, chat, argument);
                 break;
+            case "/busy":
+                BusyCommand(chat, argument);
+                break;
             case "/sethome" or "/set-home" or "/handoff" or "/topic":
                 await TerminalTransferAsync(chat, action, argument, token);
                 break;
@@ -631,8 +659,8 @@ public sealed partial class CliApplication
                 chat.Skill = await LoadSkillsAsync([argument], false, token);
                 diagnostics.WriteLine("Skill loaded for the next turn.");
                 break;
-            case "/tools":
-                PrintTools(await _host.DescribeToolsAsync(chat.Workspace, token));
+            case "/tools" or "/toolsets" or "/mcp" or "/reload" or "/reload-mcp" or "/reload-skills":
+                await TerminalToolControlsAsync(chat, command, token);
                 break;
             case "/memory":
                 ShowMemory(argument.Length == 0 ? "memory" : argument);
@@ -688,6 +716,7 @@ public sealed partial class CliApplication
         /fast [status|normal|fast|auto|cold|ultrafast]   Review speed and possible extra cost for this chat.
         /billing   /billing plan   Read the balance or plan for this Nous sign-in.
         /browser [connect|status|disconnect]   Remember approved public pages across direct text turns.
+        /verbose [off|new|all|verbose]   /verbose focus [on|off|status]   Adjust tool progress.
         /bg TEXT   /background TEXT   /review [FOCUS]   Run a separately approved background task.
         /bg --list   /bg --show ID   /bg --stop ID   /bg -- TEXT
         /prompt [TEXT] or /compose [TEXT]   Review a message in an external editor.
@@ -702,8 +731,10 @@ public sealed partial class CliApplication
         /compact [--preview] [here N | --keep N | FOCUS]   /compress
         /context [all]   /ctx   /insights [N | --days N] [--source native]
         /projects   /project ID [DIR]    /workspace [DIR]
-        /export [FILE]   /model [ID|pick]   /models   /status
+        /export [FILE]   /model [ID|pick|reset] [--session] [--reasoning LEVEL]   /models   /status
+        /reasoning [LEVEL|status|reset] [--session]   Review effort for direct messages in this chat.
         /settings   /skills   /skill NAME   /tools   /memory [user]   /cron
+        /tools list   /tools enable|disable GROUP...   /toolsets   /mcp   /reload [mcp|skills]
         /bundles [show NAME|reload]   /BUNDLE-NAME [INSTRUCTIONS]   Review a group of skills
         /plugins    Inspect this profile's Python plugin settings without loading code
         /curator [status|run|dry-run|pause|resume|list-archived|recover]
@@ -722,6 +753,7 @@ public sealed partial class CliApplication
         /diff [working|staged|all|session] [--stat] [PATH]
         /worktree list   /worktree audit [ID]   /worktree new NAME   /worktree prune --dry-run
         /platforms [list|pause NAME|resume NAME]   Review messaging reconnect attempts
+        /busy [status|queue|steer|interrupt|default]   Choose what Enter does during a reply
         /sethome [approve ID|revoke]   /handoff [telegram|status|cancel]   Review a private continuation note
         /file-history [PATH]   /checkpoint-diff [--before|--after] ID PATH   /save-version ID PATH --as NEW_PATH
         Type a skill's name with a leading slash to run it now. Stack up to five before a question.

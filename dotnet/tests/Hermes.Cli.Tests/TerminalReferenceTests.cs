@@ -81,13 +81,18 @@ public sealed partial class TerminalReferenceTests
     {
         using var f = new CliFixture();
         Put(f, "one.md", "original");
-        var result = await f.RunWith("Review @file:one.md\nno\n/model other\n/draft\n/quit\n", true, "chat");
-        Assert.Contains("no unsent workspace draft", result.Error);
-        Assert.Empty(f.Requests);
+        var result = await f.RunWith("Review @file:one.md\nno\n/model other\n/draft\ny\n/quit\n", true, "chat");
+        Assert.Contains("Resolve the pending /draft", result.Error);
+        Assert.Equal(2, result.Error.Split("Allow once?").Length - 1);
+        var call = Assert.Single(f.Requests);
+        Assert.Equal("stored-model", call.Options.Model);
+        Assert.Contains("original", call.Messages[^1].Content);
     }
 
     [Theory]
     [InlineData("/clear")]
+    [InlineData("/model other --session")]
+    [InlineData("/model reset")]
     [InlineData("/workspace {workspace}")]
     public async Task WorkspaceDraftIsScopedToItsSessionAndDestination(string change)
     {

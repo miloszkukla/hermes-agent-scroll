@@ -57,7 +57,7 @@ public sealed partial class ChatItem : ObservableObject
     public string AttachmentNames => string.Join("  ·  ", Source.Attachments?.Select(a => a.Name) ?? []);
     public bool HasAttachments => Source.Attachments?.Count > 0;
     public bool HasGeneratedImage { get; init; }
-    public string ToolLabel => IsError ? $"Error · {Source.ToolName}" : Source.ToolName ?? "Tool result";
+    public string ToolLabel => ProgressLabel ?? (IsError ? $"Error · {Source.ToolName}" : Source.ToolName ?? "Tool result");
     public string Details { get; private set; }
     [ObservableProperty] public partial string Text { get; set; }
     [ObservableProperty] public partial bool Expanded { get; set; }
@@ -119,6 +119,15 @@ public sealed partial class ChatViewModel : ObservableObject
     internal string? SavedWorkspace { get; set; }
     public CancellationTokenSource? Turn { get; set; }
     public TurnSteering? Steering { get; set; }
+    internal BusyInputTurn? BusyInput { get; set; }
+    internal bool PastedInput { get; set; }
+    internal bool BusyDraft { get; set; }
+
+    partial void OnDraftChanged(string value)
+    {
+        if (value.Length == 0) BusyDraft = PastedInput = false;
+        else if (BusyInput != null) BusyDraft = true;
+    }
     public Task<ChatMessage?>? FollowUp { get; set; }
     public IReadOnlyList<GatewayPending> Pending { get; set; } = [];
     internal (GatewayClient Owner, GatewayDiscardReview Review)? UnconfirmedDiscard { get; set; }
@@ -157,6 +166,14 @@ public sealed partial class ChatViewModel : ObservableObject
     public string BrowserLabel => Browser?.Status ?? "";
     internal void UpdateReaderLabel() => OnPropertyChanged(nameof(BrowserLabel));
     [ObservableProperty] public partial FastSelection? Fast { get; set; }
+    [ObservableProperty] public partial ReasoningSelection? Reasoning { get; set; }
+    public bool HasReasoning => Reasoning != null;
+    public string ReasoningLabel => Reasoning == null ? "" : $"Direct reasoning  ·  {Reasoning.Effort}  ·  {Reasoning.Model}";
+    partial void OnReasoningChanged(ReasoningSelection? value)
+    {
+        OnPropertyChanged(nameof(HasReasoning));
+        OnPropertyChanged(nameof(ReasoningLabel));
+    }
     public bool HasFast => Fast != null;
     public string FastLabel => Fast == null ? "" : "Direct turns  ·  " + Fast.Summary;
     partial void OnFastChanged(FastSelection? value)
@@ -181,6 +198,9 @@ public sealed partial class ChatViewModel : ObservableObject
     partial void OnBusyChanged(bool value)
     {
         if (!value) WorkerLabel = null;
+        // Keep a closed turn's identity between queued replies, so text
+        // started in that gap also requires a fresh decision.
+        if (!value) BusyInput = null;
     }
     [ObservableProperty] public partial bool CanPost { get; set; } = true;
     [ObservableProperty] public partial bool CanStop { get; set; } = true;
@@ -217,12 +237,14 @@ public sealed partial class ChatViewModel : ObservableObject
     {
         Browser = null;
         Fast = null;
+        Reasoning = null;
         OnPropertyChanged(nameof(Folder));
     }
     partial void OnArchivedChanged(bool value)
     {
         if (value) Browser = null;
         if (value) Fast = null;
+        if (value) Reasoning = null;
         OnPropertyChanged(nameof(HasComposer));
     }
     partial void OnRemovedChanged(bool value)
@@ -247,12 +269,14 @@ public sealed partial class ChatViewModel : ObservableObject
     {
         Browser = null;
         Fast = null;
+        Reasoning = null;
         OnPropertyChanged(nameof(ModelLabel));
     }
     partial void OnNeedsProviderReviewChanged(bool value)
     {
         if (value) Browser = null;
         if (value) Fast = null;
+        if (value) Reasoning = null;
         OnPropertyChanged(nameof(ModelLabel));
     }
     partial void OnGoalChanged(SessionGoal? value)
@@ -283,6 +307,8 @@ public sealed partial class ChatViewModel : ObservableObject
         IReadOnlyDictionary<string, string>? leading = null)
     {
         _arguments.Clear();
+        _previousTool = null;
+        _stepStart = null;
         if (leading != null)
             foreach (var (id, value) in leading) _arguments[id] = value;
         Items.Clear();
@@ -295,7 +321,7 @@ public sealed partial class ChatViewModel : ObservableObject
 
     public void Stream(string delta)
     {
-        if (delta.Length == 0) return;
+        if (delta.Length == 0 || Progress.Mode == ToolProgressMode.Off) return;
         if (_partial == null)
         {
             _partial = new ChatItem(new("assistant", ""), true);
@@ -319,12 +345,23 @@ public sealed partial class ChatViewModel : ObservableObject
         {
             foreach (var call in calls)
                 _arguments[call.Id] = call.Arguments;
-            Activity = "Running " + string.Join(", ", calls.Select(c => c.Name)) + "…";
+            _stepStart = message.Timestamp;
+            Activity = Progress.Mode == ToolProgressMode.Off ? "Working…" :
+                "Running " + string.Join(", ", calls.Select(c => PrivateProgress ? ToolProgressDisplay.Name(c.Name) : c.Name)) + "…";
             if (string.IsNullOrWhiteSpace(message.Content)) return;
         }
         if (message.Role == "tool") Activity = "Working…";
         _arguments.Remove(message.ToolCallId ?? "", out var args);
-        Items.Add(CreateItem(message, args, preview, author));
+        var item = CreateItem(message, args, preview, author);
+        if (item.IsTool)
+        {
+            if (message.Timestamp - _stepStart is { } elapsed && elapsed >= TimeSpan.Zero)
+                item.ToolMilliseconds = (long)elapsed.TotalMilliseconds;
+            _stepStart = message.Timestamp;
+        }
+        else if (message.ToolCalls is not { Count: > 0 }) _stepStart = null;
+        Present(item);
+        Items.Add(item);
         Empty = false;
     }
 

@@ -81,6 +81,7 @@ public sealed partial class ChatViewModel
     internal void ReadWindow(TranscriptPage page)
     {
         _reading = new ChatViewModel { ApiManaged = ApiManaged };
+        _reading.SetProgress(Progress);
         _reading.LoadWindow(page);
         Following = false;
         NavigationChanged(true);
@@ -123,6 +124,7 @@ public sealed partial class ChatViewModel
             if (receipt.Source.ToolCallId is { } id && older._arguments.Remove(id, out var args))
                 receipt.IncludeArguments(args);
         for (int i = older.Items.Count - 1; i >= 0; i--) Items.Insert(0, older.Items[i]);
+        ReapplyProgress();
         if (Items.Count != 0) Empty = false;
         _pages++;
     }
@@ -135,7 +137,9 @@ public sealed partial class ChatViewModel
         var item = CreateItem(full, null, false);
         item.Expanded = preview.Expanded;
         item.Interrupted = preview.Interrupted;
+        item.ToolMilliseconds = preview.ToolMilliseconds;
         items[index] = item;
+        (_reading ?? this).ReapplyProgress();
     }
 
     internal void MarkInterrupted(IReadOnlySet<long> sequences)

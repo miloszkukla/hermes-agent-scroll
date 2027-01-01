@@ -5,6 +5,8 @@ namespace Hermes.Desktop.Views;
 
 public sealed partial class MainWindow
 {
+    private ToolProgressDisplay _toolProgress = new();
+
     private void ApplyDisplay(bool timestamps, bool usage)
     {
         PrimaryPane.ShowTimestamps = timestamps;
@@ -16,13 +18,44 @@ public sealed partial class MainWindow
     {
         try
         {
-            ApplyDisplay(DisplayPreferences.Read(_host.Profile).Timestamps ?? true, true);
+            var display = DisplayPreferences.Read(_host.Profile);
+            _toolProgress = new(Focus: display.FocusView);
+            ApplyDisplay(display.Timestamps ?? true, true);
             return null;
         }
         catch (Exception ex)
         {
+            _toolProgress = new();
             ApplyDisplay(true, true);
             return "Using default display settings. " + Ui.Error(ex);
+        }
+    }
+
+    private async Task ChangeProgressAsync(ChatViewModel chat, string argument, string? command = null)
+    {
+        var host = _host;
+        if (!CanManageProfile(chat, host) || chat.Submitting || chat.DraftConflict || chat.WorkingElsewhere)
+        {
+            chat.Warning = "Use /verbose directly in an idle private chat. Nothing was sent or changed.";
+            return;
+        }
+        try
+        {
+            if (command?.Any(char.IsControl) == true) throw new ArgumentException(ToolProgressDisplay.Usage);
+            var (display, message) = _toolProgress.Choose(argument);
+            if (command != null) await RestoreCommandDraftAsync(chat, command);
+            if (!CanManageProfile(chat, host) || chat.Submitting || chat.DraftConflict) return;
+            if (display.Focus != _toolProgress.Focus)
+                DisplayPreferences.SetFocus(host.Profile, display.Focus);
+            _toolProgress = display;
+            foreach (var open in DraftChats())
+                if (!open.Busy) open.SetProgress(display);
+            chat.ShowNotice(message);
+        }
+        catch (ArgumentException) { chat.Warning = ToolProgressDisplay.Usage; }
+        catch (Exception ex) when (ex is IOException or InvalidDataException or UnauthorizedAccessException)
+        {
+            chat.Warning = "Focus unchanged. Check this profile’s display.json and try again.";
         }
     }
 

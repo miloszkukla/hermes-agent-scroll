@@ -13,8 +13,31 @@ public sealed class TurnSteering : IDisposable
     private readonly Lock _gate = new();
     private readonly List<Entry> _pending = [];
     private bool _closed;
+    private bool _delivering;
+    private bool _finishing;
     private int _accepted;
     private int _characters;
+
+    public bool AcceptsBusyInput { get { lock (_gate) return !_closed && !_finishing; } }
+
+    // Ordinary explicit steering can still request another round. A final
+    // answer being published must not be superseded by an implicit interrupt.
+    internal void MarkFinalAnswer()
+    {
+        lock (_gate) _finishing = true;
+    }
+
+    // Compete with the loop's final close under its own lock. The caller must
+    // cancel only the token source that owns this particular steering inbox.
+    public bool TryCloseForInterrupt()
+    {
+        lock (_gate)
+        {
+            if (_closed || _finishing || _delivering || _pending.Count != 0) return false;
+            _closed = true;
+            return true;
+        }
+    }
 
     public bool TrySubmit(string text, out Task<ChatMessage?> committed)
     {
@@ -58,6 +81,8 @@ public sealed class TurnSteering : IDisposable
         {
             if (finalRound || (finishIfEmpty && _pending.Count == 0)) _closed = true;
             if (_pending.Count == 0) return false;
+            _finishing = false;
+            _delivering = true;
             batch = _pending.ToArray();
             _pending.Clear();
         }
@@ -73,6 +98,7 @@ public sealed class TurnSteering : IDisposable
         finally
         {
             foreach (var item in batch) item.Source.TrySetResult(null);
+            lock (_gate) _delivering = false;
         }
     }
 

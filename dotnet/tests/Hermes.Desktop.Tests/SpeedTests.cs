@@ -14,6 +14,60 @@ public sealed partial class WindowTests
     }, "fixture-speed-key");
 
     [AvaloniaTheory]
+    [InlineData(BusyInputMode.Steer)]
+    [InlineData(BusyInputMode.Queue)]
+    [InlineData(BusyInputMode.Interrupt)]
+    public async Task DesktopSpeedNeverAppliedToBusyInput(BusyInputMode mode)
+    {
+        var requests = new List<ProviderOptions>();
+        await WithWindowAsync(async (window, provider) =>
+        {
+            var chat = window.CurrentChat;
+            chat.Draft = "/fast fast";
+            var selecting = window.SendAsync();
+            Click((await ModalAsync(window)).Accept);
+            await selecting;
+            chat.Draft = "Pause to review";
+            provider.IgnoreCancellation = true;
+            var send = window.SendAsync();
+            try
+            {
+                await provider.Streaming.Task.WaitAsync(Token);
+                await UntilAsync(() => chat.CanSteer, "The desktop did not observe the admitted turn.");
+                BusyEnter(window, "Next question");
+                await UntilAsync(() => !chat.Submitting, "Busy action did not finish.");
+                Assert.Null(chat.FollowUp);
+                if (mode == BusyInputMode.Queue)
+                    Assert.Equal("Next question", Assert.Single(chat.LocalQueue).Text);
+                else
+                {
+                    Assert.Empty(chat.LocalQueue);
+                    Assert.Equal("Next question", chat.Draft);
+                    Assert.Equal(mode == BusyInputMode.Interrupt, chat.Turn!.IsCancellationRequested);
+                }
+            }
+            finally { provider.Finish.TrySetResult(); }
+            await send;
+            if (mode != BusyInputMode.Queue)
+            {
+                Assert.Equal("Next question", chat.Draft);
+                BusyEnter(window);
+                Assert.Equal("Next question", chat.Draft);
+                Assert.Single(window.Host.Store.Messages(chat.Id!), r => r.Role == "user");
+                await window.SendAsync();
+            }
+            Assert.Equal(["Pause to review", "Next question"], window.Host.Store.Messages(chat.Id!)
+                .Where(r => r.Role == "user").Select(r => r.Content));
+            Assert.Single(requests, r => r.FastWindow != null);
+            Assert.Null(requests.Last().FastWindow);
+        }, host =>
+        {
+            SpeedSetup(host);
+            host.BusyInput.Select(mode);
+        }, observed: requests.Add);
+    }
+
+    [AvaloniaTheory]
     [InlineData("/fast on", FastMode.Fast)]
     [InlineData("/FAST ultra", FastMode.Ultrafast)]
     [InlineData("/fast auto", FastMode.Auto)]

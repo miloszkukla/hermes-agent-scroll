@@ -13,6 +13,8 @@ public sealed record DisplayPreferences(bool? Timestamps = null, BusyIndicator I
     bool Battery = false)
 {
     public TerminalSkin? Skin { get; init; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public bool FocusView { get; init; }
 
     private const string FileName = "display.json";
     private const UnixFileMode Private = UnixFileMode.UserRead | UnixFileMode.UserWrite;
@@ -41,6 +43,9 @@ public sealed record DisplayPreferences(bool? Timestamps = null, BusyIndicator I
 
     public static DisplayPreferences SetBattery(Profile profile, bool enabled) =>
         Change(profile, p => p with { Battery = enabled });
+
+    public static DisplayPreferences SetFocus(Profile profile, bool enabled) =>
+        Change(profile, p => p with { FocusView = enabled });
 
     public static DisplayPreferences SetSkin(Profile profile, TerminalSkin skin) =>
         Enum.IsDefined(skin) ? Change(profile, p => p with { Skin = skin }) :

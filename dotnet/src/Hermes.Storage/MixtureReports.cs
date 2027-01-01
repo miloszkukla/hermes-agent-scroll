@@ -54,7 +54,7 @@ public sealed partial class SessionStore
     // The existing usage_by_day rows already include these requests. This is
     // an attribution view of the same ledger, never an extra charge.
     private (long Unknown, IReadOnlyList<MixtureRouteUsage> Routes) MixtureUsage(SqliteTransaction tx,
-        DateOnly? from, DateOnly? through, bool countsOnly)
+        DateOnly? from, DateOnly? through, bool countsOnly, string? sessionId)
     {
         using var select = Command(tx, """
             SELECT CASE WHEN $counts THEN '' ELSE q.route_id END,
@@ -63,9 +63,9 @@ public sealed partial class SessionStore
                 COUNT(*),COUNT(*)-COUNT(q.input),
                 COALESCE(SUM(q.input),0),COALESCE(SUM(q.output),0),COALESCE(SUM(q.cached),0)
             FROM mixture_requests q JOIN mixture_runs r ON r.id=q.run_id JOIN sessions s ON s.id=r.session_id
-            WHERE s.profile=$profile AND q.started/$ticks BETWEEN $from AND $through
+            WHERE s.profile=$profile AND ($id IS NULL OR s.id=$id) AND q.started/$ticks BETWEEN $from AND $through
             GROUP BY 1,2,3 ORDER BY 2,3,1
-            """, ("profile", Profile), ("counts", countsOnly), ("ticks", TimeSpan.TicksPerDay),
+            """, ("profile", Profile), ("id", sessionId), ("counts", countsOnly), ("ticks", TimeSpan.TicksPerDay),
             ("from", from?.DayNumber ?? 0), ("through", through?.DayNumber ?? DateOnly.MaxValue.DayNumber));
         using var row = select.ExecuteReader();
         var routes = new List<MixtureRouteUsage>();

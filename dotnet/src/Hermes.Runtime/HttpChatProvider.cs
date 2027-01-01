@@ -264,6 +264,7 @@ public sealed class HttpChatProvider : IChatProvider
 
             if (_options.BeforeRequestAsync is { } check)
             {
+                cancellationToken.ThrowIfCancellationRequested();
                 await check(cancellationToken).ConfigureAwait(false);
                 cancellationToken.ThrowIfCancellationRequested();
             }

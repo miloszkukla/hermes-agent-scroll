@@ -130,18 +130,24 @@ public sealed partial class MainWindow
             chat.Warning = BrowserHint;
             return;
         }
+        if ((payload != null || !direct || !expandReferences) && ToolControlCommand.Matches(payload ?? chat.Draft))
+        {
+            chat.Warning = ToolControlCommand.Hint;
+            return;
+        }
         if (payload == null && !chat.Submitting && chat.HasComposer && IsOperatorCommand(chat.Draft))
         {
             await OperatorCommandAsync(chat);
             return;
         }
         if (chat.Busy || chat.Archived || chat.Submitting || !chat.CanPost) return;
+        if (!CanStartBusyDraft(chat)) return;
         var text = payload ?? chat.Draft.Trim();
         if (text.Length == 0 && chat.Files.Count == 0) return;
         chat.Warning = null;
         LiveView? live = _live?.Chat == chat ? _live : null;
         var browser = chat.Browser;
-        if (browser != null && (!direct || !expandReferences || payload != null || live != null || chat.Fast != null ||
+        if (browser != null && (!direct || !expandReferences || payload != null || live != null || chat.Fast != null || chat.Reasoning != null ||
             chat.Files.Count != 0 || chat.DraftConflict || chat.WorkingElsewhere || chat.LocalQueue.Count != 0 ||
             text.StartsWith('/') && !ReaderControl(text) || WorkspaceReferences.HasReferences(text) || AttachedContext.IsExpanded(text)))
         {
@@ -205,9 +211,10 @@ public sealed partial class MainWindow
         host.ValidateModel(chat.Model);
         var files = chat.Files.ToArray();
         var originalDraft = chat.Draft;
-        var fast = direct && expandReferences && payload == null && !originalDraft.TrimStart().StartsWith('/') &&
-            files.Length == 0 && !WorkspaceReferences.HasReferences(text) && !AttachedContext.IsExpanded(text)
-            ? chat.Fast : null;
+        bool directText = direct && !chat.BusyDraft && expandReferences && payload == null && !originalDraft.TrimStart().StartsWith('/') &&
+            files.Length == 0 && !WorkspaceReferences.HasReferences(text) && !AttachedContext.IsExpanded(text);
+        var fast = directText ? chat.Fast : null;
+        var reasoning = directText ? chat.Reasoning : null;
         ReviewedWorkspaceInput? review = null;
         if (expandReferences && WorkspaceReferences.HasReferences(text))
         {
@@ -222,7 +229,7 @@ public sealed partial class MainWindow
             }
             finally { chat.Submitting = false; }
         }
-        if (review != null && HoldNewWork(chat) || !PrepareLocalChat(chat, keepSpeed: fast != null, reader: browser)) return;
+        if (review != null && HoldNewWork(chat) || !PrepareLocalChat(chat, keepSpeed: fast != null, reader: browser, reasoning: reasoning)) return;
         if (live != null)
         {
             live.Sending = true;
@@ -232,20 +239,21 @@ public sealed partial class MainWindow
         try
         {
             await RunLocalTurnsAsync(chat, new ChatMessage("user", text, Attachments: files), originalDraft,
-                workspaceInput: review, share: live?.Share, fast: fast, browser: browser);
+                workspaceInput: review, share: live?.Share, fast: fast, browser: browser, reasoning: reasoning);
         }
         finally { if (live != null && _live == live) EndLiveView(); }
     }
 
-    private bool PrepareLocalChat(ChatViewModel chat, string? title = null, bool keepSpeed = false, BrowserConnection? reader = null)
+    private bool PrepareLocalChat(ChatViewModel chat, string? title = null, bool keepSpeed = false, BrowserConnection? reader = null, ReasoningSelection? reasoning = null)
     {
         if (reader != chat.Browser) throw new InvalidOperationException(ReaderOnly);
         var host = _host;
         var originalDraft = chat.Draft;
         if (chat.Id == null)
         {
-            var row = host.CreateInteractiveChat(title, chat.Workspace, chat.Model);
+            var row = host.CreateInteractiveChat(title, chat.Workspace, chat.Model, reasoning);
             if (!keepSpeed) chat.Fast = null;
+            if (reasoning == null) chat.Reasoning = null;
             chat.Id = row.Id;
             chat.Title = row.Title;
             if (_personalities.Remove("", out var personality)) _personalities[row.Id] = personality;
@@ -266,16 +274,24 @@ public sealed partial class MainWindow
     private async Task<bool> SendLocalTurnAsync(ChatViewModel chat, ChatMessage? input, string? originalDraft,
         QueueClaim? queued, Preferences? settings, CancellationToken token, SessionGoal? goal = null, int? additionalTurns = null,
         SessionLoop? loop = null, ReviewedWorkspaceInput? workspaceInput = null, LiveReplyShare? share = null,
-        FastSelection? fast = null, BrowserConnection? browser = null)
+        FastSelection? fast = null, BrowserConnection? browser = null, ReasoningSelection? reasoning = null)
     {
         var host = _host;
         var id = chat.Id!;
         var local = chat.LocalModel;
         using var steering = local == null && goal == null && loop == null && browser == null ? new TurnSteering() : null;
         chat.Steering = steering;
+        var busy = steering != null && share == null && BusyMode(chat) is not BusyInputMode.Default and var mode
+            ? new BusyInputTurn(steering, mode) : null;
+        chat.BusyInput = busy;
+        Task<T> Prompt<T>(Func<Task<T>> prompt) => busy == null ? prompt() : busy.PromptAsync(prompt);
         chat.Activity = loop != null ? "Review loop…" : goal == null ? "Thinking…" : "Review goal…";
         chat.ShowLatest();
         chat.Following = true;
+        chat.SetProgress(_toolProgress);
+        chat.FocusSummary();
+        int hidden = 0;
+        string? previousTool = null;
         var pending = new ConcurrentQueue<object>();
         bool accepted = false;
         var timer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(40) };
@@ -320,6 +336,11 @@ public sealed partial class MainWindow
                     continue;
                 }
                 var message = (ChatMessage)item;
+                if (message.Role == "tool" && chat.Progress.Focus)
+                {
+                    if (chat.Progress.WouldShow(message.ToolName, previousTool)) hidden++;
+                    previousTool = message.ToolName;
+                }
                 if (message.Role == "user" && !accepted)
                 {
                     accepted = true;
@@ -367,17 +388,17 @@ public sealed partial class MainWindow
         try
         {
             var callbacks = new TurnCallbacks(pending.Enqueue, pending.Enqueue,
-                (request, token) => ApproveAsync(chat, request, token),
-                (question, token) => AskAsync(chat, question, token), pending.Enqueue,
+                (request, token) => Prompt(() => ApproveAsync(chat, request, token)),
+                (question, token) => Prompt(() => AskAsync(chat, question, token)), pending.Enqueue,
                 message => Dispatcher.UIThread.Post(() => chat.Warning = message), steering, Personality: PersonalityFor(chat))
             {
                 WorkspaceInput = workspaceInput,
                 LiveReply = share,
                 Fast = fast,
-                Browser = browser,
-                ReviewSnapshot = browser == null ? null : (request, ct) => ReviewBrowserAsync(chat, host, browser, request, ct),
-                OfferFallbacks = browser == null && workspaceInput == null && (input == null || !AttachedContext.IsExpanded(input.Content)),
-                Desktop = (request, ct) => OnDispatcherAsync(() => ApplyDesktopRequestAsync(chat, request, ct), ct)
+                Browser = browser, Reasoning = reasoning,
+                ReviewSnapshot = browser == null ? null : (request, ct) => Prompt(() => ReviewBrowserAsync(chat, host, browser, request, ct)),
+                OfferFallbacks = browser == null && reasoning == null && workspaceInput == null && (input == null || !AttachedContext.IsExpanded(input.Content)),
+                Desktop = (request, ct) => Prompt(() => OnDispatcherAsync(() => ApplyDesktopRequestAsync(chat, request, ct), ct))
             };
             if (local != null)
             {
@@ -409,7 +430,12 @@ public sealed partial class MainWindow
             timer.Stop();
             chat.Steering = null;
             try { Flush(); }
-            finally { chat.CanSteer = false; }
+            finally
+            {
+                chat.CanSteer = false;
+                chat.FocusSummary(hidden);
+                chat.SetProgress(_toolProgress);
+            }
             if (!accepted && originalDraft != null) await SaveDraftAsync(chat);
         }
     }

@@ -177,6 +177,11 @@ public sealed partial class MainWindow
 
             if (command == "share")
             {
+                if (chat.Reasoning != null)
+                {
+                    chat.Warning = "Use /reasoning reset before sharing a reply.";
+                    return;
+                }
                 if (chat.Fast != null)
                 {
                     chat.Warning = "Use /fast off before sharing a reply.";

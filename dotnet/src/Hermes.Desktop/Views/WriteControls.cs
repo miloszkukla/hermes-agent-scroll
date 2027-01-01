@@ -19,6 +19,10 @@ public sealed partial class MainWindow
     {
         if (Matches(text.AsSpan().TrimStart(), "/browser"))
             throw new InvalidOperationException(BrowserHint);
+        if (ModelControl(text.AsSpan().TrimStart()))
+            throw new InvalidOperationException(ModelControlHint);
+        if (Matches(text.AsSpan().TrimStart(), "/busy"))
+            throw new InvalidOperationException(BusyInputSettings.PrivateOnly);
         if (Matches(text.AsSpan().TrimStart(), "/fast"))
             throw new InvalidOperationException(FastHint);
         if (ClipboardCommand(text.AsSpan().TrimStart()))
@@ -27,6 +31,8 @@ public sealed partial class MainWindow
             throw new InvalidOperationException(ProfileControlHint);
         if (ImageCommand.Matches(text))
             throw new InvalidOperationException(ImageCommand.Hint);
+        if (ToolControlCommand.Matches(text))
+            throw new InvalidOperationException(ToolControlCommand.Hint);
         if (LiveCommand(text) || LiveReplyShare.ContainsInvitation(text))
             throw new InvalidOperationException(LiveInputHint);
         if (TransferControl(text.AsSpan().TrimStart()))

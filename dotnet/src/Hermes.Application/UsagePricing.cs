@@ -31,6 +31,18 @@ public static class UsagePricing
 
     public static void Validate(string json) => Parse(json);
 
+    internal static (string Rates, bool Increase) ModelRates(Profile profile, string prior, string selected)
+    {
+        var card = ReadCard(profile);
+        if (card == null || !card.TryGetValue(selected, out var rate)) return ("No local rates for this model.", false);
+        card.TryGetValue(prior, out var previous);
+        bool more = prior != selected && (rate.Input > (previous.Input ?? 0) || rate.Output > (previous.Output ?? 0) ||
+            rate.Read > (previous.Read ?? 0));
+        return ($"Local USD per million tokens   input {Price(rate.Input)}   output {Price(rate.Output)}   cache {Price(rate.Read)}", more);
+
+        static string Price(decimal? amount) => amount?.ToString(CultureInfo.InvariantCulture) ?? "unpriced";
+    }
+
     /// <summary>A missing rate card disables pricing. An unknown charge is distinct from an explicit zero.</summary>
     public static UsageEstimate? Estimate(Profile profile, UsageReport report)
     {

@@ -8,6 +8,10 @@ using ModelContextProtocol.Protocol;
 
 namespace Hermes.Mcp;
 
+/// <summary>Local policy counts only. No server names, launch strings, endpoints or variables.</summary>
+public sealed record McpConfigurationSummary(bool Enabled, int Servers, int Allowed, int Commands, int Http,
+    int Resources, int Prompts);
+
 /// <summary>A turn-scoped catalog. The profile alone chooses servers, and the user approves every effect.</summary>
 public sealed partial class McpSession : IAsyncDisposable
 {
@@ -38,15 +42,22 @@ public sealed partial class McpSession : IAsyncDisposable
     public bool HasTool(string name) => !_disposed && _tools.ContainsKey(name);
 
     /// <summary>Validate settings without reading secrets, resolving addresses, starting servers or probing paths.</summary>
-    public static void ValidateConfiguration(string json)
+    public static void ValidateConfiguration(string json) => _ = InspectConfiguration(json);
+
+    public static McpConfigurationSummary InspectConfiguration(string json)
     {
-        foreach (var (name, server) in McpConfiguration.Parse(json).McpServers)
+        var config = McpConfiguration.Parse(json);
+        foreach (var (name, server) in config.McpServers)
         {
             if (!ValidName(name))
                 throw new InvalidDataException("Use letters, numbers, dots, slashes, dashes or underscores for MCP server names.");
             _ = server.Tools.Compile();
             _ = server.StartupRequest(name);
         }
+        var servers = config.McpServers.Values;
+        var allowed = servers.Where(s => s.Enabled).ToArray();
+        return new(config.Enabled, servers.Count, allowed.Length, allowed.Count(s => s.Command != null),
+            allowed.Count(s => s.Url != null), allowed.Count(s => s.Tools.Resources), allowed.Count(s => s.Tools.Prompts));
     }
 
     public static async Task<McpSession> ConnectAsync(string profileHome, ApprovalHandler? approve,

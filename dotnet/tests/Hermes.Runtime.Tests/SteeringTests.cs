@@ -17,6 +17,84 @@ public sealed class SteeringTests
         throw new InvalidOperationException("No tools were expected.");
 
     [Fact]
+    public async Task InterruptCannotDisplaceCorrectionsOrReopenACompletedTurn()
+    {
+        using var first = new TurnSteering();
+        Assert.True(first.AcceptsBusyInput);
+        Assert.True(first.TrySubmit("pending", out var pending));
+        Assert.False(first.TryCloseForInterrupt());
+        Assert.True(first.TryWithdraw(pending));
+        Assert.True(first.TryCloseForInterrupt());
+        Assert.False(first.TryCloseForInterrupt());
+        Assert.False(first.AcceptsBusyInput);
+        Assert.False(first.TrySubmit("late", out _));
+
+        using var second = new TurnSteering();
+        Assert.True(second.TrySubmit("committing", out var delivery));
+        await new AgentLoop(new Model(_ => new("assistant", "done"))).RunAsync([new("user", "input")], [],
+            NoCalls, _ => Task.CompletedTask, _ => { }, cancellationToken: Token,
+            commit: row =>
+            {
+                if (row.Role == "user") Assert.False(second.TryCloseForInterrupt());
+                return Task.FromResult(row);
+            }, steering: second);
+        Assert.Equal("committing", (await delivery)!.Content);
+        Assert.False(second.TryCloseForInterrupt());
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task BusyInterruptCannotRaceFinalPersistenceAndExplicitSteeringStillGetsAReceipt(bool fail)
+    {
+        using var inbox = new TurnSteering();
+        var entered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        int replies = 0;
+        var active = new AgentLoop(new Model(_ => new("assistant", $"answer {++replies}"))).RunAsync(
+            [new("user", "input")], [], NoCalls, _ => Task.CompletedTask, _ => { }, cancellationToken: Token,
+            commit: async row =>
+            {
+                if (row.Role == "assistant")
+                {
+                    entered.TrySetResult();
+                    await release.Task.WaitAsync(Token);
+                    if (fail) throw new IOException("Unable to persist");
+                }
+                return row;
+            }, steering: inbox);
+        await entered.Task.WaitAsync(Token);
+        Assert.False(inbox.AcceptsBusyInput);
+        Assert.False(inbox.TryCloseForInterrupt());
+        Assert.True(inbox.TrySubmit("explicit", out var delivery));
+        release.SetResult();
+        if (fail)
+        {
+            await Assert.ThrowsAsync<IOException>(() => active);
+            Assert.Null(await delivery);
+            Assert.Equal(1, replies);
+        }
+        else
+        {
+            Assert.Equal("answer 2", (await active).Content);
+            Assert.Equal("explicit", (await delivery)!.Content);
+        }
+        Assert.False(inbox.TryCloseForInterrupt());
+    }
+
+    [Fact]
+    public async Task TerminalProviderFailureClosesTheInputWindow()
+    {
+        using var inbox = new TurnSteering();
+        await Assert.ThrowsAsync<HttpRequestException>(() =>
+            new AgentLoop(new Model(_ => throw new HttpRequestException())).RunAsync(
+                [new("user", "input")], [], NoCalls, _ => Task.CompletedTask, _ => { },
+                cancellationToken: Token, steering: inbox));
+        Assert.False(inbox.TryCloseForInterrupt());
+        Assert.False(inbox.AcceptsBusyInput);
+    }
+
+    [Fact]
     public void WithdrawOnlyBeforeCommitAndOnlyOnCorrectTurn()
     {
         using var inbox = new TurnSteering();

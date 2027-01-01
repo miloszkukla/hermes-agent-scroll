@@ -26,7 +26,13 @@ public sealed partial class CliApplication
         var clock = Stopwatch.StartNew();
         var times = new Dictionary<string, long>();
         var partial = new StringBuilder();
-        bool stream = !_args.Quiet && !_args.Has("no-stream");
+        bool privateDisplay = _displaySurface == TerminalSurface.Private;
+        var progress = _toolProgress;
+        bool stream = false;
+        var announced = new HashSet<string>();
+        string? previousTool = null;
+        long? toolStart = null;
+        int hidden = 0;
         long sent = 0, received = 0, cached = 0;
         using var cancel = CancellationTokenSource.CreateLinkedTokenSource(token);
         if (RunBudget() is { } budget)
@@ -35,6 +41,9 @@ public sealed partial class CliApplication
         void Delta(string text)
         {
             bool firstText = partial.Length == 0 && text.Length != 0;
+            // A live display change must never trim a partial answer or print its beginning twice.
+            if (firstText) stream = !_args.Quiet && !_args.Has("no-stream") &&
+                (!privateDisplay || _toolProgress.Mode != ToolProgressMode.Off);
             partial.Append(text);
             if (_args.StreamJson)
                 Emit(new { type = "text", text, timestamp = Timestamp() });
@@ -64,6 +73,7 @@ public sealed partial class CliApplication
                 if (stream && partial.Length > 0)
                     output.WriteLine();
                 partial.Clear();
+                toolStart = clock.ElapsedMilliseconds;
                 foreach (var call in calls)
                 {
                     if (_args.StreamJson)
@@ -74,8 +84,13 @@ public sealed partial class CliApplication
                         catch (JsonException) { arguments = new { invalid = true }; }
                         Emit(new { type = "tool_use", name = call.Name, input = arguments, tool_call_id = call.Id, timestamp = Timestamp() });
                     }
-                    else if (!_args.Quiet)
+                    else if (!_args.Quiet && !privateDisplay)
                         diagnostics.WriteLine("↳ " + Clean(call.Name));
+                    else if (privateDisplay && _toolProgress.Mode == ToolProgressMode.All)
+                    {
+                        announced.Add(call.Id);
+                        diagnostics.WriteLine("↳ " + ToolProgressDisplay.Name(call.Name));
+                    }
                 }
             }
             else if (message.Role == "tool" && _args.StreamJson)
@@ -85,6 +100,27 @@ public sealed partial class CliApplication
                 Emit(new { type = "tool_result", name = message.ToolName, tool_call_id = message.ToolCallId,
                     output = text.Length > 5000 ? text[..5000] + "…" : text, duration_ms = elapsed,
                     is_error = message.IsError, timestamp = Timestamp() });
+            }
+            else if (message.Role == "tool" && privateDisplay)
+            {
+                if (!ReferenceEquals(progress, _toolProgress))
+                {
+                    progress = _toolProgress;
+                    previousTool = null;
+                    hidden = 0;
+                }
+                var name = message.ToolName;
+                long now = clock.ElapsedMilliseconds;
+                if (!announced.Remove(message.ToolCallId ?? "") && progress.WouldShow(name, previousTool))
+                {
+                    if (progress.Focus) hidden++;
+                    else if (progress.Mode is ToolProgressMode.New or ToolProgressMode.All)
+                        diagnostics.WriteLine("↳ " + ToolProgressDisplay.Name(name));
+                    else if (progress.Mode == ToolProgressMode.Verbose)
+                        diagnostics.WriteLine("↳ " + ToolProgressDisplay.Result(name, message.IsError, now - toolStart));
+                }
+                previousTool = name;
+                toolStart = now;
             }
         }
 
@@ -147,6 +183,8 @@ public sealed partial class CliApplication
                 output.WriteLine((text.Length == 0 ? "" : AssistantLabel()) + Clean(text));
             if (error != null)
                 diagnostics.WriteLine(error);
+            if (ReferenceEquals(progress, _toolProgress) && ToolProgressDisplay.HiddenSummary(hidden) is { } summary)
+                diagnostics.WriteLine(summary);
             if (_args.Has("verbose"))
                 diagnostics.WriteLine($"Session {Clean(id)} • {sent} in • {received} out • {clock.ElapsedMilliseconds} ms");
         }

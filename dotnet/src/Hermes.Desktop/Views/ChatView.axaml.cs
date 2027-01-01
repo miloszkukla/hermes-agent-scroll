@@ -39,6 +39,7 @@ public sealed partial class ChatView : UserControl
                 _chat.PropertyChanged -= Changed;
                 _chat.Files.CollectionChanged -= FilesChanged;
             }
+            ResetBusyInput();
             _chat = DataContext as ChatViewModel;
             if (_chat != null)
             {
@@ -50,6 +51,7 @@ public sealed partial class ChatView : UserControl
         };
         Loaded += (_, _) =>
         {
+            RefreshBusyHint();
             _scroll = Transcript.GetVisualDescendants().OfType<ScrollViewer>().FirstOrDefault();
             if (_scroll != null) _scroll.ScrollChanged += Scrolled;
             Follow(true);
@@ -61,9 +63,16 @@ public sealed partial class ChatView : UserControl
         };
         SizeChanged += (_, _) => UpdateLayoutState();
         Composer.AddHandler(KeyDownEvent, ComposerKey, RoutingStrategies.Tunnel);
+        Composer.AddHandler(TextInputEvent, BusyTyping, RoutingStrategies.Tunnel);
+        Composer.PastingFromClipboard += (_, _) =>
+        {
+            ResetBusyInput();
+            if (_chat != null) _chat.PastedInput = true;
+        };
         Composer.LostFocus += (_, _) => DismissCompletions();
         Composer.PropertyChanged += (_, e) =>
         {
+            if (e.Property == TextBox.TextProperty && _expectedText != Composer.Text) ResetBusyInput();
             if (e.Property == TextBox.CaretIndexProperty && _chat?.Draft.Contains('@') == true) UpdateCompletions();
         };
         Transcript.AddHandler(PointerWheelChangedEvent, (_, e) =>
@@ -76,6 +85,11 @@ public sealed partial class ChatView : UserControl
 
     private void Changed(object? sender, PropertyChangedEventArgs e)
     {
+        if (e.PropertyName is nameof(ChatViewModel.HasBrowser) or nameof(ChatViewModel.RunsLocalModel))
+        {
+            _options = null;
+            DismissCompletions();
+        }
         if (e.PropertyName == nameof(ChatViewModel.LiveText) && _chat?.HasLiveText == true)
             Dispatcher.UIThread.Post(() => LiveScroll.ScrollToEnd(), DispatcherPriority.Background);
         if (e.PropertyName == nameof(ChatViewModel.Draft)) UpdateCompletions();
@@ -84,13 +98,14 @@ public sealed partial class ChatView : UserControl
         if (e.PropertyName is nameof(ChatViewModel.Empty) or nameof(ChatViewModel.Draft) or nameof(ChatViewModel.Busy)
             or nameof(ChatViewModel.CanPost) or nameof(ChatViewModel.CanSteer) or nameof(ChatViewModel.Submitting) or nameof(ChatViewModel.Model)
             or nameof(ChatViewModel.QueueLabel) or nameof(ChatViewModel.HasComposer) or nameof(ChatViewModel.HasGoal) or nameof(ChatViewModel.HasLoop)
-            or nameof(ChatViewModel.RunsLocalModel))
+            or nameof(ChatViewModel.RunsLocalModel) or nameof(ChatViewModel.HasReasoning) or nameof(ChatViewModel.HasBrowser))
             UpdateLayoutState();
     }
 
     private void UpdateLayoutState()
     {
         if (_chat == null) return;
+        RefreshBusyHint();
         var empty = _chat.Empty;
         Grid.SetRow(Entry, empty ? 1 : 3);
         Entry.VerticalAlignment = empty ? Avalonia.Layout.VerticalAlignment.Center : Avalonia.Layout.VerticalAlignment.Bottom;
@@ -157,12 +172,13 @@ public sealed partial class ChatView : UserControl
 
     private void ComposerKey(object? sender, KeyEventArgs e)
     {
+        BusyEditing(e);
         if (HandleCompletion(e)) return;
         if (e.Key == Key.Enter && !e.KeyModifiers.HasFlag(KeyModifiers.Shift) &&
             (Owner.SendOnEnter || (e.KeyModifiers & (KeyModifiers.Meta | KeyModifiers.Control)) != 0))
         {
             e.Handled = true;
-            if (_chat != null && (!_chat.Busy || MainWindow.IsOperatorCommand(_chat.Draft))) Owner.Run(Owner.SendAsync);
+            if (_chat != null && !HandleBusyEnter(_chat)) Owner.Run(Owner.SendAsync);
         }
         else if (e.Key == Key.Tab && _chat is { Draft: "/", IsGroup: false })
         {
@@ -191,6 +207,10 @@ public sealed partial class ChatView : UserControl
     private void NormalSpeed(object? sender, RoutedEventArgs e)
     {
         if (_chat != null) MainWindow.ClearSpeed(_chat);
+    }
+    private void ResetReasoning(object? sender, RoutedEventArgs e)
+    {
+        if (_chat != null) MainWindow.ClearReasoning(_chat);
     }
     private void Steer(object? sender, RoutedEventArgs e)
     {

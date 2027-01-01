@@ -4,20 +4,20 @@ The source target was [Hermes Agent on main at 3adeaf6](https://github.com/milos
 
 ## Release results
 
-The clean Linux x64 build used .NET SDK 11.0.101, runtime 11.0.1 and Avalonia 12.1.6. Restore and compilation ran with warnings treated as errors. All **9,004 tests** passed in **28 test projects**, including both optional gateway checks. There were no skipped tests or build warnings. Counts come from the individual Release TRX reports. Each data-driven case counts as one test.
+The clean Linux x64 build used .NET SDK 11.0.101, runtime 11.0.1 and Avalonia 12.1.6. Restore and compilation ran with warnings treated as errors. All **9,336 tests** passed in **28 test projects**, including both optional gateway checks. There were no skipped tests or build warnings. Counts come from the individual Release TRX reports. Each data-driven case counts as one test.
 
 | Test area | Passed | Test area | Passed | Test area | Passed |
 | --- | ---: | --- | ---: | --- | ---: |
 | A2A | 54 | History | 94 | Server | 212 |
-| Application | 1755 | Images | 82 | SessionServer | 174 |
+| Application | 1925 | Images | 82 | SessionServer | 174 |
 | Audio | 19 | Learning | 119 | SkillHub | 65 |
 | Backup | 135 | LocalModels | 148 | Speech | 77 |
-| Board | 25 | Mcp | 54 | Starmap | 31 |
-| Cli | 1207 | Messaging | 481 | Storage | 544 |
+| Board | 25 | Mcp | 56 | Starmap | 31 |
+| Cli | 1277 | Messaging | 481 | Storage | 546 |
 | Code | 55 | Migration | 124 | Tools | 1116 |
 | Context | 150 | Portal | 124 | Web | 176 |
-| Desktop | 492 | Routines | 298 |  |  |
-| Gateway | 616 | Runtime | 577 |  |  |
+| Desktop | 576 | Routines | 298 |  |  |
+| Gateway | 616 | Runtime | 581 |  |  |
 
 ## Reproduce from source
 
@@ -144,6 +144,11 @@ XAML_MCP=1 dotnet run --project src/Hermes.Desktop -- --home /path/to/disposable
 
 - **Public reader** — Attached a private Linux desktop to a synthetic provider, interrupted an active reply by disconnecting and checked the transcript and unsent draft after closing. A real terminal discarded pretyped approval. Declining a destination left one refusal in the transcript. With network tracing enabled, revoked the reader at the approval prompt for both `web_search` and `web_extract`. Only the local model connection was opened. Simulated HTTPS fixtures cover navigation, redirects, result review, back, scrolling and expiry. No signed-in browser or live website was used.
 - **Model library** — Compared seven pinned builds with synthetic and detected CPU budgets. Staged a synthetic GGUF on the Linux desktop and checked its bytes and owner-only permissions. Separately approved llama.cpp, received the expected `OK`, stopped the process and checked the saved chat and empty configured-provider log. In three pairs of attended terminal imports to the same destination, exactly one call published the file. Verified its digest, directory mode 0700, file mode 0600 and absence of temporary copies. Cancelled a 128 MiB transfer and killed another during copying. The cancelled copy was cleaned up. The crash left a hidden partial file, which a new process excluded from the library.
+
+- **Conversation model and reasoning** — Drove private and named chats in real Linux terminals, including streaming, non-streaming, plain text, color disabled and a connected gateway. Local fixtures captured the requested model and effort. Exercised route edits, cancelled reviews, service tiers, two chats, single-conversation reset and sending with no profile changes. A paused draft and a declined project-file reference blocked a model change until the original prompt was resolved.
+- **Input during replies** — Sent keyboard input in all three modes to synthetic streaming providers in the terminal and Avalonia. Checked an answer ending before Enter, typeahead during clarification, pasted commands, shutdown, an already held queue and an interrupt as another queued turn began. A retained input required a separate send decision even with `--yes` in a terminal. Desktop checks combined each mode with a reader, a reasoning choice and a reviewed speed tier.
+- **Tool groups and progress** — Verified frozen settings during active work, future group selection, stale approval refusal after a competing profile edit, an unchanged queue, inert MCP inspection and focus behavior in split views. In a Linux terminal with a configured executable fixture, pretyped consent was discarded and the fixture never ran. Switching display levels kept the persisted messages, usage and approval outcomes.
+- **Session reports** — Checked session-specific accounting against profile totals, unknown usage, partial prices, service tiers, model changes, drafts, shared chats, a local GGUF session and a compacted transcript. The read-only reports made no provider request.
 
 ## Package checks and limits
 

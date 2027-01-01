@@ -256,6 +256,26 @@ public sealed partial class WindowTests
     });
 
     [AvaloniaFact]
+    public Task DesktopPrivateCompletionStagesAnOperatorChoiceWithoutExecuting() => WithWindowAsync((window, _) =>
+    {
+        window.Chat.Composer.Focus();
+        foreach (var name in new[] { "browser", "busy", "reasoning", "fast", "toolsets", "mcp", "reload", "usage",
+            "verbose", "blueprint", "worktree", "platforms", "live", "handoff", "autoprune", "plugins", "billing" })
+        {
+            window.CurrentChat.Draft = "";
+            window.KeyTextInput("/" + name[..^1]);
+            Assert.True(window.Chat.Completions.IsOpen, name);
+            window.KeyPressQwerty(PhysicalKey.Tab, RawInputModifiers.None);
+            window.KeyReleaseQwerty(PhysicalKey.Tab, RawInputModifiers.None);
+            Assert.Equal("/" + name + " ", window.Chat.Composer.Text);
+            Assert.False(window.Chat.Completions.IsOpen);
+            Assert.Empty(window.OwnedWindows);
+        }
+        Assert.Empty(window.Host.Store.List());
+        return Task.CompletedTask;
+    });
+
+    [AvaloniaFact]
     public Task ComposeCommandFromKeyboardWithoutSending() => WithWindowAsync((window, _) =>
     {
         window.Chat.Composer.Focus();

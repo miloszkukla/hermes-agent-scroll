@@ -7,6 +7,8 @@ namespace Hermes.Cli;
 
 public sealed partial class CliApplication
 {
+    private const string ReportArgumentsRefusal = "Use /status or /usage without arguments. Reports are read only.";
+
     private int Usage()
     {
         DateOnly? Date(string name)
@@ -142,11 +144,36 @@ public sealed partial class CliApplication
         return string.Join('\n', lines);
     }
 
-    private void SessionTiers(string id)
+    private void ShowSessionReport(string? id, string? workspace, string? model, bool status, CancellationToken token)
     {
-        var tiers = _host.Store.ServiceTiers(id);
-        if (tiers.Count == 0) return;
-        var labels = ReadUsageLabels(out _);
-        output.WriteLine(ServiceTierText(tiers.Select(row => row with { Model = labels.Model(row.Model) }).ToArray(), 12));
+        var report = _host.InspectSession(id, workspace, model, token);
+        string title = report.Id == null ? "New chat" : "Session " + report.Id;
+        output.WriteLine($"{title}   •   {report.Messages:N0} messages");
+        output.WriteLine($"Model   {report.Model}   •   {report.Access}");
+        if (report.CreatedAt is { } created) output.WriteLine($"Created   {created.UtcDateTime:yyyy-MM-dd HH:mm} UTC");
+        if (status) output.WriteLine(Clean(PauseText(_host.Pause.Read())));
+        output.WriteLine($"Recorded usage   {RequestCount(report.Requests)}   •   {report.Total:N0} total tokens");
+        output.WriteLine(Tokens(report.Tokens) + "   •   cached reads may be part of input");
+        output.WriteLine("Estimated cost   " + report.Cost);
+        foreach (string note in report.Notes) output.WriteLine(note);
+        if (report.Models.Count > 1)
+        {
+            foreach (var row in report.Models.Take(12))
+                output.WriteLine($"  {row.Model ?? "(unknown model)"}   {RequestCount(row.Requests)}   {Tokens(row.Totals)}");
+            if (report.Models.Count > 12) output.WriteLine($"Showing 12 of {report.Models.Count:N0} model groups.");
+        }
+        if (report.ServiceTiers.Count > 0) output.WriteLine(ServiceTierText(report.ServiceTiers, 12));
+        if (report.Context is { ContextMax: > 0 } context)
+        {
+            RecordContext(id, context);
+            output.WriteLine($"Context estimate   {context.ContextUsed:N0} / {context.ContextMax:N0} tokens  ({context.ContextPercent:N1}%)");
+            output.WriteLine($"Input headroom   {context.Headroom:N0}   •   Output reserve   {context.OutputReserve:N0}");
+            output.WriteLine(CompressionSummary(context));
+            output.WriteLine("Estimated tokens by category   " + string.Join("   •   ",
+                context.Categories.Where(item => item.Tokens > 0).Select(item => $"{item.Label} {item.Tokens:N0}")));
+            output.WriteLine("Use /context all for the detailed estimate. Unsent drafts are excluded.");
+        }
+        else output.WriteLine("Context window and compression details unavailable.");
+        output.WriteLine(SessionReport.Limits);
     }
 }

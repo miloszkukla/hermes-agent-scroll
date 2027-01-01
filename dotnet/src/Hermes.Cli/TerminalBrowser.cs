@@ -37,9 +37,10 @@ public sealed partial class CliApplication
     }
 
     private bool ReaderReady(Conversation chat) =>
-        chat.Files.Count == 0 && string.IsNullOrEmpty(chat.Skill) && chat.Permit == null && chat.Held == null &&
+        chat.Files.Count == 0 && string.IsNullOrEmpty(chat.Skill) && chat.Permit == null && chat.Held == null && chat.Reasoning == null &&
         chat.ReferenceDraft == null && chat.Rewind == null && chat.Mixture == null && chat.Live == null && chat.Fast == null &&
-        (chat.Session == null || !chat.Parked.ContainsKey(chat.Session.Id) && _host.Store.QueuedInputs(chat.Session.Id).Count == 0);
+        (chat.Session == null || !chat.Parked.ContainsKey(chat.Session.Id) && !chat.BusyDrafts.ContainsKey(chat.Session.Id) &&
+            _host.Store.QueuedInputs(chat.Session.Id).Count == 0);
 
     private async Task BrowserAsync(Conversation chat, string line, string argument, CancellationToken token)
     {
@@ -53,6 +54,8 @@ public sealed partial class CliApplication
             diagnostics.WriteLine(Clean(chat.Browser.Status));
             return;
         }
+        if (chat.Reasoning != null)
+            throw new InvalidOperationException("Use /reasoning reset before connecting the public reader.");
         if (!ReaderReady(chat))
             throw new InvalidOperationException("Finish pending work, detach files and turn off fast mode before using /browser connect.");
 

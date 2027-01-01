@@ -7,6 +7,8 @@ public sealed partial class CliApplication
 {
     private TerminalSurface? _displaySurface;
     private DisplayPreferences _display = new();
+    private ToolProgressDisplay _toolProgress = new();
+    private const string ProgressRefusal = "Use /verbose directly in an idle private chat. Nothing was sent or changed.";
     private bool _showBar;
     private string? _contextSession;
     private int _reportedWindow;
@@ -29,6 +31,30 @@ public sealed partial class CliApplication
         {
             diagnostics.WriteLine("Display preferences unavailable. Using terminal defaults.");
         }
+        if (surface == TerminalSurface.Private) _toolProgress = new(Focus: _display.FocusView);
+    }
+
+    internal static void GuardProgressControl(string text)
+    {
+        if (ControlReason(text, null) == ProgressRefusal) throw new ArgumentException(ProgressRefusal);
+    }
+
+    private void ChangeProgress(string line, string argument, bool active = false)
+    {
+        if (!PrivateWriteTerminal || _displaySurface != TerminalSurface.Private || line.Any(char.IsControl))
+            throw new InvalidOperationException(ProgressRefusal);
+        var (next, message) = _toolProgress.Choose(argument);
+        if (next.Focus != _toolProgress.Focus)
+        {
+            try { _display = DisplayPreferences.SetFocus(_host.Profile, next.Focus); }
+            catch (Exception ex) when (DisplayError(ex))
+            {
+                diagnostics.WriteLine("Focus unchanged. Check this profile’s display.json and try again.");
+                return;
+            }
+        }
+        if (_toolProgress != next) _toolProgress = next;
+        (active ? diagnostics : output).WriteLine(message);
     }
 
     private static bool DisplayError(Exception ex) =>

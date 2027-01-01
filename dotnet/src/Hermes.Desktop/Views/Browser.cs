@@ -20,7 +20,7 @@ public sealed partial class MainWindow
         chat.ShowNotice(BrowserCommand.Disconnected);
     }
 
-    private static bool ReaderControl(string command)
+    internal static bool ReaderControl(string command)
     {
         var line = command.AsSpan().TrimStart();
         return Matches(line, "/browser") || Matches(line, "/pause") || Matches(line, "/stop") ||
@@ -48,7 +48,8 @@ public sealed partial class MainWindow
         bool Current() => CanManageProfile(chat, host) && !token.IsCancellationRequested && !_settingsOpen &&
             chat.Id == id && chat.Workspace == workspace && chat.Model == model && chat.Draft == original &&
             !chat.DraftConflict && !chat.WorkingElsewhere && !chat.NeedsProviderReview && chat.LocalQueue.Count == 0 &&
-            chat.Files.Count == 0 && chat.Fast == null && chat.QueuePermit == null && !chat.HasBrowser;
+            chat.Files.Count == 0 && chat.Fast == null && chat.Reasoning == null && chat.QueuePermit == null &&
+            !chat.BusyDraft && !chat.HasBrowser;
 
         try
         {
@@ -62,6 +63,8 @@ public sealed partial class MainWindow
                 chat.ShowNotice(chat.Browser?.Status ?? BrowserCommand.Disconnected);
             else
             {
+                if (chat.Reasoning != null)
+                    throw new InvalidOperationException("Use /reasoning reset before connecting the public reader.");
                 if (!Current()) throw new InvalidOperationException(
                     "Use /browser connect in an idle private chat with normal processing, no attachments and an empty queue.");
                 chat.Submitting = true;

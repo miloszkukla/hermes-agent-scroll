@@ -221,6 +221,7 @@ public sealed partial class AgentHostTests
     [InlineData("reference")]
     [InlineData("model")]
     [InlineData("disconnected")]
+    [InlineData("reasoning")]
     public async Task BrowserConnectionMustRemainAnExplicitDirectTurnBeforeAnyMessage(string condition)
     {
         ConfigureReader();
@@ -247,6 +248,11 @@ public sealed partial class AgentHostTests
             case "reference": text = "Inspect @file:readme.md"; break;
             case "attachments": attachments = [new("file.txt", "text/plain", "QQ==")]; break;
             case "disconnected": connection.Dispose(); break;
+            case "reasoning":
+                var review = _host.ReviewModelOptions(id, _host.Settings.Model, null, Effort());
+                callbacks = callbacks with { Reasoning = _host.ConfirmModelOptions(review, true).Reasoning };
+                Assert.NotNull(callbacks.Reasoning);
+                break;
         }
         await Assert.ThrowsAsync<InvalidOperationException>(() => host.SendAsync(id, text, callbacks, attachments,
             cancellationToken: Token, unattended: condition == "unattended", modelOverride: condition == "model" ? "another" : null));

@@ -46,6 +46,8 @@ public sealed partial class WindowTests
         public bool SuggestMemory { get; set; }
         public string? RepeatProposal { get; set; }
         public bool FailNextRequest { get; set; }
+        public bool IgnoreCancellation { get; set; }
+        public TaskCompletionSource? FinishFollowing { get; set; }
         public bool WaitForGoalCheck { get; set; }
         public bool WaitForSide { get; set; }
         public bool WaitForBackground { get; set; }
@@ -131,7 +133,9 @@ public sealed partial class WindowTests
             {
                 onText("In progress");
                 Streaming.TrySetResult();
-                await Finish.Task.WaitAsync(cancellationToken);
+                var finish = FinishFollowing != null && messages.Count(row => row.Role == "user") > 1 ? FinishFollowing : Finish;
+                if (IgnoreCancellation) await finish.Task;
+                else await finish.Task.WaitAsync(cancellationToken);
                 return new("assistant", "Finished");
             }
             onText(Reply[..4]);

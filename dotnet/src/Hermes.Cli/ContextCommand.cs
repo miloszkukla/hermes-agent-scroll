@@ -40,10 +40,15 @@ public sealed partial class CliApplication
 
     private int ShowContext(string? id, bool expanded, CancellationToken token, string? workspace = null)
     {
-        var report = id == null ? _host.NewContextBreakdown(workspace, token) : _host.ContextBreakdown(id, token);
+        var report = id == null ? _host.NewContextBreakdown(workspace, token) :
+            _args.Command is "chat" or "local" ? _host.PrivateContext(id, token) : _host.ContextBreakdown(id, token);
         RecordContext(id, report);
         return Print(report, _args.Json ? "" : RenderContext(report, expanded));
     }
+
+    private static string CompressionSummary(ContextBreakdown report) =>
+        $"{report.ActiveMessages:N0} active messages    {report.Compressions:N0} active summaries    " +
+        $"{report.CompactedMessages:N0} messages covered by summaries    {report.ToolCount:N0} tools";
 
     private static string RenderContext(ContextBreakdown report, bool expanded)
     {
@@ -91,7 +96,7 @@ public sealed partial class CliApplication
             lines.Add($"\nOutput reserve  {report.OutputReserve:N0}    Input headroom  {report.Headroom:N0}");
             string state = report.OverBudget ? "over budget" : report.ThresholdReached ? "reached" : "below threshold";
             lines.Add($"Compaction threshold  {report.Threshold:N0} tokens  ({state})");
-            lines.Add($"{report.ActiveMessages:N0} active messages    {report.Compressions:N0} active summaries    {report.ToolCount:N0} tools");
+            lines.Add(CompressionSummary(report));
         }
         if (report.PromptEstimated) lines.Add("The system prompt is estimated.");
         if (report.DynamicToolsExcluded) lines.Add("Dynamic tool schemas are excluded from this estimate.");

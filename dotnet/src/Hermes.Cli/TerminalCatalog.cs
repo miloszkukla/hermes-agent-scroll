@@ -48,7 +48,12 @@ internal static class TerminalCatalog
         else
             Add("queue q", "List, edit, move, remove or send queued messages.", "[list | add TEXT | edit N TEXT | rm N | move A B | clear | hold | drain]");
         Add("stop", "Interrupt the current turn.");
-        if (surface == TerminalSurface.Local) return rows;
+        if (surface == TerminalSurface.Local)
+        {
+            Add("usage", "Inspect recorded tokens for this chat.");
+            Add("context ctx", "Inspect the local model’s estimated context.", "[all]");
+            return rows;
+        }
         Add("steer s", "Guide a running turn.", "TEXT");
         Add("new reset", "Start a new chat with an optional title.", "[TITLE]");
         Add("clear", "Clear the screen and open a new chat.");
@@ -73,8 +78,10 @@ internal static class TerminalCatalog
         Add("live", "Share or watch the next private reply.", "share | watch | status | stop");
         Add("billing", "Read the balance or plan for this Nous sign-in.", "[plan]");
         Add("browser", "Remember approved public pages across direct text turns.", "[connect | status | disconnect]");
+        Add("verbose", "Cycle tool progress or toggle focus view.", "[off | new | all | verbose | focus [on | off | status]]");
         Add("fast", "Review model speed and potential extra cost for direct prompts.", "[status | normal | fast | auto | cold | ultrafast]");
         Add("platforms", "Review messaging reconnect attempts.", "[list | pause NAME | resume NAME]");
+        Add("busy", "Choose how Enter handles new text during a reply.", "[status | queue | steer | interrupt | default]");
         Add("sethome set-home", "Review a private Telegram destination for continuation notes.", "[approve ID | revoke]");
         Add("handoff", "Review or offer a private continuation note.", "[telegram | status | cancel]");
         Add("undo", "Branch before the last N prompts.", "[N]");
@@ -88,7 +95,7 @@ internal static class TerminalCatalog
         Add("save", "Preview a transcript export as JSON, Markdown or HTML.", "<json|md|html> [FILE] [redact]");
         Add("export", "Export conversation history.");
         Add("compact compress", "Preview or summarize older messages.", "[--preview] [here N | --keep N | FOCUS]");
-        Add("usage", "Inspect token usage.");
+        Add("usage", "Inspect recorded tokens and estimated cost for this chat.");
         Add("insights", "Review activity over time.");
         Add("copy", "Copy an assistant reply to the local clipboard.", "[NUMBER]");
         Add("paste", "Stage a local clipboard image for the next message.");
@@ -112,11 +119,15 @@ internal static class TerminalCatalog
         Add("rollback", "Review a checkpoint before restoring files.");
 
         group = "Profile";
-        Add("model", "Inspect or choose the chat model.");
+        Add("model", "Inspect, choose or reset the chat model.", "[ID|pick|reset] [--session] [--reasoning LEVEL]");
+        Add("reasoning", "Review reasoning effort for direct private turns.", "[LEVEL|status|reset] [--session]");
         Add("models", "List models.");
         Add("personality", "Check or change the reply style.");
         Add("config settings", "Inspect profile settings.");
-        Add("tools", "List available tools.");
+        Add("tools", "Inspect tools or review a profile group change.", "[list | enable GROUP... | disable GROUP...]");
+        Add("toolsets", "List tool groups and profile permissions.");
+        Add("mcp", "Inspect MCP settings without contacting servers.");
+        Add("reload", "Recheck the local skill index or MCP settings.", "[mcp | skills]");
         Add("skills", "Inspect skills and pending skill writes.");
         Add("skill", "Stage a named skill for the next message.");
         Add("bundles", "Inspect or reload skill bundles.");

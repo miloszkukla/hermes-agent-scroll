@@ -120,7 +120,7 @@ public sealed partial class CliApplication
 
     private async Task<int> LocalChatAsync(LocalModelSession local, CancellationToken token)
     {
-        const string help = "Private local chat   /status   /pause [reason|off|status]   /draft   /q TEXT while idle   /stop interrupts this reply. /quit stops llama-server.";
+        const string help = "Private local chat   /status   /usage   /context [all]   /pause [reason|off|status]   /draft   /q TEXT while idle   /stop interrupts this reply. /quit stops llama-server.";
         diagnostics.WriteLine(help);
         bool first = true;
         string? held = null;
@@ -156,6 +156,29 @@ public sealed partial class CliApplication
             {
                 var (command, argument) = SplitCommand(line);
                 if (TerminalNavigation(TerminalSurface.Local, command, argument)) continue;
+                if (command is "/status" or "/usage" or "/context" or "/ctx")
+                {
+                    try
+                    {
+                        if (command is "/context" or "/ctx")
+                            ShowContext(local.SessionId, ExpandedContext(argument), token);
+                        else
+                        {
+                            if (argument.Length != 0) throw new ArgumentException(ReportArgumentsRefusal);
+                            if (command == "/status")
+                            {
+                                output.WriteLine($"Model   {ModelLabel(local.Model)}   •   context   {local.ContextLength}   •   output limit   {local.OutputTokens}");
+                                output.WriteLine("Chat only   •   no tools or provider fallback");
+                            }
+                            ShowSessionReport(local.SessionId, null, local.Model, command == "/status", token);
+                        }
+                    }
+                    catch (Exception ex) when (ex is not OperationCanceledException and not OutOfMemoryException)
+                    {
+                        diagnostics.WriteLine(SafeError(ex));
+                    }
+                    continue;
+                }
                 if (BackgroundCommand.IsCommand(command))
                 {
                     diagnostics.WriteLine(LocalBackgroundUnavailable);
@@ -184,11 +207,6 @@ public sealed partial class CliApplication
                     case "/help" or "/?":
                         output.WriteLine(help);
                         output.WriteLine(TerminalCatalog.Help);
-                        break;
-                    case "/status":
-                        output.WriteLine($"Model   {ModelLabel(local.Model)}   •   context   {local.ContextLength}   •   output limit   {local.OutputTokens}");
-                        output.WriteLine("Chat only   •   no tools or provider fallback");
-                        output.WriteLine(Clean(PauseText(_host.Pause.Read())));
                         break;
                     case "/draft":
                         diagnostics.WriteLine("There is no held message.");

@@ -30,7 +30,7 @@ Type `/pause`, `/pause Reviewing changes` or `/pause status` in a private local 
 
 `/pause off` lifts only the profile pause. The exact words `resume`, `stop` and `disengage` after `/pause` do the same. **`/resume ID` still switches conversations.**
 
-Hermes keeps one held prompt in the current terminal. Resuming never sends it. Type `/draft` to retry with staged files and skills. Typed [workspace references](TerminalReferences.md) need a fresh preview and approval. A held [rewind](TerminalRewind.md) reopens the editor before submission. Resolve held input before changing private chats or folders. Use `/draft discard` to drop it. A new message, a model change or leaving the terminal clears the held prompt.
+Hermes keeps one held prompt in the current terminal. Resuming never sends it. Type `/draft` to retry with staged files and skills. Typed [workspace references](TerminalReferences.md) need a fresh preview and approval. A held [rewind](TerminalRewind.md) reopens the editor before submission. Resolve held input before changing private chats, folders or models. Use `/draft discard` to drop it. A replacement message or leaving the terminal clears the held prompt.
 
 A [local GGUF chat](LocalTerminal.md) also supports `/pause` and `/draft`. A pause prevents new launches and messages. An active server stays available until you quit.
 

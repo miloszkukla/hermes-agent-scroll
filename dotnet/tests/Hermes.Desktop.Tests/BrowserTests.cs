@@ -38,6 +38,35 @@ public sealed partial class WindowTests
             """{"enabled":true,"browser_enabled":true,"search_backend":"none"}""");
     }
 
+    [AvaloniaFact]
+    public Task DesktopBrowserCannotChangeReasoningOrConsumeAnExistingApproval() =>
+        WithWindowAsync(async (window, _) =>
+        {
+            var chat = window.CurrentChat;
+            chat.Draft = "/reasoning medium";
+            var selecting = window.SendAsync();
+            var review = await ModalAsync(window);
+            Click(review.Accept);
+            await selecting;
+            var choice = Assert.IsType<ReasoningSelection>(chat.Reasoning);
+            chat.Draft = "/browser connect";
+            await window.SendAsync();
+            Assert.Contains("/reasoning reset", chat.Warning);
+            Assert.Same(choice, chat.Reasoning);
+            Assert.Null(chat.Browser);
+            chat.Draft = "/reasoning reset";
+            await window.SendAsync();
+            Assert.Null(chat.Reasoning);
+            var reader = await ConnectReaderAsync(window);
+            chat.Draft = "/reasoning medium";
+            await window.SendAsync();
+            Assert.Contains("/browser disconnect", chat.Warning);
+            Assert.Null(chat.Reasoning);
+            Assert.Same(reader, chat.Browser);
+            Assert.Null(chat.Id);
+            Assert.Empty(window.Host.Store.List());
+        }, ReaderSetup);
+
     private static async Task<BrowserConnection> ConnectReaderAsync(MainWindow window)
     {
         var chat = window.CurrentChat;
@@ -149,6 +178,9 @@ public sealed partial class WindowTests
 
     [AvaloniaTheory]
     [InlineData("/fast on")]
+    [InlineData("/busy queue")]
+    [InlineData("/tools disable web")]
+    [InlineData("/reload skills")]
     [InlineData("/live share")]
     [InlineData("/q add test")]
     [InlineData("/steer test")]
@@ -240,4 +272,51 @@ public sealed partial class WindowTests
             Assert.False(window.Host.ChatInUse(chat.Id!));
             Assert.DoesNotContain(window.Host.Store.Messages(chat.Id!), m => m.Content == "Finished");
         }, ReaderSetup);
+
+    [AvaloniaTheory]
+    [InlineData(BusyInputMode.Steer, true)]
+    [InlineData(BusyInputMode.Queue, true)]
+    [InlineData(BusyInputMode.Interrupt, true)]
+    [InlineData(BusyInputMode.Steer, false)]
+    [InlineData(BusyInputMode.Queue, false)]
+    [InlineData(BusyInputMode.Interrupt, false)]
+    public Task DesktopBrowserAndReasoningExcludeBusyActions(BusyInputMode mode, bool reading) =>
+        WithWindowAsync(async (window, provider) =>
+        {
+            var chat = window.CurrentChat;
+            Assert.Equal(mode, window.BusyMode(chat));
+            if (reading) await ConnectReaderAsync(window);
+            else
+            {
+                chat.Draft = "/reasoning medium";
+                var selecting = window.SendAsync();
+                var sheet = await ModalAsync(window);
+                Click(sheet.Accept);
+                await selecting;
+                Assert.True(chat.HasReasoning);
+            }
+            Assert.Equal(BusyInputMode.Default, window.BusyMode(chat));
+            chat.Draft = "Pause until ready";
+            var sending = window.SendAsync();
+            await provider.Streaming.Task.WaitAsync(Token);
+            try
+            {
+                await UntilAsync(() => string.IsNullOrEmpty(window.Chat.Composer.Text), "The desktop did not display the admitted turn.");
+                Assert.Null(chat.BusyInput);
+                Assert.False(window.Chat.BusyHint.IsVisible);
+                BusyEnter(window, "Keep for later");
+                Assert.True(chat.Busy);
+                Assert.False(chat.Turn!.IsCancellationRequested);
+                Assert.Null(chat.FollowUp);
+                Assert.Empty(chat.LocalQueue);
+            }
+            finally { provider.Finish.TrySetResult(); }
+            await sending.WaitAsync(Token);
+            Assert.Equal("Keep for later", chat.Draft);
+            Assert.Single(window.Host.Store.Messages(chat.Id!), row => row.Role == "user");
+        }, host =>
+        {
+            ReaderSetup(host);
+            host.BusyInput.Select(mode);
+        });
 }
