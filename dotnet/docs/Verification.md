@@ -4,20 +4,20 @@ The source target was [Hermes Agent on main at 3adeaf6](https://github.com/milos
 
 ## Release results
 
-The clean Linux x64 build used .NET SDK 11.0.101, runtime 11.0.1 and Avalonia 12.1.6. Restore and compilation ran with warnings treated as errors. All **8,816 tests** passed in **28 test projects**, including both optional gateway checks. There were no skipped tests or build warnings. Counts come from the individual Release TRX reports. Each data-driven case counts as one test.
+The clean Linux x64 build used .NET SDK 11.0.101, runtime 11.0.1 and Avalonia 12.1.6. Restore and compilation ran with warnings treated as errors. All **9,004 tests** passed in **28 test projects**, including both optional gateway checks. There were no skipped tests or build warnings. Counts come from the individual Release TRX reports. Each data-driven case counts as one test.
 
 | Test area | Passed | Test area | Passed | Test area | Passed |
 | --- | ---: | --- | ---: | --- | ---: |
 | A2A | 54 | History | 94 | Server | 212 |
-| Application | 1694 | Images | 82 | SessionServer | 174 |
+| Application | 1755 | Images | 82 | SessionServer | 174 |
 | Audio | 19 | Learning | 119 | SkillHub | 65 |
-| Backup | 135 | LocalModels | 139 | Speech | 77 |
+| Backup | 135 | LocalModels | 148 | Speech | 77 |
 | Board | 25 | Mcp | 54 | Starmap | 31 |
-| Cli | 1176 | Messaging | 481 | Storage | 544 |
+| Cli | 1207 | Messaging | 481 | Storage | 544 |
 | Code | 55 | Migration | 124 | Tools | 1116 |
-| Context | 150 | Portal | 124 | Web | 118 |
-| Desktop | 467 | Routines | 298 |  |  |
-| Gateway | 616 | Runtime | 573 |  |  |
+| Context | 150 | Portal | 124 | Web | 176 |
+| Desktop | 492 | Routines | 298 |  |  |
+| Gateway | 616 | Runtime | 577 |  |  |
 
 ## Reproduce from source
 
@@ -141,6 +141,9 @@ XAML_MCP=1 dotnet run --project src/Hermes.Desktop -- --home /path/to/disposable
 - **Installed plugins and billing** — Inspected a disposable home through the executable. Even enabled Python plugins stayed inert and no default profile was created. Used fake Portal responses to check one request per read, cancellation, expired or changed authority, disallowed redirects, safe errors and the two account views. No real account data or payment actions were involved.
 
 - **Images and terminal palettes** — Ran terminal checks for link rejection, quoting, bracketed paste, queues, detach, palette persistence and color suppression. In Avalonia, previewed a staged image with a saved caption. Verified that invalid images, restored controls, stale authority and connected sessions cannot open a new local file.
+
+- **Public reader** — Attached a private Linux desktop to a synthetic provider, interrupted an active reply by disconnecting and checked the transcript and unsent draft after closing. A real terminal discarded pretyped approval. Declining a destination left one refusal in the transcript. With network tracing enabled, revoked the reader at the approval prompt for both `web_search` and `web_extract`. Only the local model connection was opened. Simulated HTTPS fixtures cover navigation, redirects, result review, back, scrolling and expiry. No signed-in browser or live website was used.
+- **Model library** — Compared seven pinned builds with synthetic and detected CPU budgets. Staged a synthetic GGUF on the Linux desktop and checked its bytes and owner-only permissions. Separately approved llama.cpp, received the expected `OK`, stopped the process and checked the saved chat and empty configured-provider log. In three pairs of attended terminal imports to the same destination, exactly one call published the file. Verified its digest, directory mode 0700, file mode 0600 and absence of temporary copies. Cancelled a 128 MiB transfer and killed another during copying. The cancelled copy was cleaned up. The crash left a hidden partial file, which a new process excluded from the library.
 
 ## Package checks and limits
 

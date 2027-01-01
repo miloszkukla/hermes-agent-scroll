@@ -10,7 +10,7 @@ dotnet publish src/Hermes.Cli -c Release -o ./publish/cli
 
 Examples below use `hermes-dotnet`. Substitute the published path, `hermes-dotnet.exe` on Windows, or `dotnet run --project src/Hermes.Cli --`. For scripts, use the published command so SDK build messages stay out of JSON output.
 
-Use [`local inspect` and `local chat`](LocalTerminal.md) for a GGUF file and a trusted local `llama-server` executable. This separate text-only chat leaves file references literal and disables provider fallback.
+[`local catalog`, `local list` and `local stage`](ModelCatalog.md) compare published builds, list profile copies and import an existing file offline. Use [`local inspect` and `local chat`](LocalTerminal.md) for a GGUF file and a trusted local `llama-server` executable. This separate text-only chat leaves file references literal and disables provider fallback.
 
 ## Open Hermes Desktop
 
@@ -167,6 +167,7 @@ Saving a copy requires a separate approval even with `--yes`. Choose a new path 
 | --- | --- |
 | [`/skin`](TerminalSkins.md) | List the nine terminal palettes. Select one with `/skin slate`. |
 | [`/image PATH`](ImageAttachments.md) | Add a static image from the workspace. Send the draft separately. |
+| [`/browser connect`](ReaderTransport.md) | Keep approved public pages in memory. Review each result, check `/browser status` or clear the pages with `/browser disconnect`. |
 | [`/plugins`](PluginInventory.md) | Read local user manifests. In a shell, use `hermes-dotnet plugins --source-home PATH` to inspect another home. |
 | [`/platforms`](Platforms.md) | Check the local messaging host for this profile. Review a pause or resume decision for one retrying adapter. |
 | [`/billing`](Billing.md) | Check your signed-in Nous balance. Use `/billing plan` to check your subscription. |

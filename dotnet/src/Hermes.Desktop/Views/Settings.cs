@@ -409,7 +409,7 @@ public sealed partial class MainWindow
         OnDispatcherAsync(() =>
         {
             bool project = request.ToolName is "inspect_project" or "save_instructions" or "save_plan";
-            if ((project || Toolsets.Group(request.ToolName) == Toolset.Desktop) && (chat != _current || _closing || _settingsOpen))
+            if ((project || chat.HasBrowser || Toolsets.Group(request.ToolName) == Toolset.Desktop) && (chat != _current || _closing || _settingsOpen))
                 return Task.FromResult(false);
             var sheet = request.ToolName switch
             {

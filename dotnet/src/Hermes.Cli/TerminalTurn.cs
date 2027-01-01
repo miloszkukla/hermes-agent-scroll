@@ -90,6 +90,18 @@ public sealed partial class CliApplication
             if (string.IsNullOrWhiteSpace(line))
                 return;
             var (command, argument) = SplitCommand(line);
+            if (command == "/browser")
+            {
+                if (!PrivateWriteTerminal || editor.Recalled || line.Any(char.IsControl) ||
+                    !BrowserControl(chat, argument))
+                    diagnostics.WriteLine("During a reply type /browser status or /browser disconnect.");
+                return;
+            }
+            if (chat.Browser != null && command is not ("/stop" or "/pause" or "/agents" or "/tasks"))
+            {
+                diagnostics.WriteLine(ReaderOnly);
+                return;
+            }
             if (command == "/live" && !HasLiveInvitation(line))
             {
                 if (!LiveControl(chat, argument))
@@ -169,6 +181,8 @@ public sealed partial class CliApplication
             Warning = warning => Post(() => callbacks.Warning?.Invoke(warning)),
             Usage = usage => Post(() => callbacks.Usage?.Invoke(usage)),
             Approve = (request, ct) => Ask(() => ApproveAsync(request, ct), ct),
+            ReviewSnapshot = callbacks.Browser == null ? null :
+                (request, ct) => Ask(() => ApproveTerminalSelectionAsync(request, ct), ct),
             Ask = (question, ct) => Ask(() => AskAsync(question, ct), ct)
         };
         _host.WorkersChanged += Changed;

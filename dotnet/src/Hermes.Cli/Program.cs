@@ -322,6 +322,9 @@ public sealed partial class CliApplication(
         images [list|export ID FILE|delete ID]  Manage locally generated images
         setup --provider NAME --model ID        Configure a profile
         model [ID|pick] | models | doctor            Choose, discover or inspect the current route
+        local catalog [--json]                  Compare the offline GGUF catalog and native CPU fits
+        local stage FILE.gguf                   Review and copy an existing standalone model
+        local list [--json]                     List staged files in this private profile
         local inspect FILE.gguf [--json]         Inspect GGUF metadata and estimated CPU memory
         local chat FILE.gguf --executable PATH   Approve a private chat with a trusted llama-server
           Both accept --context-window N. Local chat also accepts --output-tokens N.

@@ -9,8 +9,9 @@ public sealed partial class CliApplication
 {
     private async Task<int> SubmitConversationAsync(Conversation chat, string? question, CancellationToken token,
         ChatMessage? retry = null, ReviewedWorkspaceInput? review = null, string? typedLine = null, string? shortcut = null,
-        LiveReplyShare? liveReply = null, FastSelection? fast = null)
+        LiveReplyShare? liveReply = null, FastSelection? fast = null, BrowserConnection? browser = null)
     {
+        if (chat.Browser != browser) throw new InvalidOperationException(ReaderOnly);
         if (retry == null && _host.Pause.IsPaused)
             return HoldInput(chat, question, typedLine, shortcut, chat.Rewind);
         string prefix = string.IsNullOrEmpty(chat.Skill) ? "" : chat.Skill + "\n\n";
@@ -43,9 +44,15 @@ public sealed partial class CliApplication
         chat.Permit = null;
         int code = await RunTurnAsync(id, chat.Model ?? chat.Session.Model ?? _host.Settings.Model,
             (callbacks, ct) => NativeTurnAsync(chat, id, text, chat.Model, attachments,
-                callbacks with { Personality = chat.Personality, OfferFallbacks = Interactive && CanAsk && liveReply == null && fast == null,
+                callbacks with { Personality = chat.Personality, OfferFallbacks = Interactive && CanAsk && liveReply == null && fast == null && browser == null,
+                    Browser = browser, ReviewSnapshot = browser == null ? null : ApproveTerminalSelectionAsync,
                     WorkspaceInput = review, LiveReply = liveReply, Fast = fast }, ct), chat.First, token,
             onPaused: () => held = true);
+        if (browser != null && code != 0)
+        {
+            chat.DisconnectReader();
+            diagnostics.WriteLine(BrowserCommand.Disconnected);
+        }
         if (fast != null && code != 0)
         {
             chat.Fast = null;

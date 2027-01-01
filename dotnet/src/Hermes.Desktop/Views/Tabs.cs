@@ -51,6 +51,8 @@ public sealed partial class MainWindow
     private void ForgetTab(string? id, string? room = null)
     {
         var key = new TabId(id, room);
+        var closed = id == null ? _fresh : _open.GetValueOrDefault(id);
+        if (closed != null && TabId.Of(closed) == key) closed.Browser = null;
         if (OtherPane?.DataContext is ChatViewModel other)
         {
             if (key == TabId.Of(_current))

@@ -43,7 +43,9 @@ Ask Hermes to open a documentation page, follow a named link, and return to the 
 
 Navigation and clicks use HTTPS GET requests with the same destination checks and redirect approvals as direct extraction. Snapshot, scroll and back use the in-memory copy. A failed or declined request leaves the previous view intact. Each screen contains up to 4,000 text characters and 32 link references. A page can expose up to 250 links. Large results can be shortened to fit a 48,000-character JSON response.
 
-Hermes keeps the last eight pages, including the current page, for the current turn. Link references apply only to the displayed snapshot. A different chat, a new turn or a reload needs fresh references. The browser keeps this temporary history even when the search and extraction cache is disabled. Normal tool results can still appear in the saved transcript.
+By default, Hermes keeps the last eight pages, including the current page, for the current turn. Link references apply only to the displayed snapshot. A different chat, a new turn or a reload needs fresh references. The browser keeps this temporary history even when the search and extraction cache is disabled. Normal tool results can still appear in the saved transcript.
+
+For follow-up questions across turns, [connect a private public-page reader](ReaderTransport.md) with `/browser connect`. Each result gets a separate review before the model sees the snapshot and links. The reader retains the last approved view until it changes or you disconnect.
 
 This text browser does not run JavaScript, render CSS, submit forms, accept cookies or load embedded resources. Text snapshots can differ from a graphical browser. The browser cannot use an existing sign-in, fill a field or control a desktop tab.
 

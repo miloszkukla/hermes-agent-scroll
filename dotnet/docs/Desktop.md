@@ -27,6 +27,10 @@ Use `/paste` or Ctrl+Shift+V to attach a clipboard image to your draft. Select t
 
 To add a file already in your workspace, enter [`/image "photos/first test.jpg"`](ImageAttachments.md) on its own line. Inspect the preview and send the draft separately.
 
+## Read a public web page across turns
+
+Use [`/browser connect`](ReaderTransport.md) to keep up to eight public HTTPS pages in memory for this private chat. Review the address, then check the exact text and links you want to send to the model. Select **Disconnect** to clear the pages and stop any attached turn. Shared snapshots remain in the transcript. The reader cannot use signed-in tabs.
+
 ## Processing speed
 
 Type `/fast` or choose **Processing speed** in the command center to [review an optional service tier](FastMode.md) for direct messages in the current private chat. A faster tier can increase provider charges. Select **Normal** or type `/fast off` to clear it.
@@ -34,6 +38,8 @@ Type `/fast` or choose **Processing speed** in the command center to [review an 
 ## Local GGUF files
 
 Type `/local` in a chat on this device or choose **Settings → Model → Open a GGUF file**. On first use, the same action is under **Set up a model → Local server**. Use **Browse** to select a standalone model file and choose **Inspect file**. Inspection reads the GGUF metadata and tensor table. You can experiment with a smaller context and inspect again without starting an executable.
+
+Choose [**Model library…**](ModelCatalog.md#in-the-desktop-app) to compare seven builds against your machine’s memory or reopen a profile copy. Use **Copy to profile…** to review and save a file for later. Copying does not start a server.
 
 ![Desktop inspection of a synthetic GGUF model](images/gguf-inspection.png)
 

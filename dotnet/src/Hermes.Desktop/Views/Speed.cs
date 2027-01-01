@@ -19,6 +19,11 @@ public sealed partial class MainWindow
     private async Task FastAsync(ChatViewModel chat, string? draft = null)
     {
         var host = _host;
+        if (chat.HasBrowser)
+        {
+            chat.Warning = ReaderOnly;
+            return;
+        }
         if (chat.Submitting || chat.Busy || chat.Remote || chat.RunsLocalModel || chat.IsGroup ||
             _gateway != null || _current != chat || _closing || _checkingClose || chat.DraftConflict)
         {

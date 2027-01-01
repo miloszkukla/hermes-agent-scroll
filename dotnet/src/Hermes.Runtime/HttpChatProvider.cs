@@ -262,6 +262,11 @@ public sealed class HttpChatProvider : IChatProvider
                 cancellationToken.ThrowIfCancellationRequested();
             }
 
+            if (_options.BeforeRequestAsync is { } check)
+            {
+                await check(cancellationToken).ConfigureAwait(false);
+                cancellationToken.ThrowIfCancellationRequested();
+            }
             var pending = _client.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, cancellationToken);
             if (tier != null) accounting!.Dispatched(tier);
             var response = await pending.ConfigureAwait(false);

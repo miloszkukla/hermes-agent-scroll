@@ -100,6 +100,7 @@ public sealed partial class MainWindow
         chat.SavedText = chat.Draft = "";
         chat.DraftConflict = false;
         chat.Files.Clear();
+        chat.Browser = null;
         _open.Remove(id);
         ForgetTab(id);
         if (recovered != null) await OpenAsync(recovered);

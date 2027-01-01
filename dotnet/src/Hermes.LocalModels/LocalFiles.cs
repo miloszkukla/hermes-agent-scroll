@@ -90,7 +90,8 @@ internal static partial class LocalFiles
         return (int)size;
     }
 
-    internal static string Digest(SafeFileHandle handle, long length, CancellationToken token)
+    internal static string Digest(SafeFileHandle handle, long length, CancellationToken token,
+        Stream? copy = null, Action<long>? check = null)
     {
         using var hash = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
         var buffer = new byte[128 * 1024];
@@ -99,6 +100,8 @@ internal static partial class LocalFiles
             token.ThrowIfCancellationRequested();
             var size = ReadAt(handle, buffer, (int)Math.Min(buffer.Length, length - offset), offset);
             if (size == 0) throw new IOException(Changed);
+            check?.Invoke(offset);
+            copy?.Write(buffer, 0, size);
             hash.AppendData(buffer, 0, size);
             offset += size;
         }
@@ -144,6 +147,14 @@ internal sealed class LocalFile : IDisposable
         if (LocalFiles.Inspect(current) != _identity || LocalFiles.Inspect(_handle) != _identity)
             throw new IOException(LocalFiles.Changed);
         token.ThrowIfCancellationRequested();
+    }
+
+    internal string ReadDigest(CancellationToken token, Stream? copy = null, Action<long>? check = null)
+    {
+        Recheck(token);
+        var digest = LocalFiles.Digest(_handle, Length, token, copy, check);
+        Recheck(token);
+        return digest;
     }
 
     public void Dispose() => _handle.Dispose();

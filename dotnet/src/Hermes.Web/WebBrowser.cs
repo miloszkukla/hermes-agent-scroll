@@ -59,7 +59,7 @@ public sealed partial class WebTools
             if (call.Name == "browser_navigate")
             {
                 if (Args<NavigateArgs>().Url is not { Length: > 0 } url ||
-                    WebAddress.Page(url, _config, _secrets) is not { } target)
+                    BrowserAddress(url) is not { } target)
                     return Error("Choose a public HTTPS URL permitted by the profile, without credentials.");
                 return await NavigateAsync(call.Name, target, token).ConfigureAwait(false);
             }
@@ -76,7 +76,7 @@ public sealed partial class WebTools
                     var reference = Args<ClickArgs>().Ref;
                     if (reference is not { Length: > 0 and <= 32 } ||
                         current.VisibleLinks.FirstOrDefault(link => link.Ref == reference) is not { } link ||
-                        WebAddress.Page(link.Url, _config, _secrets) is not { } address)
+                        BrowserAddress(link.Url) is not { } address)
                         return Error("Use a ref from the links list in the current snapshot.");
                     return await NavigateAsync(call.Name, address, token).ConfigureAwait(false);
                 case "browser_snapshot":
@@ -107,6 +107,8 @@ public sealed partial class WebTools
             if (!await ApprovedAsync(call.Name, description, next.Page.Url + "\nIn memory only. No network request.", token)
                     .ConfigureAwait(false))
                 return Declined();
+            if (_reader != null)
+                next = RefreshReferences(next, token);
             var (view, result) = Snapshot(next, _history.Count > (back ? 2 : 1));
             token.ThrowIfCancellationRequested();
             if (back)
@@ -193,15 +195,16 @@ public sealed partial class WebTools
         return screens;
     }
 
-    private static (BrowserView View, ToolResult Result) Snapshot(BrowserView view, bool canGoBack)
+    private (BrowserView View, ToolResult Result) Snapshot(BrowserView view, bool canGoBack)
     {
+        string Display(string text) => _reader == null ? text : ReaderLiteral(text);
         while (true)
         {
             var start = view.Screens[view.Position].Start;
             var end = view.Screens[view.Position + view.Count - 1].End;
             var result = Json(new
             {
-                success = true, view.Page.Url, view.Page.Title, snapshot = view.Page.Content[start..end],
+                success = true, view.Page.Url, title = Display(view.Page.Title), snapshot = Display(view.Page.Content[start..end]),
                 links = view.VisibleLinks, screen = view.Position + 1, screens_shown = view.Count,
                 screen_count = view.Screens.Count, can_scroll_up = view.Position > 0,
                 can_scroll_down = view.Position + 1 < view.Screens.Count, can_go_back = canGoBack,

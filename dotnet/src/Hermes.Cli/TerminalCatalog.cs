@@ -72,6 +72,7 @@ internal static class TerminalCatalog
 
         Add("live", "Share or watch the next private reply.", "share | watch | status | stop");
         Add("billing", "Read the balance or plan for this Nous sign-in.", "[plan]");
+        Add("browser", "Remember approved public pages across direct text turns.", "[connect | status | disconnect]");
         Add("fast", "Review model speed and potential extra cost for direct prompts.", "[status | normal | fast | auto | cold | ultrafast]");
         Add("platforms", "Review messaging reconnect attempts.", "[list | pause NAME | resume NAME]");
         Add("sethome set-home", "Review a private Telegram destination for continuation notes.", "[approve ID | revoke]");

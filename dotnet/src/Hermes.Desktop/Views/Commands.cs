@@ -64,6 +64,7 @@ public sealed partial class MainWindow
         ("Resume a chat", () => SessionCommandAsync(_current, "/resume", null)),
         ("Compose a prompt", () => ComposeAsync(_current)),
         ("Processing speed", () => FastAsync(_current)),
+        ("Public web reader", () => BrowserAsync(_current)),
         (PrimaryPane.ShowTimestamps ? "Hide message times" : "Show message times", () => DisplayAsync(_current, true)),
         (UsageButton.IsVisible ? "Hide usage and context" : "Show usage and context", () => DisplayAsync(_current, false)),
         ("Save transcript", () => SaveTranscriptAsync(_current)),
@@ -432,6 +433,7 @@ public sealed partial class MainWindow
         /moa [question]  /bundles  /curator  /recall [query]  /images  /sources  /export [json]  /backup  /restore  /autoprune  /help
         /palette [filter]  /version or /v  /debug (local summary only)
         /fast [normal|fast|auto|cold|ultrafast|status]  ·  review processing speed for private turns
+        /browser [connect|status|disconnect]  ·  remember public pages across direct text turns
         /timestamps or /ts [on|off|status]  /statusbar or /sb [on|off|status] (usage and context)
 
         Start with a skill name, such as /code-review,

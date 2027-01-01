@@ -183,6 +183,11 @@ public sealed partial class ChatView : UserControl
     private void Stop(object? sender, RoutedEventArgs e) => Owner.Run(Owner.StopAsync);
     private void EndPreview(object? sender, RoutedEventArgs e) => Owner.EndLiveView(_chat);
 
+    private void DisconnectReader(object? sender, RoutedEventArgs e)
+    {
+        if (_chat != null) MainWindow.DisconnectReader(_chat);
+    }
+
     private void NormalSpeed(object? sender, RoutedEventArgs e)
     {
         if (_chat != null) MainWindow.ClearSpeed(_chat);

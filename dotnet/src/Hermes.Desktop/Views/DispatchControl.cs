@@ -59,6 +59,7 @@ public sealed partial class MainWindow
         if (LiveReplyShare.ContainsInvitation(text)) return true;
         var line = text.AsSpan().Trim();
         if (line.Length < 2 || line[0] != '/') return false;
+        if (Matches(line, "/browser")) return true;
         return Matches(line, "/pause") || Matches(line, "/agents") || Matches(line, "/tasks") ||
             Matches(line, "/btw") || Matches(line, "/diff") || Matches(line, "/plan") || Matches(line, "/init") ||
             BackgroundDraft(line) || ComposeCommand(line) || Matches(line, "/save") || SessionCommand(line) ||
@@ -76,6 +77,7 @@ public sealed partial class MainWindow
         Matches(line, "/bg") || Matches(line, "/background") || Matches(line, "/review");
 
     private static bool SideDraft(string draft) =>
+        Matches(draft.AsSpan().TrimStart(), "/browser") ||
         Matches(draft.AsSpan().TrimStart(), "/btw") || BackgroundDraft(draft.AsSpan().TrimStart()) ||
         ComposeCommand(draft.AsSpan().TrimStart()) || Matches(draft.AsSpan().TrimStart(), "/save") ||
         SessionCommand(draft.AsSpan().TrimStart()) || WriteControl(draft.AsSpan().TrimStart()) ||
@@ -92,6 +94,12 @@ public sealed partial class MainWindow
         if (LiveReplyShare.ContainsInvitation(text))
         {
             chat.Warning = LiveInputHint;
+            return Task.CompletedTask;
+        }
+        if (Matches(text, "/browser")) return BrowserAsync(chat, chat.Draft);
+        if (chat.HasBrowser && !ReaderControl(text))
+        {
+            chat.Warning = ReaderOnly;
             return Task.CompletedTask;
         }
         if (LiveCommand(text)) return LiveControlAsync(chat, chat.Draft);

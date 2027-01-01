@@ -178,6 +178,8 @@ public sealed partial class MainWindow
     private void ResetViews()
     {
         EndLiveView();
+        if (_fresh != null) _fresh.Browser = null;
+        foreach (var chat in _open.Values) chat.Browser = null;
         HideInspector();
         _resumeList = null;
         CollapseSplit();

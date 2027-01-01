@@ -33,6 +33,8 @@ public sealed record TurnCallbacks(
     string? Personality = null)
 {
     internal bool MessagingStyle { get; init; }
+    internal BrowserConnection? Browser { get; init; }
+    internal ApprovalHandler? ReviewSnapshot { get; init; }
     internal bool AllowDelegation { get; init; }
     internal object? WorkerScope { get; init; }
     internal Action<DelegatedWorker>? WorkerChanged { get; init; }
@@ -392,6 +394,24 @@ public sealed partial class AgentHost : IDisposable
         Preferences? expectedSettings = null,
         QueueClaim? queued = null)
     {
+        if (callbacks?.Browser is { } browser)
+        {
+            using var steering = callbacks.Steering;
+            Pause.EnsureRunning();
+            if (unattended || workspaceOnly || queued != null || expectedWorkspace != null || accessOverride != null ||
+                callbacks.LiveReply != null || callbacks.Fast != null || callbacks.WorkspaceInput != null ||
+                callbacks.MessagingStyle || callbacks.AllowDelegation || callbacks.WorkerScope != null ||
+                callbacks.Approve == null || callbacks.ReviewSnapshot == null || attachments is { Count: > 0 } ||
+                modelOverride != null && modelOverride != browser.Model || text.AsSpan().TrimStart().StartsWith("/") ||
+                AttachedContext.IsExpanded(text) || WorkspaceReferences.HasReferences(text))
+                throw new InvalidOperationException("The public reader requires a direct private text message. Use /browser disconnect first.");
+            using var lease = Claim(sessionId);
+            BindBrowser(browser, sessionId);
+            using var lifetime = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, browser.ClosedToken);
+            var direct = callbacks with { Browser = null, OfferFallbacks = false };
+            return await SendClaimedAsync(sessionId, text, direct, null, lifetime.Token, false, null,
+                false, modelOverride, null, expectedSettings, null, browser: browser).ConfigureAwait(false);
+        }
         if (callbacks?.LiveReply is { } share)
         {
             using var steering = callbacks.Steering;
@@ -436,8 +456,10 @@ public sealed partial class AgentHost : IDisposable
         string sessionId, string text, TurnCallbacks? callbacks, IReadOnlyList<ChatAttachment>? attachments,
         CancellationToken cancellationToken, bool unattended, AccessMode? accessOverride, bool workspaceOnly,
         string? modelOverride, string? expectedWorkspace, Preferences? expectedSettings, QueueClaim? queued,
-        ProviderOptions? expectedProvider = null, LiveGrant? live = null)
+        ProviderOptions? expectedProvider = null, LiveGrant? live = null, BrowserConnection? browser = null)
     {
+        if (callbacks?.Browser != null || browser == null && callbacks?.ReviewSnapshot != null)
+            throw new InvalidOperationException("Connect the reader only to a direct, attended private turn.");
         if (callbacks?.LiveReply != null)
             throw new InvalidOperationException("Share only a direct, attended private text message.");
         FastTurn? fast = null;
@@ -474,6 +496,7 @@ public sealed partial class AgentHost : IDisposable
         var stored = session;
         if (modelOverride != null) session = session with { Model = modelOverride };
         var provider = Provider(session.Model, out var settings, out var secrets, out var primary, session);
+        if (browser != null && !browser.SameRoute(primary)) throw ReaderChanged();
         if (fast != null && primary != fast.Selection.Review.Provider) throw FastChanged();
         if (callbacks?.WorkspaceInput is { } reviewed)
         {
@@ -504,8 +527,11 @@ public sealed partial class AgentHost : IDisposable
             ? CreateWriteInbox(sessionId, "chat", secrets) : null);
         await using var mcp = await McpSession.ConnectAsync(Profile.Home,
             settings.Allows(Toolset.Mcp) ? approve : null, cancellationToken).ConfigureAwait(false);
+        var reader = browser == null ? null : new ReaderTurn(browser.Reader, () => BrowserSecrets(browser), callbacks.ReviewSnapshot!);
         using var web = await WebTools.OpenAsync(Profile.Home,
-            settings.Allows(Toolset.Web) ? approve : null, cancellationToken, secrets).ConfigureAwait(false);
+            settings.Allows(Toolset.Web) ? approve : null, cancellationToken, secrets, reader).ConfigureAwait(false);
+        if (browser != null)
+            provider = _createProvider(primary with { AllowRequestRetries = false, BeforeRequestAsync = web.EnsureReaderAsync });
         using var a2a = A2aTools.Open(Profile.Home, session.Id, settings.Allows(Toolset.A2A) ? approve : null, secrets);
         foreach (var warning in mcp.Warnings.Concat(web.Warnings).Concat(a2a.Warnings)) callbacks.Warning?.Invoke(warning);
         var tools = new TurnTools(this, state.Tools, session, provider, settings, callbacks, mode, unattended, workspaceOnly, mcp, web, a2a, secrets, Usage);
@@ -529,10 +555,12 @@ public sealed partial class AgentHost : IDisposable
         cancellationToken.ThrowIfCancellationRequested();
         if (live != null) CheckLiveReply(live, primary);
         if (fast != null) CheckFastTurn(fast.Selection, fast.Boundary, beforeCommit: true);
+        if (browser != null) await web.EnsureReaderAsync(cancellationToken).ConfigureAwait(false);
         var committed = bundleInput == null
-            ? Store.AppendBatch(sessionId, pending, queued, prompt?.Enrollment, initialTitle, expectedLive: live?.Boundary ?? fast?.Boundary)
+            ? Store.AppendBatch(sessionId, pending, queued, prompt?.Enrollment, initialTitle, expectedLive: live?.Boundary ?? fast?.Boundary ?? browser?.Boundary)
             : AppendBundle(bundleInput, stored, primary, text, tools.Definitions, pending, prompt?.Enrollment,
                 initialTitle, cancellationToken);
+        if (browser != null) browser.Boundary = browser.Boundary! with { LastSequence = committed[^1].Sequence };
         if (bundleInput != null)
             await Bundles.RecordUseAsync(bundleInput.Bundle!.Invocation, CancellationToken.None).ConfigureAwait(false);
         using var preview = live == null ? null : new LiveReplyPublication(live.Share, live.Masks, committed[^1].Sequence);
@@ -565,8 +593,17 @@ public sealed partial class AgentHost : IDisposable
         Task<ChatMessage> Commit(ChatMessage row)
         {
             var saved = Store.Append(sessionId, row);
+            if (browser != null) browser.Boundary = browser.Boundary! with { LastSequence = saved.Sequence };
             preview?.Reset(saved.Sequence);
             return Task.FromResult(saved);
+        }
+
+        async Task<IReadOnlyList<ChatMessage>> SelectForReader(IReadOnlyList<ChatMessage> rows, CancellationToken token)
+        {
+            await web.EnsureReaderAsync(token).ConfigureAwait(false);
+            var result = await compressor.SelectAsync(rows, token).ConfigureAwait(false);
+            await web.EnsureReaderAsync(token).ConfigureAwait(false);
+            return result;
         }
 
         var delta = callbacks.Delta ?? (_ => { });
@@ -576,12 +613,13 @@ public sealed partial class AgentHost : IDisposable
             AllowRequestRetries = false
         });
         var answer = await new AgentLoop(generation).RunAsync(transcript, tools.Definitions, tools.ExecuteAsync, Publish,
-            preview?.Observe(delta) ?? delta, compressor.SelectAsync, usage => RecordUsage(usage, fallbacks?.ActiveModel ?? primary.Model),
+            preview?.Observe(delta) ?? delta, browser == null ? compressor.SelectAsync : SelectForReader,
+            usage => RecordUsage(usage, fallbacks?.ActiveModel ?? primary.Model),
             settings.MaxIterations, cancellationToken,
             Commit, callbacks.Steering)
             .ConfigureAwait(false);
         preview?.Dispose();
-        if (settings.AutoReview && settings.Allows(Toolset.Memory | Toolset.Skills) && approve != null &&
+        if (browser == null && settings.AutoReview && settings.Allows(Toolset.Memory | Toolset.Skills) && approve != null &&
             !cancellationToken.IsCancellationRequested)
         {
             try
@@ -715,6 +753,7 @@ public sealed partial class AgentHost : IDisposable
 
     public void Dispose()
     {
+        CloseBrowsers();
         CloseLiveReplies();
         Retention.Stop();
         CloseMixtures();

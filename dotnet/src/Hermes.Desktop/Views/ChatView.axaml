@@ -142,6 +142,17 @@
     <StackPanel x:Name="Entry" Grid.Row="3" VerticalAlignment="Bottom" Margin="20,0" MaxWidth="960" Spacing="14">
       <TextBlock x:Name="Greeting" Text="Welcome to Hermes Agent" IsVisible="False" FontSize="31"
                  TextAlignment="Center" TextWrapping="Wrap" FontWeight="SemiBold" Margin="0,0,0,4"/>
+      <Border IsVisible="{Binding HasBrowser}" Background="{DynamicResource Surface}" Padding="14,8" CornerRadius="10">
+        <Grid ColumnDefinitions="*,Auto" ColumnSpacing="10">
+          <StackPanel Spacing="2" VerticalAlignment="Center">
+            <TextBlock Classes="signal" Text="{Binding BrowserLabel}" ToolTip.Tip="{Binding BrowserLabel}"
+                       TextTrimming="CharacterEllipsis" MaxLines="1"/>
+            <TextBlock Classes="muted" Text="Review each reader snapshot before sharing it with the model" TextWrapping="Wrap"/>
+          </StackPanel>
+          <Button Grid.Column="1" x:Name="DisconnectReaderButton" Classes="outline" Click="DisconnectReader" Content="Disconnect"
+                  ToolTip.Tip="Clear reader memory and stop the attached reply"/>
+        </Grid>
+      </Border>
       <Border IsVisible="{Binding HasFast}" Background="{DynamicResource Surface}" Padding="14,8" CornerRadius="10">
         <Grid ColumnDefinitions="*,Auto" ColumnSpacing="10">
           <StackPanel Spacing="2" VerticalAlignment="Center">

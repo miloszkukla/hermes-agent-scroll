@@ -17,6 +17,8 @@ public sealed partial class MainWindow
 
     private void CheckQueuedOperator(string text)
     {
+        if (Matches(text.AsSpan().TrimStart(), "/browser"))
+            throw new InvalidOperationException(BrowserHint);
         if (Matches(text.AsSpan().TrimStart(), "/fast"))
             throw new InvalidOperationException(FastHint);
         if (ClipboardCommand(text.AsSpan().TrimStart()))

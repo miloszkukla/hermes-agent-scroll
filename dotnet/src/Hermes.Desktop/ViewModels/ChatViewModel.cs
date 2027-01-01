@@ -140,6 +140,22 @@ public sealed partial class ChatViewModel : ObservableObject
     [ObservableProperty] public partial bool WorkingElsewhere { get; set; }
     [ObservableProperty] public partial string? LiveStatus { get; set; }
     [ObservableProperty] public partial string? LiveText { get; set; }
+    private BrowserConnection? _browser;
+    internal BrowserConnection? Browser
+    {
+        get => _browser;
+        set
+        {
+            if (ReferenceEquals(_browser, value)) return;
+            _browser?.Dispose();
+            _browser = value;
+            OnPropertyChanged(nameof(HasBrowser));
+            UpdateReaderLabel();
+        }
+    }
+    public bool HasBrowser => Browser != null;
+    public string BrowserLabel => Browser?.Status ?? "";
+    internal void UpdateReaderLabel() => OnPropertyChanged(nameof(BrowserLabel));
     [ObservableProperty] public partial FastSelection? Fast { get; set; }
     public bool HasFast => Fast != null;
     public string FastLabel => Fast == null ? "" : "Direct turns  ·  " + Fast.Summary;
@@ -199,16 +215,19 @@ public sealed partial class ChatViewModel : ObservableObject
 
     partial void OnWorkspaceChanged(string? value)
     {
+        Browser = null;
         Fast = null;
         OnPropertyChanged(nameof(Folder));
     }
     partial void OnArchivedChanged(bool value)
     {
+        if (value) Browser = null;
         if (value) Fast = null;
         OnPropertyChanged(nameof(HasComposer));
     }
     partial void OnRemovedChanged(bool value)
     {
+        if (value) Browser = null;
         NavigationChanged();
         OnPropertyChanged(nameof(HasComposer));
         OnPropertyChanged(nameof(DraftAction));
@@ -226,11 +245,13 @@ public sealed partial class ChatViewModel : ObservableObject
     }
     partial void OnModelChanged(string? value)
     {
+        Browser = null;
         Fast = null;
         OnPropertyChanged(nameof(ModelLabel));
     }
     partial void OnNeedsProviderReviewChanged(bool value)
     {
+        if (value) Browser = null;
         if (value) Fast = null;
         OnPropertyChanged(nameof(ModelLabel));
     }

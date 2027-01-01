@@ -128,6 +128,11 @@ public sealed partial class MainWindow
             if (draft != null && chat.Draft == draft) await RestoreCommandDraftAsync(chat, draft.TrimStart());
             return;
         }
+        if (chat.HasBrowser)
+        {
+            chat.Warning = ReaderOnly;
+            return;
+        }
         if (chat != _current || _gateway != null || chat.Id is not { } id || !chat.HasComposer || chat.IsGroup ||
             chat.Remote || chat.RunsLocalModel || chat.DraftConflict || chat.Submitting || chat.ReadingHistory ||
             _closing || _checkingClose)

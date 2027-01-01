@@ -106,6 +106,8 @@ public sealed partial class WebTools
                 break;
         }
 
+        if (_reader != null)
+            await EnsureReaderAsync(token).ConfigureAwait(false);
         using var response = await _http!.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, token).ConfigureAwait(false);
         response.EnsureSuccessStatusCode();
         var bytes = await ReadAsync(response.Content, 1_048_576, token).ConfigureAwait(false);

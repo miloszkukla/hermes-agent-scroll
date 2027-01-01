@@ -136,16 +136,20 @@ public sealed partial class WebTools
 
     private async Task<Page> FetchPageAsync(Uri original, string tool, CancellationToken token, Func<Uri, string>? markLink = null)
     {
+        var attached = _reader != null && markLink != null;
+        Uri? Address(string url) => attached ? BrowserAddress(url) : WebAddress.Page(url, _config, _secrets);
         var target = original;
         for (var hop = 0; hop <= 4; hop++)
         {
+            if (_reader != null)
+                await EnsureReaderAsync(token).ConfigureAwait(false);
             using var response = await _http!.GetAsync(target, HttpCompletionOption.ResponseHeadersRead, token).ConfigureAwait(false);
             if (response.StatusCode is HttpStatusCode.MovedPermanently or HttpStatusCode.Redirect or
                 HttpStatusCode.SeeOther or HttpStatusCode.TemporaryRedirect or HttpStatusCode.PermanentRedirect)
             {
                 if (hop == 4 || response.Headers.Location is not { } location ||
                     !Uri.TryCreate(target, location, out var resolved) ||
-                    WebAddress.Page(resolved.AbsoluteUri, _config, _secrets) is not { } next)
+                    Address(resolved.AbsoluteUri) is not { } next)
                     return Page.Failure(original.AbsoluteUri, "The redirect was invalid, unsafe or exceeded four hops.");
                 if (next.IdnHost != target.IdnHost && !await ApprovedAsync(tool, "Follow a redirect to another host",
                         target.AbsoluteUri + "\n→ " + next.AbsoluteUri, token).ConfigureAwait(false))
@@ -159,7 +163,7 @@ public sealed partial class WebTools
             var maximum = type?.MediaType == "application/pdf" ? 4_194_304 : 2_097_152;
             var bytes = await ReadAsync(response.Content, maximum, token).ConfigureAwait(false);
             Uri? Link(string raw) => Uri.TryCreate(target, raw, out var resolved)
-                ? WebAddress.Page(resolved.AbsoluteUri, _config, _secrets) : null;
+                ? Address(resolved.AbsoluteUri) : null;
 
             var (title, body) = await PageText.ParseAsync(bytes, type, Link, token, markLink).ConfigureAwait(false);
             token.ThrowIfCancellationRequested();
@@ -167,6 +171,8 @@ public sealed partial class WebTools
                 return Page.Failure(target.AbsoluteUri, "No readable page content was retrieved. Do not infer the contents.");
             if (PageText.IsChallenge(title, body))
                 return Page.Failure(target.AbsoluteUri, "This site requires human verification. No page content was retrieved.");
+            if (attached)
+                return new Page(target.AbsoluteUri, Clip(CleanReaderText(title), 500), CleanReaderText(body));
             return new Page(target.AbsoluteUri, Clip(Clean(title), 500), Clean(body));
         }
         throw new InvalidDataException();

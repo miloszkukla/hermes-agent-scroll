@@ -156,6 +156,7 @@ internal sealed partial class AcpServer
             CliApplication.GuardLiveControl(text);
             CliApplication.GuardFastControl(text);
             CliApplication.GuardBillingControl(text);
+            CliApplication.GuardBrowserControl(text);
             CliApplication.GuardWorktreeControl(text);
             bool streamed = false;
             var calls = new List<ToolCall>();

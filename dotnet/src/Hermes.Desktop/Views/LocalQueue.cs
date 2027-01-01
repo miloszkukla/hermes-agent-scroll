@@ -200,8 +200,9 @@ public sealed partial class MainWindow
 
     private async Task RunLocalTurnsAsync(ChatViewModel chat, ChatMessage? initial = null, string? draft = null,
         SessionGoal? goal = null, int? additionalTurns = null, SessionLoop? loop = null, ReviewedWorkspaceInput? workspaceInput = null,
-        LiveReplyShare? share = null, FastSelection? fast = null)
+        LiveReplyShare? share = null, FastSelection? fast = null, BrowserConnection? browser = null)
     {
+        if (chat.Browser != browser) throw new InvalidOperationException(ReaderOnly);
         var host = _host;
         var id = chat.Id!;
         using var cts = CancellationTokenSource.CreateLinkedTokenSource(_lifetime.Token);
@@ -230,7 +231,12 @@ public sealed partial class MainWindow
                 return;
             }
             var success = initial == null || await SendLocalTurnAsync(chat, initial, draft, null, null, cts.Token,
-                workspaceInput: workspaceInput, share: share, fast: fast);
+                workspaceInput: workspaceInput, share: share, fast: fast, browser: browser);
+            if (browser != null)
+            {
+                if (!success) chat.Browser = null;
+                return;
+            }
             while (success && !_closing && !_checkingClose && !cts.IsCancellationRequested)
             {
                 if (chat.SavingInput is { } saving) await saving;
@@ -251,10 +257,19 @@ public sealed partial class MainWindow
                     new QueueClaim(item.Id, session.Model, session.Workspace, order), permit.Settings, cts.Token);
             }
         }
-        catch (OperationCanceledException) { chat.Warning ??= "Stopped."; }
-        catch (Exception ex) { chat.Warning = Ui.Error(ex); }
+        catch (OperationCanceledException)
+        {
+            if (browser != null) chat.Browser = null;
+            chat.Warning ??= "Stopped.";
+        }
+        catch (Exception ex)
+        {
+            if (browser != null) chat.Browser = null;
+            chat.Warning = Ui.Error(ex);
+        }
         finally
         {
+            if (browser != null) chat.UpdateReaderLabel();
             host.WorkersChanged -= Changed;
             if (chat.SavingInput is { } saving)
             {

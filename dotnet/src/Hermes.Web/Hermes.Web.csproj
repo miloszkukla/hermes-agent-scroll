@@ -5,5 +5,8 @@
     <PackageReference Include="AngleSharp" Version="1.11.4" />
     <ProjectReference Include="../Hermes.Documents/Hermes.Documents.csproj" />
     <InternalsVisibleTo Include="Hermes.Web.Tests" />
+    <InternalsVisibleTo Include="Hermes.Application" />
+    <InternalsVisibleTo Include="Hermes.Application.Tests" />
+    <InternalsVisibleTo Include="Hermes.Desktop.Tests" />
   </ItemGroup>
 </Project>

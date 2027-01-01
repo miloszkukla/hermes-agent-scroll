@@ -20,7 +20,7 @@ Linux needs a graphical session for Avalonia, X11 or XWayland and the usual syst
 2. Select **Chat only** for a conversation without agent tools, or select **Project** and a permission mode to work with files. Review each proposed operation. A local shell command can use your user account’s filesystem and network privileges.
 3. Enter a message and press **Enter**. Try **Ctrl+K** for actions or type `/` to discover commands. For previous work, choose **Import a profile** or **Connect to Hermes**.
 
-Already have a GGUF file? Type `/local` to [inspect its size and memory requirements](docs/Desktop.md#local-gguf-files). On Linux you can also review a trusted `llama-server` executable and launch a private text chat. The [terminal instructions](docs/LocalTerminal.md) cover the same workflow.
+Already have a GGUF file? Type `/local` to [compare builds, keep a private copy](docs/ModelCatalog.md) or [inspect its size and memory requirements](docs/Desktop.md#local-gguf-files). On Linux you can also review a trusted `llama-server` executable and launch a private text chat. The [terminal instructions](docs/LocalTerminal.md) cover the same workflow.
 
 For terminal use, replace `MODEL_ID` with an installed model. The commands below assume a Linux package and an existing Ollama server.
 
@@ -87,7 +87,7 @@ To hold new work while inspecting the agent, use the [desktop pause control](doc
 | Share a reply or a note | [Watch one reply on this device](docs/LiveReply.md) · [Offer a note to a Telegram private chat](docs/Transfers.md) |
 | Find a command or inspect the client | [Command picker](docs/TerminalPalette.md) · [Terminal skins](docs/TerminalSkins.md) · [Local diagnostics](docs/Diagnostics.md) · [Installed plugins](docs/PluginInventory.md) · [Nous balance and plan](docs/Billing.md) |
 | Check a project | [Instructions](docs/TerminalInit.md) · [Plans](docs/TerminalPlan.md) · [Git changes](docs/GitChanges.md) · [Worktrees](docs/Worktrees.md) |
-| Use agent tools | [Workspace references](docs/WorkspaceReferences.md) · [Files, shell and skills](src/Hermes.Tools/README.md) · [Skills Hub](docs/SkillHub.md) · [Python tool calls](docs/Code.md) · [MCP](docs/MCP.md) · [Web](docs/Web.md) · [Images](docs/Images.md) · [Voice](docs/Speech.md) |
+| Use agent tools | [Workspace references](docs/WorkspaceReferences.md) · [Files, shell and skills](src/Hermes.Tools/README.md) · [Skills Hub](docs/SkillHub.md) · [Python tool calls](docs/Code.md) · [MCP](docs/MCP.md) · [Web](docs/Web.md) · [Public reader](docs/ReaderTransport.md) · [Images](docs/Images.md) · [Voice](docs/Speech.md) |
 | Organize and schedule work | [Projects](docs/Projects.md) · [Board](docs/Board.md) · [Routines](docs/Routines.md) · [Templates and suggestions](docs/Routines.md#templates-and-suggestions) · [Messaging](docs/Messaging.md) · [Connection status and retries](docs/Platforms.md) |
 | Integrate another client | [HTTP API](docs/Server.md) · [Webhooks](docs/Webhooks.md) · [Peer agents](docs/A2A.md) · [Gateway client](src/Hermes.Gateway/README.md) · [WebSocket owner and groups](src/Hermes.SessionServer/README.md) |
 

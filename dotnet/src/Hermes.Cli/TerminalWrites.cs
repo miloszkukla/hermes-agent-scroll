@@ -36,6 +36,7 @@ public sealed partial class CliApplication
         if (action == "/worktree") return WorktreeRefusal;
         if (action == "/discard") return DiscardRefusal;
         if (action == "/live") return LiveRefusal;
+        if (action == "/browser") return BrowserRefusal;
         if (action == "/fast") return FastRefusal;
         if (action == "/billing") return BillingRefusal;
         if (action == "/bundles" || owner?.IsBundleControl(action) == true) return BundleRefusal;
@@ -51,7 +52,7 @@ public sealed partial class CliApplication
     private static void GuardUnreviewedReplay(string text)
     {
         var reason = ControlReason(text, null);
-        if (reason is CuratorRefusal or RetentionRefusal or MixtureRefusal or WorktreeRefusal or DiscardRefusal or TransferRefusal or LiveRefusal or InvitationRefusal or FastRefusal or ClipboardRefusal or PluginRefusal or BillingRefusal or PlatformRefusal or ImageCommand.Hint)
+        if (reason is CuratorRefusal or RetentionRefusal or MixtureRefusal or WorktreeRefusal or DiscardRefusal or TransferRefusal or LiveRefusal or InvitationRefusal or FastRefusal or ClipboardRefusal or PluginRefusal or BillingRefusal or PlatformRefusal or ImageCommand.Hint or BrowserRefusal)
             throw new ArgumentException(reason);
     }
 

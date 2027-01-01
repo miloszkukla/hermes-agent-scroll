@@ -124,13 +124,26 @@ public sealed partial class MainWindow
         sheet.Form.Children.Add(fields);
         fields.Children.Add(FileRow("Model file", model, true));
         fields.Children.Add(Ui.Columns(Ui.Field("Context window", context), Ui.Field("Maximum reply", output)));
-        fields.Children.Add(Ui.Row(Ui.Button("Inspect file", async (_, _) =>
+        var actions = new WrapPanel();
+        fields.Children.Add(actions);
+        var copy = ModelButton("Copy to profile…", CopyAsync);
+        copy.IsEnabled = false;
+        actions.Children.Add(ModelButton("Inspect file", InspectAsync));
+        actions.Children.Add(copy);
+        actions.Children.Add(ModelButton("Model library…", LibraryAsync));
+        Button ModelButton(string name, Func<Task> run)
         {
-            if (work is { IsCompleted: false }) return;
-            work = InspectAsync();
-            try { await work; }
-            catch (Exception ex) { if (sheet.IsVisible) sheet.Fail(ex); }
-        }, "outline")));
+            var button = Ui.Button(name, async (_, _) =>
+            {
+                if (work is { IsCompleted: false } || !sheet.IsVisible) return;
+                work = run();
+                try { await work; }
+                catch (OperationCanceledException) when (ct.IsCancellationRequested) { }
+                catch (Exception ex) { if (sheet.IsVisible) sheet.Fail(ex); }
+            }, "outline");
+            button.Margin = new(0, 0, 8, 4);
+            return button;
+        }
         fields.Children.Add(report);
         if (supported)
         {
@@ -145,8 +158,8 @@ public sealed partial class MainWindow
         }
         sheet.Form.Children.Add(progress);
         sheet.Form.Children.Add(status);
-        model.TextChanged += Invalidate;
-        context.TextChanged += Invalidate;
+        model.TextChanging += Invalidate;
+        context.TextChanging += Invalidate;
         sheet.Save = async () =>
         {
             if (!supported || !inspected || work is { IsCompleted: false })
@@ -191,9 +204,11 @@ public sealed partial class MainWindow
             return Ui.Field(title, Ui.Columns(input, browse, "*,Auto"));
         }
 
-        void Invalidate(object? sender, TextChangedEventArgs e)
+        void Invalidate(object? sender, EventArgs e)
         {
             inspected = sheet.Accept.IsEnabled = report.IsVisible = false;
+            copy.IsEnabled = !string.IsNullOrWhiteSpace(model.Text);
+            if (!progress.IsVisible) status.Text = "";
             sheet.Error.IsVisible = false;
         }
 
@@ -248,6 +263,56 @@ public sealed partial class MainWindow
                 inspected = true;
             }
             finally { Ready(); }
+        }
+
+        bool Current() => sheet.IsVisible && _host == host && _gateway == null &&
+            !_closing && !_checkingClose && !ct.IsCancellationRequested;
+
+        void SelectCopy(StagedModel item)
+        {
+            inspected = sheet.Accept.IsEnabled = report.IsVisible = false;
+            model.Text = item.ModelPath;
+            status.Text = $"Selected {item.Model} from this profile. Inspect the file before launch.";
+        }
+
+        async Task LibraryAsync()
+        {
+            SetBusy("Checking profile copies and available memory…");
+            StagedModel? selected = null;
+            try { selected = await ChooseStagedModelAsync(sheet, host, ct); }
+            finally { Ready(); }
+            if (selected != null && Current()) SelectCopy(selected);
+        }
+
+        async Task CopyAsync()
+        {
+            string path = model.Text ?? "";
+            SetBusy("Checking the complete source file and available disk space…");
+            StagedModel? staged = null;
+            try
+            {
+                if (!Current()) return;
+                staged = await host.StageModelAsync(path, (request, token) => OnDispatcherAsync(async () =>
+                {
+                    if (!Current() || token.IsCancellationRequested || model.Text != path) return false;
+                    var review = new Sheet("Copy model to profile", "Copy file", 740, 610);
+                    review.Cancel.Content = "Deny";
+                    review.Form.Children.Add(Ui.Label(host.Profile.Name, "section"));
+                    review.Form.Children.Add(Ui.Label(request.Description));
+                    review.Form.Children.Add(new SelectableTextBlock
+                    {
+                        FontFamily = Ui.Font("MonoFont"), Text = request.Details, TextWrapping = TextWrapping.Wrap, FontSize = 13
+                    });
+                    if (!await review.OpenAsync(sheet, review.Cancel, token) || !Current() || model.Text != path) return false;
+                    status.Text = "Copying and verifying the model. Close this window to cancel.";
+                    return true;
+                }, token), ct);
+            }
+            finally { Ready(); }
+            if (!Current()) return;
+            if (staged == null) status.Text = "Copy declined. Your selection is unchanged.";
+            else if (model.Text == path) SelectCopy(staged);
+            else status.Text = "The copy is in your model library. Your new selection is unchanged.";
         }
 
         async Task LaunchAsync()

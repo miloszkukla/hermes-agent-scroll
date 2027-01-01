@@ -49,6 +49,7 @@ public sealed partial class CliApplication
         public List<ChatAttachment> Files { get; } = [];
         public Dictionary<string, StagedInput> Parked { get; } = new(StringComparer.Ordinal);
         public string? Skill;
+        public BrowserConnection? Browser;
         public FastSelection? Fast;
         public LiveReplyShare? Live;
         public SessionInfo? WhenArmed;
@@ -57,7 +58,17 @@ public sealed partial class CliApplication
         public string Personality = "none";
         private readonly Dictionary<string, string> _styles = [];
 
-        public void Dispose() => StopLive();
+        public void Dispose()
+        {
+            DisconnectReader();
+            StopLive();
+        }
+
+        public void DisconnectReader()
+        {
+            Browser?.Dispose();
+            Browser = null;
+        }
 
         public void StopLive()
         {
@@ -68,6 +79,7 @@ public sealed partial class CliApplication
 
         public void SwitchTo(SessionInfo? session, bool inheritStyle)
         {
+            DisconnectReader();
             Fast = null;
             StopLive();
             Questions.Cancel();
@@ -148,6 +160,7 @@ public sealed partial class CliApplication
     {
         var edit = chat?.Rewind;
         string? speed = chat?.Fast is { } fast && edit == null ? FastCommand.Word(fast.Mode) : null;
+        if (chat?.Browser != null) speed = "reader";
         if (edit != null) DiscardTerminalInput(token);
         if (_editor != null)
         {
@@ -159,7 +172,7 @@ public sealed partial class CliApplication
                 : null;
             if (edit != null) return await _editor.ReadAsync(token, "edit", edit.Text, complete);
             return await _editor.ReadAsync(token, suggest: complete, rewind: CanReviewLocalInput && chat?.Session != null,
-                history: chat?.Live == null, speed: speed);
+                history: chat?.Live == null && chat?.Browser == null, speed: speed);
         }
         if (edit != null) ShowPlainEdit(edit);
         if (speed != null) diagnostics.Write($"[{speed}] ");
@@ -278,6 +291,8 @@ public sealed partial class CliApplication
                 }
                 bool controls = typed && _editor?.LiteralInput != true;
                 if (!controls) GuardWriteControl(question);
+                if (chat.Browser != null && controls && question?.TrimStart().StartsWith('/') == true)
+                    CheckReaderControl(question);
                 if (chat.Mixture != null && (!controls || !AllowedWhileMixtureHeld(question!)))
                     throw new InvalidOperationException(MixtureDraftHint);
                 if (controls && question == "/draft" && chat.Held is { } held)
@@ -320,7 +335,7 @@ public sealed partial class CliApplication
                 int code = chat.Live != null
                     ? await SubmitSharedTurnAsync(chat, question!, token)
                     : await SubmitConversationAsync(chat, question, token, typedLine: typed ? question : null,
-                        fast: DirectFastMode(chat, question, typed));
+                        fast: DirectFastMode(chat, question, typed), browser: DirectBrowser(chat, question, typed));
                 if (!Interactive)
                     return code;
             }
@@ -331,6 +346,11 @@ public sealed partial class CliApplication
             finally
             {
                 question = null;
+                if (chat.Browser is { } reader && (reader.Closed || reader.SessionId != chat.Session?.Id))
+                {
+                    chat.DisconnectReader();
+                    diagnostics.WriteLine(BrowserCommand.Disconnected);
+                }
                 if (chat.Fast is { } choice && choice.SessionId != chat.Session?.Id)
                 {
                     chat.Fast = null;
@@ -367,6 +387,9 @@ public sealed partial class CliApplication
         {
             case "/billing":
                 await BillingCommandAsync(command, argument, token);
+                break;
+            case "/browser":
+                await BrowserAsync(chat, command, argument, token);
                 break;
             case "/fast":
                 await FastCommandAsync(chat, command, argument, token);
@@ -664,6 +687,7 @@ public sealed partial class CliApplication
         /live share   /live watch   /live status   /live stop   Preview one reply in another local window.
         /fast [status|normal|fast|auto|cold|ultrafast]   Review speed and possible extra cost for this chat.
         /billing   /billing plan   Read the balance or plan for this Nous sign-in.
+        /browser [connect|status|disconnect]   Remember approved public pages across direct text turns.
         /bg TEXT   /background TEXT   /review [FOCUS]   Run a separately approved background task.
         /bg --list   /bg --show ID   /bg --stop ID   /bg -- TEXT
         /prompt [TEXT] or /compose [TEXT]   Review a message in an external editor.

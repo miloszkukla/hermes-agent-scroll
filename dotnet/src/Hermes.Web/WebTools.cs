@@ -40,8 +40,10 @@ public sealed partial class WebTools : IDisposable
     public static void ValidateConfiguration(string json) => _ = WebConfiguration.Parse(json);
 
     private WebTools(WebConfiguration config, ApprovalHandler? approve, List<string> warnings,
-        IReadOnlyList<string>? knownSecrets, HttpMessageHandler? transport)
+        IReadOnlyList<string>? knownSecrets, HttpMessageHandler? transport, ReaderTurn? reader = null)
     {
+        _reader = reader;
+        _turnStop = reader == null ? null : new();
         _config = config;
         _approve = approve;
         Warnings = warnings;
@@ -53,20 +55,21 @@ public sealed partial class WebTools : IDisposable
         if (config.Enabled && config.ExtractBackend == "direct")
             definitions.Add(Extract);
         if (config.Enabled && config.BrowserEnabled)
-            definitions.AddRange(BrowserDefinitions);
+            definitions.AddRange(reader == null ? BrowserDefinitions : AttachedBrowserTools());
         Definitions = definitions;
         if (definitions.Count == 0)
             return;
-        _http = new HttpClient(transport ?? WebAddress.Handler(_search?.Endpoint)) { Timeout = Timeout.InfiniteTimeSpan };
+        _http = new HttpClient(transport ?? reader?.Reader.HandlerFactory?.Invoke() ?? WebAddress.Handler(_search?.Endpoint)) { Timeout = Timeout.InfiniteTimeSpan };
         _http.DefaultRequestHeaders.UserAgent.ParseAdd("HermesDotNet/1.0");
     }
 
     public static Task<WebTools> OpenAsync(string profileHome, ApprovalHandler? approve,
-        CancellationToken cancellationToken = default, IReadOnlyList<string>? knownSecrets = null) =>
-        OpenCoreAsync(profileHome, approve, cancellationToken, knownSecrets, null);
+        CancellationToken cancellationToken = default, IReadOnlyList<string>? knownSecrets = null, ReaderTurn? reader = null) =>
+        OpenCoreAsync(profileHome, approve, cancellationToken, knownSecrets, null, reader);
 
     internal static async Task<WebTools> OpenCoreAsync(string profileHome, ApprovalHandler? approve,
-        CancellationToken cancellationToken, IReadOnlyList<string>? knownSecrets, HttpMessageHandler? transport)
+        CancellationToken cancellationToken, IReadOnlyList<string>? knownSecrets, HttpMessageHandler? transport,
+        ReaderTurn? reader = null)
     {
         cancellationToken.ThrowIfCancellationRequested();
         var config = new WebConfiguration();
@@ -83,10 +86,16 @@ public sealed partial class WebTools : IDisposable
             }
         }
         cancellationToken.ThrowIfCancellationRequested();
-        return new WebTools(config, approve, warnings, knownSecrets, transport);
+        if (reader == null)
+            return new WebTools(config, approve, warnings, knownSecrets, transport);
+        return await AttachReaderAsync(profileHome, config, approve, warnings, knownSecrets, transport, reader, cancellationToken)
+            .ConfigureAwait(false);
     }
 
-    public async Task<ToolResult> ExecuteAsync(ToolCall call, CancellationToken cancellationToken = default)
+    public Task<ToolResult> ExecuteAsync(ToolCall call, CancellationToken cancellationToken = default) =>
+        _reader == null ? ExecuteToolAsync(call, cancellationToken) : ExecuteAttachedAsync(call, cancellationToken);
+
+    private async Task<ToolResult> ExecuteToolAsync(ToolCall call, CancellationToken cancellationToken)
     {
         ObjectDisposedException.ThrowIf(_disposed, this);
         cancellationToken.ThrowIfCancellationRequested();
@@ -135,6 +144,8 @@ public sealed partial class WebTools : IDisposable
 
     private async Task<bool> ApprovedAsync(string name, string action, string details, CancellationToken token)
     {
+        if (_reader != null)
+            return await ReaderConsentAsync(_approve!, new(name, action, ReaderLiteral(details)), token).ConfigureAwait(false);
         var approved = await _approve!(new ApprovalRequest(name, action, details), token).ConfigureAwait(false);
         token.ThrowIfCancellationRequested();
         return approved;
@@ -175,13 +186,26 @@ public sealed partial class WebTools : IDisposable
 
     public void Dispose()
     {
-        if (_disposed)
-            return;
-        _disposed = true;
+        if (_reader != null)
+        {
+            lock (_reader.Reader.Sync)
+            {
+                if (_disposed)
+                    return;
+                _disposed = true;
+            }
+            _ = WebReader.CancelAsync(_turnStop!);
+        }
+        else
+        {
+            if (_disposed)
+                return;
+            _disposed = true;
+            _browserGate.Dispose();
+            _history.Clear();
+        }
         _http?.Dispose();
         _searchGate.Dispose();
-        _browserGate.Dispose();
-        _history.Clear();
         _queries.Clear();
         _pages.Clear();
         Array.Clear(_secrets);

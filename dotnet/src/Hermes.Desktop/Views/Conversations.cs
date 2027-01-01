@@ -108,7 +108,10 @@ public sealed partial class MainWindow
         // regular local histories from SQLite so CLI changes are visible after navigation.
         foreach (var pair in _open.ToArray())
             if (pair.Key != id && pair.Value != OtherPane?.DataContext && !pair.Value.Remote && !pair.Value.Busy && !pair.Value.Submitting && !pair.Value.DraftConflict && pair.Value.Files.Count == 0)
+            {
+                pair.Value.Browser = null;
                 _open.Remove(pair.Key);
+            }
         await RefreshAsync();
     }
 
@@ -122,6 +125,11 @@ public sealed partial class MainWindow
             chat.Warning = ImageCommand.Hint;
             return;
         }
+        if ((payload != null || !direct || !expandReferences) && Matches((payload ?? chat.Draft).AsSpan().TrimStart(), "/browser"))
+        {
+            chat.Warning = BrowserHint;
+            return;
+        }
         if (payload == null && !chat.Submitting && chat.HasComposer && IsOperatorCommand(chat.Draft))
         {
             await OperatorCommandAsync(chat);
@@ -132,6 +140,14 @@ public sealed partial class MainWindow
         if (text.Length == 0 && chat.Files.Count == 0) return;
         chat.Warning = null;
         LiveView? live = _live?.Chat == chat ? _live : null;
+        var browser = chat.Browser;
+        if (browser != null && (!direct || !expandReferences || payload != null || live != null || chat.Fast != null ||
+            chat.Files.Count != 0 || chat.DraftConflict || chat.WorkingElsewhere || chat.LocalQueue.Count != 0 ||
+            text.StartsWith('/') && !ReaderControl(text) || WorkspaceReferences.HasReferences(text) || AttachedContext.IsExpanded(text)))
+        {
+            chat.Warning = ReaderOnly;
+            return;
+        }
         if (LiveReplyShare.ContainsInvitation(text) || live != null && (live.Share == null || text.StartsWith('/') ||
             payload != null || !expandReferences || chat.Files.Count != 0 || WorkspaceReferences.HasReferences(text)))
         {
@@ -206,7 +222,7 @@ public sealed partial class MainWindow
             }
             finally { chat.Submitting = false; }
         }
-        if (review != null && HoldNewWork(chat) || !PrepareLocalChat(chat, keepSpeed: fast != null)) return;
+        if (review != null && HoldNewWork(chat) || !PrepareLocalChat(chat, keepSpeed: fast != null, reader: browser)) return;
         if (live != null)
         {
             live.Sending = true;
@@ -216,13 +232,14 @@ public sealed partial class MainWindow
         try
         {
             await RunLocalTurnsAsync(chat, new ChatMessage("user", text, Attachments: files), originalDraft,
-                workspaceInput: review, share: live?.Share, fast: fast);
+                workspaceInput: review, share: live?.Share, fast: fast, browser: browser);
         }
         finally { if (live != null && _live == live) EndLiveView(); }
     }
 
-    private bool PrepareLocalChat(ChatViewModel chat, string? title = null, bool keepSpeed = false)
+    private bool PrepareLocalChat(ChatViewModel chat, string? title = null, bool keepSpeed = false, BrowserConnection? reader = null)
     {
+        if (reader != chat.Browser) throw new InvalidOperationException(ReaderOnly);
         var host = _host;
         var originalDraft = chat.Draft;
         if (chat.Id == null)
@@ -249,12 +266,12 @@ public sealed partial class MainWindow
     private async Task<bool> SendLocalTurnAsync(ChatViewModel chat, ChatMessage? input, string? originalDraft,
         QueueClaim? queued, Preferences? settings, CancellationToken token, SessionGoal? goal = null, int? additionalTurns = null,
         SessionLoop? loop = null, ReviewedWorkspaceInput? workspaceInput = null, LiveReplyShare? share = null,
-        FastSelection? fast = null)
+        FastSelection? fast = null, BrowserConnection? browser = null)
     {
         var host = _host;
         var id = chat.Id!;
         var local = chat.LocalModel;
-        using var steering = local == null && goal == null && loop == null ? new TurnSteering() : null;
+        using var steering = local == null && goal == null && loop == null && browser == null ? new TurnSteering() : null;
         chat.Steering = steering;
         chat.Activity = loop != null ? "Review loop…" : goal == null ? "Thinking…" : "Review goal…";
         chat.ShowLatest();
@@ -357,7 +374,9 @@ public sealed partial class MainWindow
                 WorkspaceInput = workspaceInput,
                 LiveReply = share,
                 Fast = fast,
-                OfferFallbacks = workspaceInput == null && (input == null || !AttachedContext.IsExpanded(input.Content)),
+                Browser = browser,
+                ReviewSnapshot = browser == null ? null : (request, ct) => ReviewBrowserAsync(chat, host, browser, request, ct),
+                OfferFallbacks = browser == null && workspaceInput == null && (input == null || !AttachedContext.IsExpanded(input.Content)),
                 Desktop = (request, ct) => OnDispatcherAsync(() => ApplyDesktopRequestAsync(chat, request, ct), ct)
             };
             if (local != null)
@@ -477,6 +496,7 @@ public sealed partial class MainWindow
                     _host.DeleteChat(id);
                     if (_open.TryGetValue(id, out var deleted))
                     {
+                        deleted.Browser = null;
                         deleted.SavedText = deleted.Draft = "";
                         deleted.DraftConflict = false;
                         deleted.Files.Clear();

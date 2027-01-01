@@ -18,6 +18,8 @@ public sealed record ProviderOptions(
     string? ReasoningEffort = null)
 {
     public bool AllowRequestRetries { get; init; } = true;
+    [System.Text.Json.Serialization.JsonIgnore]
+    public Func<CancellationToken, Task>? BeforeRequestAsync { get; init; }
     public FastModeWindow? FastWindow { get; init; }
     public override string ToString() => $"{Kind} ({Model})";
 }

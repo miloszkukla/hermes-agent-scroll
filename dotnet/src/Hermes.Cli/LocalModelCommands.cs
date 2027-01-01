@@ -16,7 +16,9 @@ public sealed partial class CliApplication
 
     private async Task<int> LocalModelsAsync(CancellationToken token)
     {
-        const string usage = "Use local inspect FILE.gguf [--json] or local chat FILE.gguf --executable PATH.";
+        if (_args.Action is "catalog" or "list" or "stage")
+            return await ModelCatalogAsync(token);
+        const string usage = "Use local catalog, local list, local stage FILE.gguf, local inspect FILE.gguf [--json] or local chat FILE.gguf --executable PATH.";
         if (_args.Action is not ("inspect" or "chat") || _args.At(3) != null)
             throw new ArgumentException(usage);
         bool inspect = _args.Action == "inspect";
