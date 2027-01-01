@@ -59,6 +59,7 @@ public sealed partial class ChatItem : ObservableObject
     public bool CanLoadFull { get; init; }
     public string? MarkdownText => IsAssistant && !IsStreaming ? Source.Content : null;
     public bool CanBranch { get; init; } = true;
+    public bool CanSpeak { get; init; } = true;
     public bool CanEdit { get; init; }
     public string? Author { get; init; }
     public bool HasAuthor => !string.IsNullOrEmpty(Author);
@@ -108,10 +109,18 @@ public sealed partial class ChatViewModel : ObservableObject
     public bool ApiManaged { get; init; }
     public bool HasComposer => !Archived && !ApiManaged && !Removed;
     [ObservableProperty] public partial LocalModelSession? LocalModel { get; set; }
-    public bool RunsLocalModel => LocalModel != null;
+    [ObservableProperty] public partial ICodexChat? Codex { get; set; }
+    // Both local processes own their own conversation and accept direct text only.
+    public bool RunsLocalModel => LocalModel != null || Codex != null;
     public bool ShowComposerTools => !IsGroup && !RunsLocalModel;
-    public string LocalModelDetail => LocalModel is { } model
+    public string StopModelLabel => Codex != null ? "End Codex chat" : "Stop model";
+    public string LocalModelDetail => Codex != null ? "Codex  ·  Text only  ·  Tools off" : LocalModel is { } model
         ? $"CPU  ·  {model.ContextLength:N0} context  ·  Text only" : "";
+    partial void OnCodexChanged(ICodexChat? value)
+    {
+        OnPropertyChanged(nameof(StopModelLabel));
+        OnLocalModelChanged(LocalModel);
+    }
     partial void OnLocalModelChanged(LocalModelSession? value)
     {
         OnPropertyChanged(nameof(RunsLocalModel));
@@ -381,7 +390,8 @@ public sealed partial class ChatViewModel : ObservableObject
         {
             Preview = preview, CanLoadFull = preview && !Remote && message.Sequence > 0,
             Author = author, CanEdit = !preview && !Remote && HasComposer && !RunsLocalModel && message.Role == "user" && message.Sequence > 0 && !StandingGoalPrompt.IsAutomatic(message.Content),
-            CanBranch = !preview && !IsGroup && message.Sequence > 0,
+            CanBranch = Codex == null && !preview && !IsGroup && message.Sequence > 0,
+            CanSpeak = Codex == null,
             CanReply = !preview && !Remote && !IsGroup && HasComposer && !RunsLocalModel && AgentHost.CanQuote(message),
             HasGeneratedImage = !preview && !Remote && message is { Role: "tool", ToolName: "image_generate", IsError: false }
         };

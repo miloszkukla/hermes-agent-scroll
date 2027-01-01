@@ -171,6 +171,7 @@ public sealed partial class MainWindow : Window
             foreach (var chat in _open.Values) chat.Turn?.Cancel();
             await _lifetime.CancelAsync();
             if (_ownedModel is { } model) await ReleaseLocalModelAsync(model, false);
+            if (_ownedCodex is { } codex) await ReleaseCodexAsync(codex, false);
             await DisposeApiAsync();
             if (_gateway != null) await _gateway.DisposeAsync();
             if (_messagingTask != null) await _messagingTask;
@@ -329,10 +330,11 @@ public sealed partial class MainWindow : Window
         Device.Text = _current.Remote ? "Hermes gateway" : "This device";
         Connection.Text = _current.Remote ? _gateway?.IsConnected == true ? "CONNECTED" : "OFFLINE" : "LOCAL";
         UpdatePaneLabels(profile);
-        ModelIndicator.IsVisible = _ownedModel != null && !_current.RunsLocalModel;
+        ModelIndicator.IsVisible = _ownedModel != null && _current.LocalModel == null;
+        CodexIndicator.IsVisible = _ownedCodex != null && _current.Codex == null;
         ShowDispatchState(!_current.Remote && _host.Pause.IsPaused);
         DiskReminder.IsVisible = _lowSpaceProfile == _host && !_current.Remote;
-        Status.Text = _current.RunsLocalModel ? "Private local chat" :
+        Status.Text = _current.Codex != null ? "Codex · Isolated text chat" : _current.RunsLocalModel ? "Private local chat" :
             _current.ApiManaged ? "Shared with API clients" : _current.Workspace ?? (_current.Remote ? "Hermes gateway" : "Local agent");
         Title = _current.Title + " · Hermes";
         AgentCount.Text = _current.Remote ? "" : _host.Profile.Names().Count().ToString();

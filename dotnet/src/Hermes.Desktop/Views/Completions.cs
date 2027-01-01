@@ -20,6 +20,7 @@ public sealed partial class ChatView
 
     private static List<Choice> BuiltInOptions(ChatViewModel chat)
     {
+        if (chat.Codex != null) return [new("codex", "Review ending this Codex thread")];
         List<Choice> result =
         [
             new("new", "Start a new chat with an optional title"),
@@ -62,6 +63,7 @@ public sealed partial class ChatView
             return result;
         }
         result.Add(new("local", "Browse, copy or inspect GGUF files and manage a local model"));
+        if (!chat.RunsLocalModel && !chat.ApiManaged) result.Add(new("codex", "Manage an isolated Codex account or chat"));
         result.Add(new("usage", "Show this chat’s recorded tokens and estimated cost"));
         result.Add(new("save", "Save a reviewed Markdown, HTML or JSON transcript"));
         result.Add(new("diff", "Review working, staged or session changes"));

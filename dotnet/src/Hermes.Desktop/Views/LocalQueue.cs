@@ -62,6 +62,7 @@ public sealed partial class MainWindow
 
     internal async Task QueueLocalDraftAsync(ChatViewModel chat, string? payload = null)
     {
+        if (chat.Codex != null) return;
         if (chat.Remote || chat.Id == null || !chat.HasComposer || chat.BrowsingInput || chat.HasReplyTarget || chat.Submitting || _current != chat ||
             _closing || _checkingClose || !chat.CanSteer && chat.LocalQueue.Count == 0) return;
         if (payload == null && chat.Draft.TrimStart().StartsWith('/'))
@@ -116,6 +117,7 @@ public sealed partial class MainWindow
 
     internal async Task ReviewLocalQueueAsync(ChatViewModel chat)
     {
+        if (chat.Codex != null) return;
         if (_current != chat || chat.Remote || chat.Id is not { } id || chat.Submitting) return;
         chat.QueuePermit = null;
         ReloadLocalQueue(chat);
@@ -203,6 +205,7 @@ public sealed partial class MainWindow
         LiveReplyShare? share = null, FastSelection? fast = null, BrowserConnection? browser = null, ReasoningSelection? reasoning = null,
         RecalledInput? recall = null, ReplySelection? reply = null)
     {
+        if (chat.Codex != null) throw new InvalidOperationException(CodexInputHint);
         if (chat.ReplyTarget != reply) throw new InvalidOperationException(ReplyHint);
         if (chat.Browser != browser) throw new InvalidOperationException(ReaderOnly);
         var host = _host;

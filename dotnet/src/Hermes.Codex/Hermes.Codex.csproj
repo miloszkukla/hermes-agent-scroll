@@ -1,0 +1,10 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <ItemGroup>
+    <InternalsVisibleTo Include="Hermes.Codex.Tests" />
+    <InternalsVisibleTo Include="Hermes.Codex.Check" />
+    <InternalsVisibleTo Include="Hermes.Application" />
+    <InternalsVisibleTo Include="Hermes.Application.Tests" />
+    <ProjectReference Include="../Hermes.Core/Hermes.Core.csproj" />
+    <ProjectReference Include="../Hermes.LocalModels/Hermes.LocalModels.csproj" />
+  </ItemGroup>
+</Project>

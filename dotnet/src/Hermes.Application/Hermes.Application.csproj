@@ -27,6 +27,7 @@
     <ProjectReference Include="../Hermes.Starmap/Hermes.Starmap.csproj" />
     <ProjectReference Include="../Hermes.Images/Hermes.Images.csproj" />
     <ProjectReference Include="../Hermes.Code/Hermes.Code.csproj" />
+    <ProjectReference Include="../Hermes.Codex/Hermes.Codex.csproj" />
     <ProjectReference Include="../Hermes.A2A/Hermes.A2A.csproj" />
   </ItemGroup>
 </Project>

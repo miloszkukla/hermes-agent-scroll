@@ -4,20 +4,20 @@ The source target was [Hermes Agent on main at 3adeaf6](https://github.com/milos
 
 ## Release results
 
-The clean Linux x64 build used .NET SDK 11.0.101, runtime 11.0.1 and Avalonia 12.1.6. Restore and compilation ran with warnings treated as errors. All **9,840 tests** passed in **28 test projects**, including both optional gateway checks. There were no skipped tests or build warnings. Counts come from the individual Release TRX reports. Each data-driven case counts as one test.
+The clean Linux x64 build used .NET SDK 11.0.101, runtime 11.0.1 and Avalonia 12.1.6. Restore and compilation ran with warnings treated as errors. All **10,281 tests** passed in **29 test projects**, including both optional gateway checks. There were no skipped tests or build warnings. Counts come from the individual Release TRX reports. Each data-driven case counts as one test.
 
 | Test area | Passed | Test area | Passed | Test area | Passed |
 | --- | ---: | --- | ---: | --- | ---: |
-| A2A | 54 | History | 94 | Server | 212 |
-| Application | 2161 | Images | 82 | SessionServer | 174 |
-| Audio | 19 | Learning | 119 | SkillHub | 65 |
-| Backup | 142 | LocalModels | 172 | Speech | 77 |
-| Board | 25 | Mcp | 56 | Starmap | 31 |
-| Cli | 1332 | Messaging | 481 | Storage | 569 |
-| Code | 55 | Migration | 124 | Tools | 1116 |
+| A2A | 54 | Gateway | 620 | Runtime | 581 |
+| Application | 2196 | History | 94 | Server | 212 |
+| Audio | 19 | Images | 82 | SessionServer | 174 |
+| Backup | 152 | Learning | 119 | SkillHub | 65 |
+| Board | 25 | LocalModels | 172 | Speech | 77 |
+| Cli | 1390 | Mcp | 56 | Starmap | 31 |
+| Code | 55 | Messaging | 481 | Storage | 606 |
+| Codex | 291 | Migration | 124 | Tools | 1116 |
 | Context | 150 | Portal | 124 | Web | 176 |
-| Desktop | 731 | Routines | 298 |  |  |
-| Gateway | 620 | Runtime | 581 |  |  |
+| Desktop | 741 | Routines | 298 |  |  |
 
 ## Reproduce from source
 
@@ -174,6 +174,14 @@ XAML_MCP=1 dotnet run --project src/Hermes.Desktop -- --home /path/to/disposable
 - **Terminal and storage** — Used an attended PTY with disposable profiles. Redirected streams, stale input, pasted challenges, `--yes` and changed sources did not approve assembly. Ctrl+C returned 130. A same-name file in the working directory could not redirect verification. Tests also cover overlapping publishers, stale file and folder identities, malformed parts, shutdown during review and the 32-part limit. Windows and macOS ownership code was compiled only.
 
 - **Retention review at startup** — Reproduced a non-exclusive SQLite preview race in disposable profiles. Repeated the desktop interaction 320 times after the correction. Checked that refusal still applies to a changed principal file, rollback journal, stale decision and cancellation. The exclusive save and maintenance checks remain separate.
+
+### Private Codex sessions
+
+- Ran [the compatibility check](Codex.md#check-compatibility-offline) on a fresh isolated Linux profile using Codex CLI 0.180.0. With networking unavailable, the installed app-server completed initialization, returned signed-out status and opened a new ephemeral thread with no exposed tools or environments.
+- In a separate network namespace with only loopback, a synthetic provider received two turns from the installed executable. The second request included the first exchange. Neither request offered tools. The desktop and terminal sign-in, approval, dismissal and cancellation exercises used a fixture executable. No live account, login or provider was tested.
+- In a real Linux desktop session on a virtual display, checked two replies, ending the chat, cancelling a second launch and keeping the previous private draft. In an interactive terminal, checked redirection, resize, stale input, device display and cancellation, ambiguous shutdown and explicit sign-out.
+- Started a second terminal in a different runtime directory against the same temporary profile. Each account or chat action was refused before approval while the first chat held the profile. Killed the first owner during a pending send and verified its sandbox descendants were gone before another grant. The journal and daily ledger retained one request with unknown usage, with no automatic retry.
+- Tested separate accounting for interrupted requests, confirmed token counts, stale receipt rejection, JSON transfers and backup restoration in [the storage](../tests/Hermes.Storage.Tests/CodexReceiptTests.cs) and [backup](../tests/Hermes.Backup.Tests/BackupCodexUsageTests.cs) suites. See [Codex chat](Codex.md) for limitations.
 
 ## Package checks and limits
 

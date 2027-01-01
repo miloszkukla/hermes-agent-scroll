@@ -277,10 +277,16 @@
                 AutomationProperties.Name="Context breakdown">
           <ic:SymbolIcon Symbol="DataPie" FontSize="14"/>
         </Button>
-        <Button Grid.Column="4" Classes="compact" Click="ReturnToModel" x:Name="ModelIndicator" IsVisible="False"
-                AutomationProperties.Name="Return to local model" ToolTip.Tip="Return to local model">
-          <TextBlock Classes="signal" Foreground="{DynamicResource Success}" Text="GGUF ON"/>
-        </Button>
+        <StackPanel Grid.Column="4" Orientation="Horizontal" Spacing="4">
+          <Button Classes="compact" Click="ReturnToModel" x:Name="ModelIndicator" IsVisible="False"
+                  AutomationProperties.Name="Return to local model" ToolTip.Tip="Return to local model">
+            <TextBlock Classes="signal" Foreground="{DynamicResource Success}" Text="GGUF ON"/>
+          </Button>
+          <Button Classes="compact" Click="ReturnToCodex" x:Name="CodexIndicator" IsVisible="False"
+                  AutomationProperties.Name="Return to Codex chat" ToolTip.Tip="Return to Codex chat">
+            <TextBlock Classes="signal" Foreground="{DynamicResource Success}" Text="CODEX ON"/>
+          </Button>
+        </StackPanel>
         <Button Grid.Column="5" Classes="compact" Click="ManageDispatch" x:Name="PauseIndicator"
                 AutomationProperties.Name="Pause new work on this device" ToolTip.Tip="Pause new work on this device">
           <StackPanel Orientation="Horizontal" Spacing="6">

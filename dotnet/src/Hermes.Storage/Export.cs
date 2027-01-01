@@ -47,8 +47,9 @@ public sealed partial class SessionStore
     {
         var tiers = ExportTiers(tx, id);
         using var select = Command(tx, """
-            SELECT day, model, input_tokens, output_tokens, cached_tokens, requests
-            FROM usage_by_day WHERE session_id=$id ORDER BY day, model
+            SELECT day, model, input_tokens, output_tokens, cached_tokens, u.requests, c.requests
+            FROM usage_by_day u LEFT JOIN usage_codex_unknown c USING(session_id,day,model)
+            WHERE session_id=$id ORDER BY day, model
             """, ("id", id));
         using var row = select.ExecuteReader();
         var days = new List<object>();
@@ -61,6 +62,7 @@ public sealed partial class SessionStore
                 output_tokens = row.GetInt64(3),
                 cached_tokens = row.GetInt64(4),
                 requests = row.GetInt64(5),
+                codex_unknown_requests = row.IsDBNull(6) ? null : (long?)row.GetInt64(6),
                 service_tiers = tiers.GetValueOrDefault((row.GetInt32(0), row.GetString(1)))
             });
         return days.Count == 0 ? null : days;

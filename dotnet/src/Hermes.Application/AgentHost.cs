@@ -844,6 +844,7 @@ public sealed partial class AgentHost : IDisposable
         CloseSideJobs();
         CloseSideQuestions();
         CloseWorkers();
+        CloseCodex();
         CloseLocalModels();
         foreach (var session in _sessions.Keys) ForgetTools(session);
         Library.Dispose();

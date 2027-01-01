@@ -24,6 +24,7 @@ public sealed partial class MainWindow
         }
 
         var host = _host;
+        var codex = chat.Codex;
         var client = _gateway;
         var id = chat.Id;
         var model = chat.Model;
@@ -42,10 +43,10 @@ public sealed partial class MainWindow
         else if (initial.TrimStart().StartsWith("//", StringComparison.Ordinal))
             initial = initial.Remove(initial.IndexOf('/'), 1);
 
-        bool CanSend() => chat.CanPost && !chat.Busy && !chat.Submitting && chat.LocalQueue.Count == 0 &&
+        bool CanSend() => codex == null && chat.CanPost && !chat.Busy && !chat.Submitting && chat.LocalQueue.Count == 0 &&
             (client == null ? !host.Pause.IsPaused : client.IsConnected);
         bool Current() => !_closing && _current == chat && _host == host && _gateway == client && chat.Id == id &&
-            chat.Model == model && chat.Workspace == workspace && chat.HasComposer && !chat.DraftConflict &&
+            chat.Codex == codex && chat.Model == model && chat.Workspace == workspace && chat.HasComposer && !chat.DraftConflict &&
             chat.SavedText == saved && chat.Draft == original && chat.Files.SequenceEqual(files) &&
             chat.SavingInput is not { IsCompleted: false };
         if (!Current()) return;
@@ -67,7 +68,9 @@ public sealed partial class MainWindow
         Count();
         editor.TextChanged += (_, _) => Count();
         var sending = CanSend();
-        sheet.Form.Children.Add(Ui.Label(sending
+        sheet.Form.Children.Add(Ui.Label(codex != null
+            ? "Use draft to return to the Codex composer. Review and send plain text there."
+            : sending
             ? "Use draft to keep editing. Send now follows the usual file and provider checks. A leading slash is literal."
             : "Keep editing while the conversation is busy or paused. Use draft leaves the message unsent. A leading slash is literal.", "muted"));
 

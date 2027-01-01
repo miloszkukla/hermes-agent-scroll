@@ -87,6 +87,8 @@ internal static class CommandHelp
             "battery" or "indicator" when terminal => $"Use /statusbar {name} instead of /{name}.",
             "battery" or "indicator" => "Battery and indicator options are terminal-only.",
             "egress" => "There is no network egress report in this client.",
+            "codex-runtime" when surface == HelpSurface.PrivateDesktop => "Use /codex to start a separate Linux text chat.",
+            "codex-runtime" when surface == HelpSurface.PrivateTerminal => "See hermes-dotnet codex outside chat on Linux.",
             "codex-runtime" => "Runtime switching is unavailable here.",
             "hatch" or "generate-pet" => "Pet creation is unavailable here.",
             "topup" or "subscription" or "upgrade" when direct =>
@@ -117,6 +119,7 @@ internal static class CommandHelp
             "history" when surface == HelpSurface.PrivateDesktop => "Select a conversation in the sidebar to read it.",
             "login" when surface == HelpSurface.PrivateDesktop => "Open the Nous Portal sign-in from settings.",
             "login" when surface == HelpSurface.PrivateTerminal => "See hermes-dotnet models --portal outside chat.",
+            "codex" when surface == HelpSurface.PrivateTerminal => "See hermes-dotnet codex outside chat on Linux.",
             "refine" when direct => "Use /compose to edit your own prompt before sending.",
             "learning" or "memory-graph" when direct => "Use /journey to inspect how skills have been used.",
             "config" or "profile" when surface == HelpSurface.PrivateDesktop => "Use /settings to review the local profile.",

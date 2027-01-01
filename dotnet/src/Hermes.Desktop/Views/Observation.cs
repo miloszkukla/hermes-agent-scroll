@@ -13,6 +13,7 @@ public sealed partial class MainWindow
 
     private static void ShowOwnership(ChatViewModel chat, bool occupied)
     {
+        if (chat.Codex is { IsRunning: true } owner && owner.SessionId == chat.Id) occupied = false;
         chat.WorkingElsewhere = occupied;
         chat.CanPost = !occupied && !chat.Removed && !chat.Archived && !chat.ApiManaged;
     }
@@ -44,22 +45,31 @@ public sealed partial class MainWindow
                 if (_closing || host != _host || _gateway != null) return;
                 var cursor = chat.LastSequence;
                 var cached = chat.StoreMarker;
+                var codex = chat.Codex;
                 bool occupied = chat.WorkingElsewhere;
-                var result = await Task.Run(() => Changes(host, id, cursor, cached, occupied), _lifetime.Token);
+                var result = await Task.Run(() => Changes(host, id, cursor, cached, occupied, codex != null), _lifetime.Token);
                 if (_closing || _checkingClose || host != _host || _gateway != null || chat.Id != id ||
-                    chat.Busy || chat.Submitting || chat.LastSequence != cursor || ViewFor(chat) == null) continue;
+                    chat.Codex != codex || chat.Busy || chat.Submitting || chat.LastSequence != cursor || ViewFor(chat) == null) continue;
                 refresh |= chat.WorkingElsewhere != result.Occupied;
                 ShowOwnership(chat, result.Occupied);
                 if (cached == result.Marker && occupied == result.Occupied) continue;
                 chat.StoreMarker = result.Marker;
                 if (result.Snapshot is not { } view)
                 {
+                    if (codex != null) await ReleaseCodexAsync(codex, true);
                     MarkRemoved(chat);
                     refresh = true;
                     continue;
                 }
 
                 var session = view.Session;
+                if (codex != null && (session.Archived || session.ApiManaged || session.Workspace != null || session.Model != codex.Model))
+                {
+                    await ReleaseCodexAsync(codex, true);
+                    chat.StoreMarker = null;
+                    chat.CanPost = false;
+                    continue;
+                }
                 bool renamed = chat.Title != session.Title;
                 refresh |= renamed || chat.Archived != session.Archived || view.Messages.Count > 0;
                 chat.Title = session.Title;
@@ -103,10 +113,10 @@ public sealed partial class MainWindow
         public IReadOnlyList<QueuedInput> Queue => Inputs ?? [];
     }
 
-    private static Observation Changes(AgentHost host, string id, long cursor, (long, long)? cached, bool wasOccupied)
+    private static Observation Changes(AgentHost host, string id, long cursor, (long, long)? cached, bool wasOccupied, bool ownsCodex)
     {
         var marker = host.Store.ChangeMarker();
-        bool occupied = host.ChatInUse(id);
+        bool occupied = !ownsCodex && host.ChatInUse(id);
         if (cached == marker && occupied == wasOccupied) return new(marker, occupied);
         try
         {

@@ -145,7 +145,7 @@ public sealed partial class MainWindow
                 $"{Device.Text}  //  {profile}{suffix}".ToUpperInvariant();
             view.Identity.MaxWidth = SplitOpen ? 145 : 390;
             view.AccessLabel.Text = _host.Settings.Access switch { AccessMode.ReadOnly => "Read only", AccessMode.Chat => "Chat only", _ => "Ask" };
-            view.Greeting.Text = chat.RunsLocalModel ? "Your local model is ready" :
+            view.Greeting.Text = chat.Codex != null ? "Codex is ready" : chat.RunsLocalModel ? "Your local model is ready" :
                 chat.IsGroup ? chat.Title : chat.Remote ? "Hermes Agent" : first ? "Welcome to Hermes Agent" : "Welcome back.";
         }
         ApplyLabels(PrimaryPane);

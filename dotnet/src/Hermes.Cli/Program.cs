@@ -83,6 +83,8 @@ public sealed partial class CliApplication(
                 return 0;
             }
 
+            if (_args.Command == "codex")
+                return await CodexAsync(token);
             if (_args.Command == "worktree" && !LocalTerminal)
                 throw new ArgumentException(WorktreeRefusal);
             if (_args.Has("portal"))
@@ -323,6 +325,8 @@ public sealed partial class CliApplication(
         images [list|export ID FILE|delete ID]  Manage locally generated images
         setup --provider NAME --model ID        Configure a profile
         model [ID|pick] | models | doctor            Choose, discover or inspect the current route
+        codex status|login|logout --executable PATH  Review an isolated Codex account action
+        codex chat --executable PATH --model ID      Start a fresh attended text-only Codex chat
         local catalog [--json]                  Compare the offline GGUF catalog and native CPU fits
         local stage FILE.gguf                   Review and copy an existing standalone model
         local merge FIRST_PART                  Review all local GGUF parts and assemble a private copy

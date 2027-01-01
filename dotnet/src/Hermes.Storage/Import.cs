@@ -168,6 +168,13 @@ public sealed partial class SessionStore
             string? model = String(item, "model");
             long cached = Number("cached_tokens");
             RecordUsage(tx, id, day, model, sent, received, cached, requests);
+            if (Field(item, "codex_unknown_requests").ValueKind != JsonValueKind.Undefined)
+            {
+                long unknown = Number("codex_unknown_requests");
+                CheckUnknownCodex(model, unknown, requests, sent, received, cached);
+                RecordUnknownCodex(tx, id, day, model!, unknown);
+                requests -= unknown;
+            }
             if (Field(item, "service_tiers") is { ValueKind: not JsonValueKind.Undefined } tiers)
                 ImportTiers(tx, id, day, model, tiers, sent, received, cached, requests);
             input -= sent;

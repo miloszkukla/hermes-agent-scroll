@@ -12,6 +12,8 @@ Examples below use `hermes-dotnet`. Substitute the published path, `hermes-dotne
 
 [`local catalog`, `local list` and `local stage`](ModelCatalog.md) compare published builds, list profile copies and import an existing file offline. [`local merge FIRST_PART` and `local verify FILE`](TerminalModelAssembly.md) assemble numbered sets and verify profile copies. Use [`local inspect` and `local chat`](LocalTerminal.md) for a GGUF file and a trusted local `llama-server` executable. This separate text-only chat leaves file references literal and disables provider fallback.
 
+For a trusted installed Codex binary on Linux, [`codex status`, `login`, `chat` and `logout`](TerminalCodex.md) run in an attended terminal. Check the [private profile and isolation requirements](Codex.md) first.
+
 ## Open Hermes Desktop
 
 The `desktop` command opens the Avalonia app. `gui` is an alias. Published installations need adjacent `cli` and `desktop` directories. For a source build, build both projects in the same configuration and for the same runtime.

@@ -61,7 +61,7 @@ public sealed partial class MainWindow
 
     private void RememberClosed(TabId key, int index)
     {
-        if (!LocalRecovery || key.Room != null || key.Session is not { } id || _ownedModel?.SessionId == id ||
+        if (!LocalRecovery || key.Room != null || key.Session is not { } id || _ownedModel?.SessionId == id || _ownedCodex?.SessionId == id ||
             _open.GetValueOrDefault(id) is { Busy: true } or { Submitting: true } or { Removed: true } ||
             _host.Store.Get(id) is not { Archived: false, ApiManaged: false } row) return;
         _closedChats.RemoveAll(entry => entry.Id == id);
@@ -79,7 +79,7 @@ public sealed partial class MainWindow
             {
                 var entry = _closedChats[^1];
                 var key = new TabId(entry.Id, null);
-                if (entry.Host != _host || _tabs.Contains(key) || _ownedModel?.SessionId == entry.Id ||
+                if (entry.Host != _host || _tabs.Contains(key) || _ownedModel?.SessionId == entry.Id || _ownedCodex?.SessionId == entry.Id ||
                     _host.Store.Get(entry.Id) is not { Archived: false, ApiManaged: false } row ||
                     row.CreatedAt != entry.Created)
                 {
@@ -122,7 +122,7 @@ public sealed partial class MainWindow
             host.Sessions.Open(choice);
             if (_open.TryGetValue(id, out var chat)) await SaveDraftAsync(chat);
             if (!LocalRecovery || host != _host) return;
-            if (_ownedModel?.SessionId == id || _open.GetValueOrDefault(id) is { Busy: true } or { Submitting: true })
+            if (_ownedModel?.SessionId == id || _ownedCodex?.SessionId == id || _open.GetValueOrDefault(id) is { Busy: true } or { Submitting: true })
                 throw new InvalidOperationException("Finish the current turn before archiving this chat.");
             var archive = host.ArchiveInteractiveChat(choice);
             ForgetArchivedChat(id);

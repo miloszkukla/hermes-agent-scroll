@@ -94,6 +94,8 @@ public sealed partial class MainWindow
         ("Choose a model", ChooseModelAsync),
         ("Mixture of Agents", () => MixtureAsync(_current)),
         (_ownedModel == null ? "Open a GGUF model" : "Return to local model", ManageLocalModelAsync),
+        .. _current.Remote || _current.ApiManaged || _current.IsGroup ? Array.Empty<(string, Func<Task>)>() :
+            new (string, Func<Task>)[] { (CodexAction, ManageCodexAsync) },
         ("Connect to Hermes", GatewayAsync),
         ("Group chats", GroupsAsync),
         ("Messaging bots", MessagingAsync),
@@ -168,15 +170,27 @@ public sealed partial class MainWindow
         var chat = _current;
         if (LiveBlocksCommands(chat)) return;
         var host = _host;
-        var commands = CommandsList();
+        var codex = chat.Codex;
+        IReadOnlyList<(string Title, Func<Task> Run)> commands = codex == null ? CommandsList() :
+        [
+            ("New chat", FreshAsync),
+            ("End Codex chat", () => StopCodexAsync(codex)),
+            ("Pause or resume local work", ManageDispatchAsync),
+            ("Reading settings", () => ReadingSettingsAsync())
+        ];
         var chosen = await PickAsync(this, "Command center", commands.Select(c => c.Title).ToArray(), search);
-        if (chosen != null && !_closing && _current == chat && _host == host && !LiveBlocksCommands(chat))
+        if (chosen != null && !_closing && _current == chat && _host == host && chat.Codex == codex && !LiveBlocksCommands(chat))
             await commands.First(c => c.Title == chosen).Run();
     }
 
     internal void CommandMenu(Control target)
     {
         if (LiveBlocksCommands(_current)) return;
+        if (_current.Codex is { } codex)
+        {
+            Ui.Menu(target, [("/codex", () => Run(() => StopCodexAsync(codex)))]);
+            return;
+        }
         var commands = new List<(string, Action)>();
         foreach (var name in new[] { "new", "model", "local", "goal", "projects", "skills", "memory", "learn", "undo", "status", "compress", "branch", "cron", "kanban", "help" })
         {
@@ -184,6 +198,8 @@ public sealed partial class MainWindow
             commands.Add(("/" + name, () => Run(() => SlashAsync(_current, "/" + name))));
         }
         if (!_current.Remote) commands.Add(("Pause or resume work…", () => Run(ManageDispatchAsync)));
+        if (!_current.Remote && !_current.ApiManaged && !_current.RunsLocalModel)
+            commands.Add(("/codex", () => Run(ManageCodexAsync)));
         if (_current.NeedsRecovery)
             commands.Add(("/discard", () => Run(() => ReviewDiscardAsync(_current, _current.Draft == "/" ? "/" : null))));
         if (!_current.Remote) commands.Add(("/autoprune", () => Run(() => RetentionAsync(_current, _current.Draft == "/" ? "/" : null))));
@@ -214,6 +230,11 @@ public sealed partial class MainWindow
 
     private async Task<bool> SlashAsync(ChatViewModel chat, string text)
     {
+        if (Matches(text.AsSpan().TrimStart(), "/codex"))
+        {
+            await CodexCommandAsync(chat, text);
+            return true;
+        }
         if (CommandHelp.IsHelp(text) || CommandHelp.Migration(text, GuideSurface(chat)) != null)
         {
             await GuideCommandAsync(chat, text, fromDraft: false);

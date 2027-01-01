@@ -23,6 +23,7 @@ public sealed partial class MainWindow
         RequireStoppedApi();
         if (_settingsOpen) return false;
         bool openLocal = false;
+        bool openCodex = false;
         _settingsOpen = true;
         try
         {
@@ -160,7 +161,10 @@ public sealed partial class MainWindow
             form.Add(Ui.Field("Base URL", url, "Chat history and provider credentials are sent to this address."));
             form.Add(Ui.Field("Model", Ui.Columns(model, load, "*,Auto")));
             if (_gateway == null)
+            {
                 form.Add(Ui.Button(LocalModelAction, (_, _) => { openLocal = true; sheet.Close(false); }, "outline"));
+                form.Add(Ui.Button(CodexAction, (_, _) => { openCodex = true; sheet.Close(false); }, "outline"));
+            }
             form.Add(PortalOptions(sheet, url, () =>
             {
                 preset.SelectedIndex = ProviderPreset.All.ToList().FindIndex(p => p.Name == "Nous");
@@ -246,6 +250,7 @@ public sealed partial class MainWindow
             ApplyLook(_host.Settings);
         }
         if (openLocal && !_closing) await ManageLocalModelAsync();
+        if (openCodex && !_closing) await ManageCodexAsync();
         return false;
     }
 
@@ -297,6 +302,7 @@ public sealed partial class MainWindow
 
     internal async Task ChooseModelAsync()
     {
+        if (_current.Codex != null) { await ManageCodexAsync(); return; }
         if (_current.RunsLocalModel) { await ManageLocalModelAsync(); return; }
         if (_current.ApiManaged) throw new InvalidOperationException("Start a private branch before changing models.");
         if (_current.IsGroup) return;
@@ -363,6 +369,9 @@ public sealed partial class MainWindow
         if (!confirm) sheet.Form.Children.Add(noModel);
         sheet.Form.Children.Add(defaults);
         bool configure = false;
+        bool codex = false;
+        if (!confirm)
+            sheet.Form.Children.Add(Ui.Button(CodexAction, (_, _) => { codex = true; sheet.Close(false); }, "outline"));
         sheet.Actions.Children.Insert(0, Ui.Button("Provider settings", (_, _) => { configure = true; sheet.Close(false); }, "flat"));
         sheet.Save = () =>
         {
@@ -382,6 +391,7 @@ public sealed partial class MainWindow
         await sheet.OpenAsync(this, name, _lifetime.Token);
         if (favorite != null) await SessionModelAsync(chat, favorite: favorite);
         else if (configure) await SettingsAsync();
+        else if (codex) await ManageCodexAsync();
     }
 
     internal void PermissionsMenu(Control target) => Ui.Menu(target,

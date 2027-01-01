@@ -3,6 +3,7 @@
     <InternalsVisibleTo Include="Hermes.A2A" />
     <InternalsVisibleTo Include="Hermes.Application" />
     <InternalsVisibleTo Include="Hermes.Board" />
+    <InternalsVisibleTo Include="Hermes.Codex" />
     <InternalsVisibleTo Include="Hermes.Messaging" />
     <InternalsVisibleTo Include="Hermes.Routines" />
     <InternalsVisibleTo Include="Hermes.Server" />

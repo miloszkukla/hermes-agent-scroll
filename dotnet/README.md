@@ -20,6 +20,8 @@ Linux needs a graphical session for Avalonia, X11 or XWayland and the usual syst
 2. Select **Chat only** for a conversation without agent tools, or select **Project** and a permission mode to work with files. Review each proposed operation. A local shell command can use your user account’s filesystem and network privileges.
 3. Enter a message and press **Enter**. Try **Ctrl+K** for actions or type `/` to discover commands. For previous work, choose **Import a profile** or **Connect to Hermes**.
 
+On Linux, use `/codex` for a [separate Codex text chat](docs/Codex.md) with a trusted installed executable and profile-specific device sign-in. The [terminal commands](docs/TerminalCodex.md) use the same account. You can [check local compatibility offline](docs/Codex.md#check-compatibility-offline).
+
 Already have GGUF files? Type `/local` to [compare builds, keep a private copy](docs/ModelCatalog.md), [assemble a split set](docs/DesktopModelAssembly.md) or [inspect size and memory requirements](docs/Desktop.md#local-gguf-files). On Linux you can also review a trusted `llama-server` executable and launch a private text chat. The [terminal instructions](docs/LocalTerminal.md) cover the same workflow.
 
 For terminal use, replace `MODEL_ID` with an installed model. The commands below assume a Linux package and an existing Ollama server.
@@ -83,7 +85,7 @@ To hold new work while inspecting the agent, use the [desktop pause control](doc
 | Pick up where you left off | [Reopen tabs and undo an archive](docs/TabRecovery.md) · [Unread replies](docs/Unread.md) · [Reuse a question](docs/InputHistory.md) · [Recover a file version](docs/FileRecovery.md) |
 | Work across chats | [Quote a message](docs/ReplyContext.md) · [Quick reactions](docs/Reactions.md) · [Review waiting requests](docs/PendingRequests.md) · [Look up a command](docs/CommandHelp.md) |
 | Customize your desktop | [Reading settings](docs/ReadingSettings.md) · [Chat and project colors](docs/ChatColors.md) · [Favorite models](docs/FavoriteModels.md) · [Show or hide models](docs/ModelVisibility.md) |
-| Choose inference and manage context | [Model protocols](src/Hermes.Runtime/README.md) · [Nous Portal](docs/Portal.md) · [Fallback models](docs/Fallbacks.md) · [Context](docs/Context.md) · [Usage and cost estimates](docs/Usage.md) |
+| Choose inference and manage context | [Model protocols](src/Hermes.Runtime/README.md) · [Codex](docs/Codex.md) · [Nous Portal](docs/Portal.md) · [Fallback models](docs/Fallbacks.md) · [Context](docs/Context.md) · [Usage and cost estimates](docs/Usage.md) |
 | Work with long-running conversations | [Recovery after a gateway restart](docs/GatewayDiscard.md) · [Goals and loops](docs/Goals.md) · [Parallel work](docs/Subagents.md) · [Independent reviews](docs/TerminalBackground.md) · [Mixture of Agents](docs/Mixture.md) · [Recall](docs/History.md) · [Memory and skill review](docs/Learning.md) · [Skill bundles](docs/SkillBundles.md) · [Skill curator](docs/Curator.md) · [Star Map](docs/Starmap.md) · [Trajectories](docs/Trajectories.md) |
 | Manage a private turn | [Model and reasoning](docs/ModelOptions.md) · [Input during replies](docs/BusyInput.md) · [Chat usage and context](docs/SessionReports.md) · [Tool groups](docs/ToolControls.md) · [Progress and focus](docs/ToolProgress.md) |
 | Choose processing speed | [Speed and possible charges](docs/FastMode.md) · [Service tier accounting](docs/FastAccounting.md) |

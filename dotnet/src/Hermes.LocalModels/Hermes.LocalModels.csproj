@@ -3,6 +3,7 @@
     <InternalsVisibleTo Include="Hermes.LocalModels.Tests" />
     <InternalsVisibleTo Include="Hermes.LocalModels.Fixture" />
     <InternalsVisibleTo Include="Hermes.Application" />
+    <InternalsVisibleTo Include="Hermes.Codex" />
     <InternalsVisibleTo Include="Hermes.Application.Tests" />
     <ProjectReference Include="../Hermes.Core/Hermes.Core.csproj" />
     <EmbeddedResource Include="catalog.json" LogicalName="Hermes.LocalModels.catalog.json" />

@@ -126,16 +126,16 @@ public sealed partial class ChatView : UserControl
         Greeting.FontSize = Bounds.Width < 510 ? 23 : 31;
         Composer.MaxHeight = Bounds.Height < 560 ? 84 : 172;
         Composer.IsReadOnly = (_chat.BrowsingInput || _chat.HasReplyTarget) && (_chat.Busy || _chat.Submitting);
-        Composer.PlaceholderText = _chat.RunsLocalModel ? "Message your local model" :
+        Composer.PlaceholderText = _chat.Codex != null ? "Message Codex with text only" : _chat.RunsLocalModel ? "Message your local model" :
             _chat.IsGroup ? "Message the group, or use @name" : empty ? "Start with a goal" : "Message Hermes";
         ProjectButton.IsVisible = !_chat.Remote && Bounds.Width > 480;
         PermissionsButton.IsVisible = !_chat.Remote;
         bool command = MainWindow.IsOperatorCommand(_chat.Draft);
-        SteerButton.IsVisible = _chat.Busy && (_chat.CanSteer || command) && !_chat.IsGroup && !_chat.BrowsingInput;
+        SteerButton.IsVisible = _chat.Codex == null && _chat.Busy && (_chat.CanSteer || command) && !_chat.IsGroup && !_chat.BrowsingInput;
         SteerButton.Content = command ? "Run" : "Steer";
         ToolTip.SetTip(SteerButton, command ? "Run this command" : "Add this text to the active turn  ·  Ctrl+G");
         SteerButton.IsEnabled = !_chat.Submitting && !string.IsNullOrWhiteSpace(_chat.Draft) && (command || _chat.Files.Count == 0);
-        QueueButton.IsVisible = _chat.QueueLabel != null && !_chat.BrowsingInput && !_chat.HasReplyTarget;
+        QueueButton.IsVisible = _chat.Codex == null && _chat.QueueLabel != null && !_chat.BrowsingInput && !_chat.HasReplyTarget;
         SendButton.IsEnabled = !_chat.Busy && !_chat.Submitting && (_chat.CanPost || MainWindow.LiveCommand(_chat.Draft)) &&
             (_chat.BrowsingInput ? !_chat.WorkingElsewhere && !_chat.DraftConflict && !string.IsNullOrWhiteSpace(_chat.EditorText) :
                 !string.IsNullOrWhiteSpace(_chat.Draft) || _chat.Files.Count != 0);
@@ -258,7 +258,8 @@ public sealed partial class ChatView : UserControl
     private void Model(object? sender, RoutedEventArgs e) => Owner.Run(Owner.ChooseModelAsync);
     private void StopModel(object? sender, RoutedEventArgs e)
     {
-        if (_chat?.LocalModel is { } local) Owner.Run(() => Owner.StopModelAsync(local));
+        if (_chat?.Codex is { } codex) Owner.Run(() => Owner.StopCodexAsync(codex));
+        else if (_chat?.LocalModel is { } local) Owner.Run(() => Owner.StopModelAsync(local));
     }
     private void Connect(object? sender, RoutedEventArgs e) => Owner.Run(Owner.GatewayAsync);
     private void ImportProfile(object? sender, RoutedEventArgs e) => Owner.Run(Owner.ImportProfileAsync);

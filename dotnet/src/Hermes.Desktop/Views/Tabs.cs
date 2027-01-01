@@ -171,6 +171,8 @@ public sealed partial class MainWindow
         bool active = key == TabId.Of(_current);
         var host = _host;
         var gateway = _gateway;
+        if (key.Session != null && _ownedCodex is { } codex && codex.SessionId == key.Session &&
+            !await StopCodexAsync(codex)) return;
         if (active) await SaveDraftAsync(_current);
         if (_closing || host != _host || gateway != _gateway || _tabs.IndexOf(key) != index) return;
         RememberClosed(key, index);

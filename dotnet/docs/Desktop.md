@@ -47,6 +47,10 @@ Use [`/browser connect`](ReaderTransport.md) to keep up to eight public HTTPS pa
 
 Type `/fast` or choose **Processing speed** in the command center to [review an optional service tier](FastMode.md) for direct messages in the current private chat. A faster tier can increase provider charges. Select **Normal** or type `/fast off` to clear it.
 
+## Codex account and chat
+
+Type `/codex` in an idle private chat or use **Ctrl+K → Codex account and chat**. [Check requirements](Codex.md) and [sign in and open a fresh text chat](DesktopCodex.md) on Linux. Each launch requires your review. Close the thread to return to a saved transcript. Switching to your usual provider requires a separate decision about sharing that history.
+
 ## Local GGUF files
 
 Type `/local` in a chat on this device or choose **Settings → Model → Open a GGUF file**. On first use, the same action is under **Set up a model → Local server**. Use **Browse** to select a standalone model file and choose **Inspect file**. Inspection reads the GGUF metadata and tensor table. You can experiment with a smaller context and inspect again without starting an executable.

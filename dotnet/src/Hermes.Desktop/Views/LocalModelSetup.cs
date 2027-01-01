@@ -17,6 +17,8 @@ public sealed partial class MainWindow
 
     private void RequireStoppedModel()
     {
+        if (_ownedCodex != null || _openingCodex)
+            throw new InvalidOperationException("End the Codex chat before switching connections or agents. Use /codex to return.");
         if (_ownedModel != null || _openingModel)
             throw new InvalidOperationException("Stop the local model before switching connections or agents. Use /local to return to its chat.");
     }

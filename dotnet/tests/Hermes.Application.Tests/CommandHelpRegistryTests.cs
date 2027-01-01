@@ -102,6 +102,22 @@ public sealed class CommandHelpRegistryTests
     }
 
     [Fact]
+    public void IsolatedCodexIsReservedAndOnlySuggestedInPrivateClients()
+    {
+        Assert.Contains("codex", AgentHost.ReservedBundleCommands);
+        Assert.False(CommandHelp.Retired("/codex"));
+        Assert.Contains("Use /codex ", CommandHelp.Migration("/codex-runtime", HelpSurface.PrivateDesktop));
+        Assert.Contains("hermes-dotnet codex", CommandHelp.Migration("/codex_runtime", HelpSurface.PrivateTerminal));
+        Assert.Contains("hermes-dotnet codex", CommandHelp.Alternative("codex", HelpSurface.PrivateTerminal, false));
+        Assert.Null(CommandHelp.Alternative("/codex", HelpSurface.PrivateDesktop, true));
+        foreach (var surface in Enum.GetValues<HelpSurface>().Except([HelpSurface.PrivateDesktop, HelpSurface.PrivateTerminal]))
+        {
+            Assert.DoesNotContain("hermes-dotnet codex", CommandHelp.Alternative("/codex", surface, false));
+            Assert.DoesNotContain("Use /codex ", CommandHelp.Migration("/codex-runtime", surface));
+        }
+    }
+
+    [Fact]
     public void UnavailableNamesExplainTheLocalAlternativeOnlyForTheRightScope()
     {
         Assert.Contains("/settings", CommandHelp.Alternative("/config", HelpSurface.PrivateDesktop, false));

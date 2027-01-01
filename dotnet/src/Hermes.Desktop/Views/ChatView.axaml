@@ -113,7 +113,7 @@
                           ToolTip.Tip="Reply to this response" AutomationProperties.Name="Reply to this response">
                     <ic:SymbolIcon Symbol="ArrowReply" FontSize="15"/>
                   </Button>
-                  <Button Classes="compact" Click="Speak" ToolTip.Tip="Listen or save audio" AutomationProperties.Name="Listen or save audio">
+                  <Button Classes="compact" Click="Speak" IsVisible="{Binding CanSpeak}" ToolTip.Tip="Listen or save audio" AutomationProperties.Name="Listen or save audio">
                     <ic:SymbolIcon Symbol="Speaker2" FontSize="15"/>
                   </Button>
                   <Button Classes="compact" Click="Branch" IsVisible="{Binding CanBranch}" ToolTip.Tip="Branch from here" AutomationProperties.Name="Branch from here">
@@ -231,7 +231,7 @@
             <TextBlock Classes="signal" Text="{Binding LocalModelDetail}" TextTrimming="CharacterEllipsis" MaxLines="1"/>
             <TextBlock Text="{Binding Model}" ToolTip.Tip="{Binding Model}" TextTrimming="CharacterEllipsis" MaxLines="1"/>
           </StackPanel>
-          <Button Grid.Column="1" Classes="outline" Content="Stop model" VerticalAlignment="Center" Click="StopModel"/>
+          <Button Grid.Column="1" Classes="outline" Content="{Binding StopModelLabel}" VerticalAlignment="Center" Click="StopModel"/>
         </Grid>
       </Border>
       <Border IsVisible="{Binding HasGoal}" Background="{DynamicResource Surface}" Padding="14,9" CornerRadius="10">

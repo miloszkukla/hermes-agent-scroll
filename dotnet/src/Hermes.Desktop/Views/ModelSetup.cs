@@ -16,6 +16,7 @@ public sealed partial class MainWindow
         _settingsOpen = true;
         bool advanced = false;
         bool file = false;
+        bool codex = false;
         using var lifetime = CancellationTokenSource.CreateLinkedTokenSource(_lifetime.Token);
         var key = Ui.Input(null, "Temporary API key");
         key.PasswordChar = '●';
@@ -181,6 +182,8 @@ public sealed partial class MainWindow
             setup.Children.Add(Ui.Field("Model", Ui.Columns(model, load, "*,Auto")));
             setup.Children.Add(hint);
             setup.Children.Add(openFile);
+            if (_gateway == null)
+                setup.Children.Add(Ui.Button(CodexAction, (_, _) => { codex = true; sheet.Close(false); }, "outline"));
             sheet.Form.Children.Add(introduction);
             sheet.Form.Children.Add(setup);
             sheet.Actions.Children.Insert(0, Ui.Button("All settings", (_, _) => { advanced = true; sheet.Close(false); }, "flat"));
@@ -203,6 +206,7 @@ public sealed partial class MainWindow
         }
         if (advanced && !_closing) await SettingsAsync();
         if (file && !_closing) await ManageLocalModelAsync();
+        if (codex && !_closing) await ManageCodexAsync();
     }
 
     private static string ModelListError(Exception ex, bool local) => ex switch

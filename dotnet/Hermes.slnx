@@ -7,6 +7,7 @@
     <Project Path="src/Hermes.Board/Hermes.Board.csproj" />
     <Project Path="src/Hermes.Cli/Hermes.Cli.csproj" />
     <Project Path="src/Hermes.Code/Hermes.Code.csproj" />
+    <Project Path="src/Hermes.Codex/Hermes.Codex.csproj" />
     <Project Path="src/Hermes.Context/Hermes.Context.csproj" />
     <Project Path="src/Hermes.Core/Hermes.Core.csproj" />
     <Project Path="src/Hermes.Desktop/Hermes.Desktop.csproj" />
@@ -39,6 +40,7 @@
     <Project Path="tests/Hermes.Board.Tests/Hermes.Board.Tests.csproj" />
     <Project Path="tests/Hermes.Cli.Tests/Hermes.Cli.Tests.csproj" />
     <Project Path="tests/Hermes.Code.Tests/Hermes.Code.Tests.csproj" />
+    <Project Path="tests/Hermes.Codex.Tests/Hermes.Codex.Tests.csproj" />
     <Project Path="tests/Hermes.Context.Tests/Hermes.Context.Tests.csproj" />
     <Project Path="tests/Hermes.Desktop.Tests/Hermes.Desktop.Tests.csproj" />
     <Project Path="tests/Hermes.Gateway.Tests/Hermes.Gateway.Tests.csproj" />

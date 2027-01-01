@@ -84,14 +84,16 @@ public sealed partial class MainWindow
                 if (choice != null) host.Sessions.Open(choice);
                 var info = snapshot.Session;
                 var local = _ownedModel?.SessionId == id ? _ownedModel : null;
+                var codex = _ownedCodex?.SessionId == id ? _ownedCodex : null;
                 chat = new ChatViewModel
                 {
-                    Id = id, Title = info.Title, Model = info.Model ?? host.Settings.Model, Workspace = info.Workspace,
+                    Id = id, Title = info.Title, Model = codex?.Model ?? info.Model ?? host.Settings.Model, Workspace = info.Workspace,
                     ApiManaged = info.ApiManaged, CanPost = !info.ApiManaged,
                     Goal = info.ApiManaged ? null : host.CurrentGoal(id),
                     Loop = info.ApiManaged ? null : host.CurrentLoop(id),
                     LocalModel = local,
-                    NeedsProviderReview = local == null && !info.ApiManaged && host.ReviewProvider(id).NeedsConfirmation,
+                    Codex = codex,
+                    NeedsProviderReview = local == null && codex == null && !info.ApiManaged && host.ReviewProvider(id).NeedsConfirmation,
                     Draft = info.Draft, Archived = info.Archived, InputTokens = info.InputTokens, OutputTokens = info.OutputTokens
                 };
                 if (old != null)
@@ -117,13 +119,19 @@ public sealed partial class MainWindow
         await RefreshAsync();
     }
 
-    internal Task SendAsync() => _current.Recalling is { } recall
+    internal Task SendAsync() => _current.Codex is { } codex ? SendCodexTextAsync(_current, codex) : _current.Recalling is { } recall
         ? SendRecalledAsync(_current, recall) : SendComposerAsync();
 
     private async Task SendComposerAsync(bool expandReferences = true, string? payload = null, bool direct = true)
     {
         var chat = _current;
         if (chat.BrowsingInput) return;
+        if (chat.Codex != null || (payload != null || !direct || !expandReferences) &&
+            Matches((payload ?? chat.Draft).AsSpan().TrimStart(), "/codex"))
+        {
+            chat.Warning = CodexInputHint;
+            return;
+        }
         if (chat.ReplyTarget is { } reply)
         {
             await SendReplyAsync(chat, reply, payload == null && direct && expandReferences);
@@ -294,12 +302,13 @@ public sealed partial class MainWindow
         QueueClaim? queued, Preferences? settings, CancellationToken token, SessionGoal? goal = null, int? additionalTurns = null,
         SessionLoop? loop = null, ReviewedWorkspaceInput? workspaceInput = null, LiveReplyShare? share = null,
         FastSelection? fast = null, BrowserConnection? browser = null, ReasoningSelection? reasoning = null,
-        RecalledInput? recall = null, ReplySelection? reply = null)
+        RecalledInput? recall = null, ReplySelection? reply = null, ICodexChat? codex = null)
     {
+        if (chat.Codex != codex) throw new InvalidOperationException(CodexInputHint);
         var host = _host;
         var id = chat.Id!;
         var local = chat.LocalModel;
-        using var steering = local == null && goal == null && loop == null && browser == null && recall == null && reply == null ? new TurnSteering() : null;
+        using var steering = codex == null && local == null && goal == null && loop == null && browser == null && recall == null && reply == null ? new TurnSteering() : null;
         chat.Steering = steering;
         var busy = steering != null && share == null && BusyMode(chat) is not BusyInputMode.Default and var mode
             ? new BusyInputTurn(steering, mode) : null;
@@ -415,6 +424,14 @@ public sealed partial class MainWindow
         timer.Start();
         try
         {
+            if (codex != null)
+            {
+                if (_ownedCodex != codex || codex.SessionId != id || input == null || originalDraft == null)
+                    throw new InvalidOperationException(CodexInputHint);
+                var textOnly = new TurnCallbacks(pending.Enqueue, pending.Enqueue, Usage: pending.Enqueue);
+                await Task.Run(() => codex.SendAsync(input.Content, textOnly, token), token);
+                return false;
+            }
             var callbacks = new TurnCallbacks(pending.Enqueue, pending.Enqueue,
                 (request, token) => Prompt(() => ApproveAsync(chat, request, token, owner)),
                 (question, token) => Prompt(() => AskAsync(chat, question, token, owner)), pending.Enqueue,
@@ -485,6 +502,7 @@ public sealed partial class MainWindow
         {
             _current.QueuePermit = null;
             _current.Turn?.Cancel();
+            if (_current.Codex is { } codex) await ReleaseCodexAsync(codex, false);
         }
     }
 
@@ -545,7 +563,7 @@ public sealed partial class MainWindow
             actions.Add(("Export JSON backup", () => Run(() => ExportAsync(id, true))));
             if (id == _current.Id && _host.Checkpoints(id).Count > 0)
                 actions.Add(("File checkpoints", () => Run(() => CheckpointsAsync(false))));
-            if (_ownedModel?.SessionId != id && _open.GetValueOrDefault(id) is not ({ Busy: true } or { WorkingElsewhere: true }))
+            if (_ownedModel?.SessionId != id && _ownedCodex?.SessionId != id && _open.GetValueOrDefault(id) is not ({ Busy: true } or { WorkingElsewhere: true }))
             {
                 var owner = _host;
                 if (!row.Archived && !row.ApiManaged)

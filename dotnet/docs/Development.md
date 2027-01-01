@@ -1,6 +1,6 @@
 # Working on the C# port
 
-Open `Hermes.slnx` with a .NET 11 SDK. The solution contains 30 application and library projects, 28 test projects and three executable process fixtures. Shared build settings live in `Directory.Build.props`. See the [build instructions](../README.md#build-and-test) and [verification guide](Verification.md).
+Open `Hermes.slnx` with a .NET 11 SDK. The solution contains 31 application and library projects, 29 test projects and three executable process fixtures. Shared build settings live in `Directory.Build.props`. See the [build instructions](../README.md#build-and-test) and [verification guide](Verification.md).
 
 ## Trace a message
 
@@ -23,6 +23,7 @@ All paths below are relative to `src/`.
 | Earlier messages | `Hermes.Storage/TranscriptPages.cs`, `Hermes.Gateway/GatewayTranscript.cs`, `Hermes.Desktop/Views/TranscriptNavigation.cs` | Stable cursors, profile scope, body limits, read position and in-flight deltas |
 | Local workspace references | `Hermes.Application/WorkspaceReferences.cs`, `ReviewedWorkspaceInput.cs`, `Hermes.Desktop/Views/WorkspaceInputs.cs` | Immutable preview, canceled review, typed input, queue and retry |
 | Multi-turn tasks | `Hermes.Application/Automation.cs`, `Goals.cs`, `ChatLoops.cs`, `GoalJudge.cs`, `Hermes.Storage/GoalRuns.cs`, `LoopRuns.cs` | Ownership, cancellation, precharge, report evaluation and crash recovery |
+| [Codex chats](Codex.md) | `Hermes.Codex`, `Hermes.Application/CodexChat.cs`, `Hermes.Desktop/Views/CodexSetup.cs` and `Hermes.Cli/CodexCommands.cs` | Profile ownership, executable and process checks, ephemeral identity, isolation, correlated final replies and unknown usage |
 | Local CPU model | `Hermes.LocalModels`, `Hermes.Application/LocalModels.cs`, `Hermes.Desktop/Views/LocalModelSetup.cs` and `Hermes.Cli/LocalModelCommands.cs` | Bounded GGUF parsing, available memory, approval changes, process ownership, authenticated readiness, fail-closed routing and cleanup. |
 | Provider or model protocol | `Hermes.Runtime/IChatProvider.cs`, `HttpChatProvider.cs`, `ProviderRequest.cs` and `ProviderResponse.cs` | Streaming boundaries, fragmented tool arguments, usage, cancellation, error redaction and fallback before first output |
 | Tool | `Hermes.Core/Contracts.cs`, `Hermes.Tools/WorkspaceTools.cs`, `Hermes.Application/Toolsets.cs` and `TurnTools.cs` | Allowed and denied modes, absent approval callbacks, invalid arguments, direct and deferred calls |
@@ -36,6 +37,8 @@ To extend a tool, check how the catalog is constructed and how a call is execute
 ## Fast iteration
 
 Use the [Linux client lifetime check](ClientLifetimes.md) to reproduce an operator using a second runtime directory, verify cross-client stop and recover interrupted operations after process death. It creates disposable profiles and uses local fixtures.
+
+On Linux with a trusted static Codex binary and bubblewrap, [check the isolated app-server handshake offline](Codex.md#check-compatibility-offline) before trying a real account. The regular tests use synthetic fixtures.
 
 On Linux with the util-linux `script` command, use `dotnet run --file scripts/CheckGoalRecovery.cs -- PATH_TO_HERMES_CLI` to stop a disposable client during an approved tool and during a goal evaluation. The harness uses a local model fixture. It checks that status and restart do not replay work, then verifies a new approval for resume.
 

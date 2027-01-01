@@ -262,6 +262,7 @@ public sealed partial class SessionStore : IDisposable
             else if (lostProof) DisableRetention(tx);
             MixtureSchema(tx);
             ServiceTierSchema(tx);
+            CodexReceiptSchema(tx);
             UnreadSchema(tx);
             ReactionSchema(tx);
         });

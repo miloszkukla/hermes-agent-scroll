@@ -120,13 +120,14 @@ public sealed partial class SessionStore
 
             var (unknown, routes) = MixtureUsage(tx, from, through, countsOnly || sessionId != null, sessionId);
             var (tierUnknown, tiers) = TierUsage(tx, from, through, countsOnly, sessionId);
+            var codexUnknown = UnknownCodexUsage(tx, from, through, sessionId);
             return new UsageReport(total.Totals, undated.Totals, total.Requests,
                 days.OrderByDescending(pair => pair.Key)
                     .Select(pair => new DailyUsage(pair.Key, pair.Value.Totals, pair.Value.Requests)).ToArray(),
                 models.Select(pair => new ModelUsage(pair.Key.Length == 0 ? null : pair.Key, pair.Value.Totals, pair.Value.Requests))
                     .OrderByDescending(item => Combined(item.Totals)).ThenBy(item => item.Model, StringComparer.Ordinal).ToArray(),
                 sessions.OrderByDescending(item => Combined(item.Totals)).ThenBy(item => item.Id, StringComparer.Ordinal).ToArray())
-                { UnknownUsageRequests = checked(unknown + tierUnknown), MixtureRoutes = routes, ServiceTiers = tiers };
+                { UnknownUsageRequests = checked(unknown + tierUnknown + codexUnknown), MixtureRoutes = routes, ServiceTiers = tiers };
         }
     }
 

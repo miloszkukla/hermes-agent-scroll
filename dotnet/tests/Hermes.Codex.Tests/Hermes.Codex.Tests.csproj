@@ -1,0 +1,5 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <ItemGroup>
+    <ProjectReference Include="../../src/Hermes.Codex/Hermes.Codex.csproj" />
+  </ItemGroup>
+</Project>

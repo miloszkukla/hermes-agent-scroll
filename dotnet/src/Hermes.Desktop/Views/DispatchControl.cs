@@ -59,7 +59,7 @@ public sealed partial class MainWindow
         if (LiveReplyShare.ContainsInvitation(text)) return true;
         var line = text.AsSpan().Trim();
         if (line.Length < 2 || line[0] != '/') return false;
-        if (Matches(line, "/browser")) return true;
+        if (Matches(line, "/browser") || Matches(line, "/codex")) return true;
         if (FileRecoveryCommand.Matches(line)) return true;
         return Matches(line, "/busy") || Matches(line, "/pause") || Matches(line, "/agents") || Matches(line, "/tasks") ||
             Matches(line, "/btw") || Matches(line, "/diff") || Matches(line, "/plan") || Matches(line, "/init") ||
@@ -78,6 +78,7 @@ public sealed partial class MainWindow
         Matches(line, "/bg") || Matches(line, "/background") || Matches(line, "/review");
 
     private static bool SideDraft(string draft) =>
+        Matches(draft.AsSpan().TrimStart(), "/codex") ||
         FileRecoveryCommand.Matches(draft) ||
         Matches(draft.AsSpan().TrimStart(), "/browser") ||
         Matches(draft.AsSpan().TrimStart(), "/busy") ||
@@ -105,6 +106,7 @@ public sealed partial class MainWindow
             chat.Warning = LiveInputHint;
             return Task.CompletedTask;
         }
+        if (Matches(text, "/codex")) return CodexCommandAsync(chat, text);
         if (Matches(text, "/browser")) return BrowserAsync(chat, chat.Draft);
         if (chat.HasBrowser && !ReaderControl(text))
         {
