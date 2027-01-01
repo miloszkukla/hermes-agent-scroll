@@ -31,6 +31,7 @@ public sealed partial class ChatItem : ObservableObject
 {
     public ChatMessage Source { get; }
     public bool IsUser => Source.Role == "user";
+    [ObservableProperty] public partial bool Interrupted { get; set; }
     public bool IsAutomaticPrompt => IsUser && StandingGoalPrompt.IsAutomatic(Source.Content);
     public bool HasWorkspaceContext => IsUser && !IsAutomaticPrompt && AttachedContext.IsExpanded(Source.Content) &&
         WorkspaceReferences.HasReferences(AttachedContext.Original(Source.Content));
@@ -120,6 +121,9 @@ public sealed partial class ChatViewModel : ObservableObject
     public TurnSteering? Steering { get; set; }
     public Task<ChatMessage?>? FollowUp { get; set; }
     public IReadOnlyList<GatewayPending> Pending { get; set; } = [];
+    internal (GatewayClient Owner, GatewayDiscardReview Review)? UnconfirmedDiscard { get; set; }
+    internal bool NeedsRecovery => Remote && !IsGroup &&
+        (UnconfirmedDiscard != null || Pending.Any(row => row.Status == "unknown"));
     internal GatewayTodoState? RemotePlan { get; set; }
     public bool QueueHeld { get; set; }
     internal IReadOnlyList<QueuedInput> LocalQueue { get; set; } = [];

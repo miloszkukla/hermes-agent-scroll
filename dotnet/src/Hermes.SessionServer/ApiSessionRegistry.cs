@@ -60,9 +60,21 @@ public sealed partial class ApiSessionRegistry : IDisposable
                     submission_id TEXT NOT NULL, signature TEXT NOT NULL, epoch INTEGER NOT NULL,
                     status TEXT NOT NULL, outcome TEXT, generation INTEGER, UNIQUE(session_id,submission_id)
                 );
+                CREATE INDEX IF NOT EXISTS unresolved_admissions ON admissions(session_id,seq)
+                    WHERE status IN ('started','unknown');
                 CREATE TABLE IF NOT EXISTS steer_evidence(
                     admission_id TEXT PRIMARY KEY REFERENCES admissions(id) ON DELETE CASCADE,
                     evidence TEXT NOT NULL
+                );
+                CREATE TABLE IF NOT EXISTS execution_roots(
+                    session_id TEXT NOT NULL REFERENCES api_sessions(id) ON DELETE CASCADE,
+                    generation INTEGER NOT NULL, admission_id TEXT NOT NULL UNIQUE REFERENCES admissions(id) ON DELETE CASCADE,
+                    created INTEGER NOT NULL, boundary INTEGER NOT NULL, prompt_hash TEXT NOT NULL,
+                    PRIMARY KEY(session_id,generation)
+                );
+                CREATE TABLE IF NOT EXISTS resolved_admissions(
+                    admission_id TEXT PRIMARY KEY REFERENCES admissions(id) ON DELETE CASCADE,
+                    generation INTEGER NOT NULL, proof TEXT NOT NULL, outcome TEXT NOT NULL
                 );
                 CREATE TABLE IF NOT EXISTS input_rows(
                     session_id TEXT NOT NULL REFERENCES api_sessions(id) ON DELETE CASCADE,
@@ -110,6 +122,7 @@ public sealed partial class ApiSessionRegistry : IDisposable
             Epoch = result.GetInt64(1);
             result.Close();
             RecoverRewinds();
+            RecoverDiscards();
         }
         catch
         {
@@ -246,6 +259,7 @@ public sealed partial class ApiSessionRegistry : IDisposable
         lock (Gate)
         {
             var parent = Get(id) ?? throw new KeyNotFoundException();
+            RequireHttpDispatch(id);
             var child = _host.Store.BranchApi(id, parent.Workspace, title, through);
             return Add(child, State(id).Source);
         }
@@ -259,7 +273,7 @@ public sealed partial class ApiSessionRegistry : IDisposable
     {
         if (!Owns(id)) throw new KeyNotFoundException();
         using var query = Command("""
-            SELECT 1 FROM admissions WHERE session_id=$id AND status IN ('started','queued')
+            SELECT 1 FROM admissions WHERE session_id=$id AND status IN ('started','queued','unknown')
                 AND NOT ($deleting AND status='queued' AND EXISTS(SELECT 1 FROM held_inputs WHERE admission_id=admissions.id))
                 LIMIT 1
             """, ("id", id), ("deleting", deleting));
@@ -286,6 +300,7 @@ public sealed partial class ApiSessionRegistry : IDisposable
         {
             if (lease is not TurnLease active || !active.Owns(this, id) || Get(id) is not { Archived: false, Workspace: null })
                 throw new InvalidOperationException("The HTTP session is no longer available.");
+            RequireHttpDispatch(id);
             NextGeneration(id);
             Changed?.Invoke(id);
         }

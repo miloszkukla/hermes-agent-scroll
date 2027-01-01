@@ -18,7 +18,13 @@ public sealed partial class CliApplication
     private async Task<int> GatewayAsync(CancellationToken token)
     {
         await using var client = new GatewayClient();
-        var action = _args.Command == "gateway" ? _args.Action : "chat";
+        var action = _args.Command == "gateway" || _args.GatewayDiscard ? _args.Action : "chat";
+        if (_args.GatewayDiscard)
+        {
+            if (LocalTerminal) UseEditor(gateway: true);
+            if (!CanReviewDiscard)
+                throw new ArgumentException("Use an attended terminal with paste protection to review lost turns.");
+        }
         if (_args.GatewayActivity)
             ValidateGatewayActivity();
         if (action == "context")
@@ -61,6 +67,8 @@ public sealed partial class CliApplication
                 throw new ArgumentException("Choose --executable or a native API origin.");
             if (executable == null && !_args.Has("origin") && !_args.Has("port"))
                 executable = _host.Settings.GatewayExecutable;
+            if (_args.GatewayDiscard && _args.Has("gateway-profile") && string.IsNullOrWhiteSpace(executable))
+                throw new ArgumentException("Select the gateway profile through an executable or SSH.");
             if (!string.IsNullOrWhiteSpace(executable))
             {
                 string? profile = _args.Get("gateway-profile") ?? _host.Settings.GatewayProfile;
@@ -82,10 +90,13 @@ public sealed partial class CliApplication
                 return Print(sessions, string.Join('\n', sessions.Select(s => $"{s.Id}  {s.Title}")));
             case "context":
                 return await GatewayContextAsync(client, _args.At(2)!, token);
+            case "discard" when _args.GatewayDiscard:
+                var mount = await client.ResumeSummaryAsync(_args.At(2)!, token);
+                return await GatewayDiscardAsync(client, new ConnectedQueue(mount), _args.Get("admission")!, token);
             case "show" or "history":
                 var saved = await client.ResumeAsync(_args.Require(2, "Supply the session ID."), token);
                 var rows = saved.Messages.Where(m => m.Role is "user" or "assistant" or "tool").ToArray();
-                return Print(rows.Select(m => new { m.Role, m.Content }), string.Join('\n', rows.Select(Display)));
+                return Print(rows.Select(m => new { m.Role, m.Content }), string.Join('\n', rows.Select(m => DisplayGateway(saved, m))));
             case "" or "chat":
                 var (text, files) = request ?? await GatewayInputAsync(token);
                 return await GatewayChatAsync(client, text, files, token);
@@ -118,7 +129,14 @@ public sealed partial class CliApplication
         var snapshot = await StartGatewayChatAsync(client, text != null || files.Count > 0, token);
         var queue = new ConnectedQueue(snapshot);
         if (queue.Busy && (!Interactive || !LocalTerminal || text != null))
+        {
+            if (snapshot.Pending.Any(row => row.Status == "unknown"))
+            {
+                ShowUnknownAdmissions(snapshot.Pending, TerminalSecrets(), interactive: false);
+                return 3;
+            }
             throw new InvalidOperationException("The selected conversation is busy. Resume after the current turn finishes.");
+        }
         if (Interactive)
         {
             GatewayChatHeading(snapshot, queue);
@@ -134,6 +152,16 @@ public sealed partial class CliApplication
                 bool pasted = _editor?.LiteralInput == true;
                 if (text == null || !pasted && text.Trim() is "/quit" or "/exit")
                     break;
+                if (!pasted && SplitCommand(text) is ("/discard", var admission))
+                {
+                    if (!LocalTerminal) throw new ArgumentException(DiscardRefusal);
+                    if (text.Any(c => UnsafePreviewCharacter(c) || char.IsControl(c)) || questions.Ready != null)
+                        diagnostics.WriteLine("Type /discard ADMISSION_ID on one line after any side tasks finish.");
+                    else
+                        await GatewayDiscardAsync(client, queue, admission, token);
+                    text = null;
+                    continue;
+                }
                 if (WriteControlReason(text) is { } refusal)
                 {
                     diagnostics.WriteLine(refusal);
@@ -264,6 +292,7 @@ public sealed partial class CliApplication
                 {
                     output.WriteLine("Type a message, /context, /activity, /controls, /agents or /quit. Use gateway list and --resume ID to change conversations.");
                     output.WriteLine(QueueCommand.Help);
+                    output.WriteLine("/discard ADMISSION_ID   Review a lost gateway turn and its whole generation without replay.");
                     output.WriteLine(BackgroundCommand.Usage);
                     output.WriteLine(SessionHelp);
                     output.WriteLine(ResumeUsage);

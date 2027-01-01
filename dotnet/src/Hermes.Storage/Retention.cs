@@ -44,6 +44,8 @@ public sealed partial class SessionStore
             AND NOT EXISTS(SELECT 1 FROM session_goals WHERE session_id=s.id)
             AND NOT EXISTS(SELECT 1 FROM session_loops WHERE session_id=s.id)
             AND NOT EXISTS(SELECT 1 FROM worker_outcomes WHERE session_id=s.id)
+            AND NOT EXISTS(SELECT 1 FROM mixture_runs WHERE session_id=s.id)
+            AND NOT EXISTS(SELECT 1 FROM messages m JOIN mixture_prompts p ON p.message_id=m.id WHERE m.session_id=s.id)
             AND NOT EXISTS(SELECT 1 FROM side_jobs WHERE session_id=s.id)
             AND NOT EXISTS(SELECT 1 FROM side_executions WHERE session_id=s.id)
             AND NOT EXISTS(SELECT 1 FROM library_inbox WHERE session_id=s.id)

@@ -1,4 +1,5 @@
 using Hermes.Application;
+using Hermes.Core;
 using Hermes.Gateway;
 
 namespace Hermes.Cli;
@@ -38,6 +39,10 @@ public sealed partial class CliApplication
         return await client.CreateAsync(_args.Get("workspace"), _args.Get("model"), cancellationToken: token, source: "cli");
     }
 
+    private static string DisplayGateway(GatewaySnapshot snapshot, ChatMessage row) =>
+        row.Role == "user" && row.Sequence > 0 && snapshot.InterruptedSequences.Contains(row.Sequence)
+            ? "[interrupted] " + Display(row) : Display(row);
+
     private void GatewayChatHeading(GatewaySnapshot snapshot, ConnectedQueue queue)
     {
         string[] secrets = TerminalSecrets();
@@ -45,7 +50,8 @@ public sealed partial class CliApplication
             $"{TerminalText.Visible(snapshot.Id, secrets, 256)}   /agents for workers   /quit to exit");
         if (queue.Busy) diagnostics.WriteLine("This chat is active or has pending work. Review /q before taking action.");
         foreach (var row in snapshot.Messages.Where(m => m.Role is "assistant" or "user" or "tool"))
-            output.WriteLine(Clean(Display(row)));
+            output.WriteLine(Clean(DisplayGateway(snapshot, row)));
+        ShowUnknownAdmissions(snapshot.Pending, secrets);
     }
 
     private async Task<GatewaySnapshot?> ResumeGatewayChatAsync(GatewayClient client, string action, string argument,

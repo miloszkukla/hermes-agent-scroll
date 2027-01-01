@@ -14,11 +14,11 @@ public sealed partial class CliApplication
         if (Interactive && terminal && ReferenceEquals(input, Console.In) && ReferenceEquals(diagnostics, Console.Error)
             && TerminalEditor.Supported)
         {
-            string[] commands = _args.Command is "bundles" or "curator" or "autoprune" ? [] : _args.Command == "local" ? LocalChatCommands :
+            string[] commands = _args.Command is "bundles" or "curator" or "autoprune" or "moa" or "worktree" ? [] : _args.Command == "local" ? LocalChatCommands :
                 gateway ? ["/help", "/context", "/ctx", "/activity", "/plan", "/controls", "/agents", "/tasks", "/btw",
                     "/bg", "/background", "/review", "/prompt", "/compose",
                     "/new", "/reset", "/clear", "/resume", "/continue", "/title", "/rename", "/branch", "/fork",
-                    "/queue", "/q", "/steer", "/s", "/stop", "/quit", "/exit"] :
+                    "/queue", "/q", "/steer", "/s", "/stop", "/discard", "/quit", "/exit"] :
                 SlashHelp.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries)
                     .Where(s => s.StartsWith('/')).Concat(SkillCommands().Keys).Distinct().ToArray();
             _editor = new TerminalEditor(diagnostics, commands)
@@ -44,6 +44,7 @@ public sealed partial class CliApplication
         public string[]? SeenQueue;
         public IReadOnlyList<RoutineSuggestion>? DisplayedSuggestions;
         public bool QueueHeld;
+        public MixtureDraft? Mixture;
         public RewindEdit? Rewind;
         public string? Model;
         public List<ChatAttachment> Files { get; } = [];
@@ -232,7 +233,7 @@ public sealed partial class CliApplication
                         continue;
                     }
                     // A stored prompt can start with a command. An editor submission is always message text.
-                    if (_editor != null || !question.StartsWith('/'))
+                    if (chat.Rewind.Mixture || _editor != null || !question.StartsWith('/'))
                     {
                         await SubmitEditAsync(chat, question, token);
                         continue;
@@ -241,6 +242,8 @@ public sealed partial class CliApplication
                 }
                 bool controls = typed && _editor?.LiteralInput != true;
                 if (!controls) GuardWriteControl(question);
+                if (chat.Mixture != null && (!controls || !AllowedWhileMixtureHeld(question!)))
+                    throw new InvalidOperationException(MixtureDraftHint);
                 if (controls && question == "/draft" && chat.Held is { } held)
                 {
                     await SubmitHeldAsync(chat, held, token);
@@ -314,6 +317,8 @@ public sealed partial class CliApplication
 
         switch (action)
         {
+            case "/discard":
+                throw new InvalidOperationException(DiscardRefusal);
             case "/quit" or "/exit":
                 return false;
             case "/help" or "/?":
@@ -515,6 +520,12 @@ public sealed partial class CliApplication
             case "/autoprune":
                 await AutopruneAsync(token, chat, argument);
                 break;
+            case "/moa":
+                await MixtureSlashAsync(chat, argument, token);
+                break;
+            case "/worktree":
+                await WorktreeAsync(token, chat, argument);
+                break;
             case "/skill":
                 if (argument.Length == 0)
                 {
@@ -591,6 +602,8 @@ public sealed partial class CliApplication
         /curator [status|run|dry-run|pause|resume|list-archived|recover]
         /curator pin|unpin|archive NAME   /curator restore ARCHIVE_ID
         /autoprune [status|on|off|later]   Review automatic deletion of eligible archived chats
+        /moa [status]   /moa [--] TEXT   Review two or three advisors and an aggregator
+        /moa --draft   /moa --discard   Review or discard a held mixture question
         /blueprint [NAME [key=value ...]]   /bp   /suggestions   /suggest
         Use /suggestions catalog, from-chat, accept NUMBER, dismiss NUMBER or clear.
         /memory or /skills followed by pending, approval [on|off|status], diff ID, approve ID or reject ID.
@@ -598,6 +611,7 @@ public sealed partial class CliApplication
         /journey [--include-memory]   /inbox [RUN_ID]
         /attach PATH   /detach   /checkpoints   /rollback [ID]   /learn [FOCUS]   /help   /quit
         /diff [working|staged|all|session] [--stat] [PATH]
+        /worktree list   /worktree audit [ID]   /worktree new NAME   /worktree prune --dry-run
         /file-history [PATH]   /checkpoint-diff [--before|--after] ID PATH   /save-version ID PATH --as NEW_PATH
         Type a skill's name with a leading slash to run it now. Stack up to five before a question.
         Tab completes commands and local paths. Type @file:path:2-5 or @folder:src/ to review a selection.

@@ -101,7 +101,7 @@ internal sealed class GitWorktree : IDisposable
         }
     }
 
-    private static string ResolveRoute(string value, string relativeTo)
+    internal static string ResolveRoute(string value, string relativeTo)
     {
         Require(value.Length is > 0 and <= 4096 && value.Trim() == value && !value.Any(GitInspection.Hidden) &&
             !value.Contains('\uFFFD') && !value.StartsWith("//", StringComparison.Ordinal));

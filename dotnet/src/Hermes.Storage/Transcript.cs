@@ -176,10 +176,13 @@ public sealed partial class SessionStore
             INSERT INTO messages(session_id, role, content, timestamp, tool_calls, tool_call_id, tool_name,
                                  is_error, attachments, reasoning, active, visible, summary_for)
             SELECT $copy, role, content, timestamp, tool_calls, tool_call_id, tool_name,
-                   is_error, attachments, reasoning, 1, visible, summary_for
+                   is_error, attachments, reasoning, NOT EXISTS(SELECT 1 FROM interrupted_messages WHERE message_id=messages.id),
+                   visible, summary_for
             FROM messages WHERE session_id=$id AND ((visible=1 AND id<=$end) OR summary_for=0) ORDER BY id
             """, ("copy", copy.Id), ("id", id), ("end", boundary.HasValue ? boundary.Value - (before ? 1 : 0) : long.MaxValue));
         clone.ExecuteNonQuery();
+        CopyMixturePrompts(tx, id, copy.Id);
+        CopyInterruptedMessages(tx, id, copy.Id);
         return Require(tx, copy.Id);
     }
 

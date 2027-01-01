@@ -27,6 +27,7 @@ public sealed record GatewaySnapshot(string Id, string Title, string? Model, str
     public IReadOnlyDictionary<long, string> SubmissionIds { get; init; } = new Dictionary<long, string>();
     public GatewayTranscriptCursor? OlderCursor { get; init; }
     public IReadOnlySet<long> PreviewSequences { get; init; } = FrozenSet<long>.Empty;
+    public IReadOnlySet<long> InterruptedSequences { get; init; } = FrozenSet<long>.Empty;
     public string? PartialAssistant { get; init; }
 }
 
@@ -74,6 +75,7 @@ public sealed record GatewayEvent(string Type, string? SessionId, string Text, J
     public GatewayTodoState? TodoState { get; init; }
     public GatewayControlSnapshot? Control { get; init; }
     public GatewaySubagentEvent? Subagent { get; init; }
+    public long? InterruptedSequence { get; init; }
     public bool IsQueueSettlement => Type == "message.complete" &&
         Payload.String("outcome") is "cancelled" or "steered" && ExecutionGeneration == null;
 }
@@ -178,15 +180,16 @@ internal static class GatewayJson
             AttachmentCount = item.Long("attachment_count") is >= 0 and <= int.MaxValue and { } n ? (int)n : null
         }).ToArray();
 
-    public static void ReadSubmissionId(JsonElement row, Dictionary<long, string> ids)
+    public static void ReadSubmission(JsonElement row, Dictionary<long, string> ids, HashSet<long>? interrupted)
     {
-        if (row.String("role") == "user" && row.Long("row_id") is { } sequence &&
-            row.Get("display_metadata").String("submission_id") is { Length: > 0 } submission)
+        if (row.String("role") != "user" || row.Long("row_id") is not { } sequence) return;
+        if (sequence > 0 && row.Flag("interrupted")) interrupted?.Add(sequence);
+        if (row.Get("display_metadata").String("submission_id") is { Length: > 0 } submission)
             ids[sequence] = submission;
     }
 
     public static GatewaySnapshot Snapshot(JsonElement value, IReadOnlyList<ChatMessage>? paged = null,
-        Dictionary<long, string>? submissionIds = null)
+        Dictionary<long, string>? submissionIds = null, HashSet<long>? interrupted = null)
     {
         var id = value.Require("session_id");
         var info = value.Get("info");
@@ -196,8 +199,9 @@ internal static class GatewayJson
         if (prompts.Any(prompt => prompt.SessionId != id))
             throw new InvalidDataException("A gateway prompt belongs to another session.");
         submissionIds ??= [];
+        interrupted ??= [];
         if (paged == null)
-            foreach (var row in value.Items("messages").Where(Visible)) ReadSubmissionId(row, submissionIds);
+            foreach (var row in value.Items("messages").Where(Visible)) ReadSubmission(row, submissionIds, interrupted);
         var pending = Pending(value);
         var title = info.String("title");
         if (string.IsNullOrWhiteSpace(title))
@@ -210,6 +214,7 @@ internal static class GatewayJson
             value.Number("last_sequence"), value.Require("replay_epoch"), value.Require("subscription_id"), pending, info)
         {
             QueueHeld = value.Flag("queue_held"), SubmissionIds = submissionIds,
+            InterruptedSequences = interrupted.ToFrozenSet(),
             TodoState = GatewayTodoState.Parse(value.Get("todo_state"))
         };
     }

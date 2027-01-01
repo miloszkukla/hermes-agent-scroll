@@ -35,6 +35,7 @@ public sealed partial class GatewayClient : IAsyncDisposable
         public readonly object ConnectionIdentity = connectionIdentity;
         public readonly GatewayRewindOwner Owner = owner;
         public object RewindMount = new();
+        public object DiscardMount = new();
         public bool ChangingMount;
         public (long Revision, long Generation, string Epoch, long Sequence)? RewindBaseline;
         public readonly bool SummaryOnly = summaryOnly;
@@ -161,6 +162,7 @@ public sealed partial class GatewayClient : IAsyncDisposable
                 SessionChanging = frame =>
                 {
                     ObserveRewindFence(frame);
+                    ObserveDiscardFence(frame);
                     ObserveSideFence(frame);
                     ObserveQueueFence(frame);
                 },
@@ -208,6 +210,8 @@ public sealed partial class GatewayClient : IAsyncDisposable
                 else if (features.Any(c => c.StartsWith("dotnet-session-", StringComparison.Ordinal)))
                     connection.BackgroundTasks = -1;
                 connection.NativeQueue = features.Contains("dotnet-session-queue-v1");
+                connection.NativeDiscard = features.Contains("dotnet-session-discard-v1");
+                connection.LegacyDiscard = !features.Any(c => c.StartsWith("dotnet-session-", StringComparison.Ordinal));
                 connection.NativeSelection = features.Contains("dotnet-session-selection-v1");
                 if (connection.NativeSideQuestions) connection.SideQuestions = 1;
                 _picker = features.Contains("session-list-picker-v1");
@@ -244,7 +248,8 @@ public sealed partial class GatewayClient : IAsyncDisposable
 
     /// <summary>Invoke an additional method advertised by the connected gateway using its wire parameter names.</summary>
     public Task<JsonElement> RequestAsync(string method, object? parameters = null, CancellationToken cancellationToken = default) =>
-        Connection.RequestAsync(method, parameters, cancellationToken);
+        method == "prompt.resolve_unknown" ? throw new InvalidOperationException("Review the unknown admission first.") :
+            Connection.RequestAsync(method, parameters, cancellationToken);
 
     async Task CloseAsync()
     {

@@ -47,14 +47,14 @@ internal sealed partial class SessionAuthority
         throw new RpcFault("invalid_params");
     }
 
-    static object Preview(ChatMessage message, Dictionary<long, string> inputs)
+    static object Preview(ChatMessage message, Dictionary<long, string> inputs, HashSet<long> interrupted)
     {
         int length = Math.Min(65_536, message.Content.Length);
         if (length > 0 && char.IsHighSurrogate(message.Content[length - 1])) length--;
         return new
         {
             row_kind = "message", row_id = message.Sequence, role = message.Role, truncated = true,
-            text = message.Content[..length], is_error = message.IsError,
+            text = message.Content[..length], is_error = message.IsError, interrupted = interrupted.Contains(message.Sequence),
             display_metadata = message.Role == "user" && inputs.TryGetValue(message.Sequence, out var submission)
                 ? new { submission_id = submission } : null,
             timestamp = message.Timestamp is { } stamp ? Wire.Seconds(stamp) : (double?)null,
@@ -95,13 +95,16 @@ internal sealed partial class SessionAuthority
         // encoding history. An interrupt or approval on another socket can proceed.
         var page = ReadTranscript(session, (int)limit, TranscriptBytes, token, sequence, latest, anchor);
         Dictionary<long, string> inputs;
+        HashSet<long> interrupted;
         lock (_registry.Gate)
         {
             CheckProfile(p);
             Find(id);
             if (_registry.State(id).Revision != revision && _registry.RewoundSince(id, revision))
                 throw new RpcFault("revision_conflict");
-            inputs = _registry.InputRows(id, page.Messages.Where(m => m.Role == "user").Select(m => m.Sequence));
+            var userRows = page.Messages.Where(m => m.Role == "user").Select(m => m.Sequence);
+            inputs = _registry.InputRows(id, userRows);
+            interrupted = _host.Store.InterruptedRows(id, userRows);
         }
 
         int remaining = TranscriptBytes;
@@ -109,14 +112,14 @@ internal sealed partial class SessionAuthority
         foreach (var message in latest ? page.Messages.Reverse() : page.Messages)
         {
             token.ThrowIfCancellationRequested();
-            var item = page.PreviewSequences.Contains(message.Sequence) ? Preview(message, inputs) : Row(message, inputs);
+            var item = page.PreviewSequences.Contains(message.Sequence) ? Preview(message, inputs, interrupted) : Row(message, inputs, interrupted);
             int size = JsonSerializer.SerializeToUtf8Bytes(item).Length + 1;
             if (size > remaining)
             {
                 if (rows.Count > 0) break;
                 // Escaping can make a row exceed the JSON budget even when its stored
                 // UTF-8 fits. Keep the durable ID and advance past the preview exactly once.
-                item = Preview(message, inputs);
+                item = Preview(message, inputs, interrupted);
                 size = JsonSerializer.SerializeToUtf8Bytes(item).Length + 1;
             }
             rows.Add(item);

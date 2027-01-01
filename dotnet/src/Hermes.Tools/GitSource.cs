@@ -12,6 +12,7 @@ internal sealed class GitSource(FileAccessPolicy files, CancellationToken token,
     private int _entries = EntryLimit;
     private readonly Dictionary<(FileAccessPolicy Scope, string Path), FileAccessPolicy.FileStamp?> _observed = new();
     internal int HashBytes { get; set; } = 20;
+    internal int Remaining => _remaining;
     internal FileAccessPolicy Files => files;
     internal bool Linked => admin != null;
     internal CancellationToken Token => token;

@@ -14,6 +14,7 @@ public sealed partial class CliApplication
         public List<GatewayReceipt> Follow { get; } = [];
         public string[]? Seen;
         public string? Active;
+        public GatewayDiscardReview? UnconfirmedDiscard;
         public long Generation;
         public bool Busy = mount.IsRunning || mount.QueueHeld || mount.Pending.Count != 0;
         public bool Stopping;
@@ -24,7 +25,17 @@ public sealed partial class CliApplication
                 Stopping = false;
             Active = snapshot.ActiveAdmissionId;
             Generation = snapshot.ExecutionGeneration;
-            Busy = snapshot.IsRunning || snapshot.QueueHeld || snapshot.Pending.Count > 0;
+            Busy = UnconfirmedDiscard != null || snapshot.IsRunning || snapshot.QueueHeld || snapshot.Pending.Count > 0;
+        }
+
+        public void Observe(GatewayDiscardSnapshot snapshot)
+        {
+            // A discard review requires an idle execution. Queue positions must be reviewed separately.
+            Active = null;
+            Stopping = false;
+            Seen = null;
+            Generation = snapshot.ExecutionGeneration;
+            Busy = snapshot.QueueHeld || snapshot.Unknown.Count != 0 || snapshot.Waiting.Count != 0;
         }
     }
 
@@ -33,7 +44,10 @@ public sealed partial class CliApplication
         queue.Observe(snapshot);
         queue.Seen = snapshot.Queued.Select(p => p.AdmissionId).ToArray();
         var secrets = TerminalSecrets();
-        diagnostics.WriteLine("Gateway queue   " + (snapshot.QueueHeld ? "held" : snapshot.IsRunning ? "running" : "idle"));
+        bool unresolved = snapshot.Pending.Any(row => row.Status == "unknown");
+        diagnostics.WriteLine("Gateway queue   " + (unresolved ? "unresolved" :
+            snapshot.QueueHeld ? "held" : snapshot.IsRunning ? "running" : "idle"));
+        ShowUnknownAdmissions(snapshot.Pending, secrets);
         if (snapshot.Pending.FirstOrDefault(row => row.AdmissionId == snapshot.ActiveAdmissionId) is { } active)
             diagnostics.WriteLine("Current   " + TerminalText.Visible(active.Text, secrets, 200));
         if (snapshot.Queued.Count == 0) diagnostics.WriteLine("No queued messages.");
@@ -43,6 +57,7 @@ public sealed partial class CliApplication
             string files = row.AttachmentCount is > 0 ? $"   [{row.AttachmentCount} files]" : "";
             diagnostics.WriteLine($"{i + 1}. {TerminalText.Visible(row.Text, secrets, 200)}{files}");
         }
+        if (unresolved) return;
         if (!snapshot.SupportsQueueUpdates)
             diagnostics.WriteLine("This owner lacks ordered queue updates. Only advertised text replacements are available.");
         else if (!snapshot.CanEdit)
@@ -58,11 +73,15 @@ public sealed partial class CliApplication
                 throw new InvalidOperationException("Use queue controls in an interactive terminal.");
             var command = QueueCommand.Parse(line);
             GuardWriteControl(command.Text);
+            if (queue.UnconfirmedDiscard != null && command.Action != QueueAction.List)
+                throw new InvalidOperationException("Type /discard to check the previous decision before changing this queue.");
             var snapshot = await client.ReadQueueAsync(queue.Mount.Id, token);
             var order = snapshot.Queued.Select(p => p.AdmissionId).ToArray();
-            if (command.Action == QueueAction.List)
+            if (command.Action == QueueAction.List || snapshot.Pending.Any(row => row.Status == "unknown"))
             {
                 ShowConnectedQueue(queue, snapshot);
+                if (command.Action != QueueAction.List)
+                    diagnostics.WriteLine("Resolve the lost turn before changing this queue. Nothing was sent.");
                 return null;
             }
             if (command.Action == QueueAction.Hold)

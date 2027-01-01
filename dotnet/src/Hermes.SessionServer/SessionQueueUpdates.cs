@@ -12,16 +12,17 @@ internal sealed partial class SessionAuthority
         var source = _registry.State(id).Source;
         return new
         {
-            session_id = id, profile_id = ProfileId, source, execution_generation = state.Generation,
+            session_id = id, stored_session_id = id, profile_id = ProfileId, source, execution_generation = state.Generation,
+            instance_id = InstanceId, authority_epoch = Epoch, subscription_id = state.Subscriptions[viewer],
             queue_held = state.Held, running = Running(id), active_admission_id = state.Current?.Receipt.AdmissionId,
-            pending = Pending(state, source)
+            pending = Pending(state, source, out var complete), pending_complete = complete
         };
     }
 
-    static string[] Reviewed(JsonElement p)
+    static string[] Reviewed(JsonElement p, string key = "expected_admission_ids", int limit = QueueUsage.QueueCapacity)
     {
-        var field = p.Get("expected_admission_ids");
-        if (field.ValueKind != JsonValueKind.Array || field.GetArrayLength() > QueueUsage.QueueCapacity)
+        var field = p.Get(key);
+        if (field.ValueKind != JsonValueKind.Array || field.GetArrayLength() > limit)
             throw new RpcFault("invalid_params");
         var ids = new List<string>();
         foreach (var item in field.EnumerateArray())
@@ -96,7 +97,11 @@ internal sealed partial class SessionAuthority
         var waiting = Waiting(state).ToList();
         if (!expected.SequenceEqual(waiting.Select(t => t.Receipt.AdmissionId))) throw new RpcFault("queue_changed");
         if (Find(id).Archived) throw new RpcFault("session_archived");
-        if (action is "edit" or "move") RequireDispatch();
+        if (action is "edit" or "move")
+        {
+            RequireKnown(state);
+            RequireDispatch();
+        }
 
         QueueReplacement? edit = null;
         int textBytes = 0;

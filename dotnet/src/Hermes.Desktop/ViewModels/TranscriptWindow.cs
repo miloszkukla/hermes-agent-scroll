@@ -70,6 +70,7 @@ public sealed partial class ChatViewModel
             foreach (var item in Items.Where(row => !row.IsStreaming)) _reading.Items.Add(item);
         }
         Load(snapshot.Messages, snapshot.PreviewSequences);
+        MarkInterrupted(snapshot.InterruptedSequences);
         OlderCursor = snapshot.OlderCursor;
         _hasEarlier = OlderCursor != null;
         _pages = 1;
@@ -104,6 +105,7 @@ public sealed partial class ChatViewModel
     internal void PrependWindow(GatewayTranscriptPage page)
     {
         Prepend(page.Messages, page.PreviewSequences, null);
+        MarkInterrupted(page.InterruptedSequences);
         OlderCursor = page.OlderCursor;
         _hasEarlier = OlderCursor != null;
         NavigationChanged();
@@ -132,6 +134,15 @@ public sealed partial class ChatViewModel
         if (!preview.CanLoadFull || preview.Source.Sequence != full.Sequence || index < 0) return;
         var item = CreateItem(full, null, false);
         item.Expanded = preview.Expanded;
+        item.Interrupted = preview.Interrupted;
         items[index] = item;
+    }
+
+    internal void MarkInterrupted(IReadOnlySet<long> sequences)
+    {
+        if (sequences.Count == 0) return;
+        foreach (var row in Items)
+            if (row.IsUser && row.Source.Sequence > 0 && sequences.Contains(row.Source.Sequence)) row.Interrupted = true;
+        _reading?.MarkInterrupted(sequences);
     }
 }

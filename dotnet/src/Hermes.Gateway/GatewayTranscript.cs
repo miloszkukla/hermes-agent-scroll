@@ -20,6 +20,7 @@ public sealed record GatewayTranscriptPage(string SessionId, IReadOnlyList<ChatM
     IReadOnlyDictionary<long, string> SubmissionIds, GatewayTranscriptCursor? OlderCursor, bool Reset)
 {
     public IReadOnlySet<long> PreviewSequences { get; init; } = FrozenSet<long>.Empty;
+    public IReadOnlySet<long> InterruptedSequences { get; init; } = FrozenSet<long>.Empty;
 }
 
 public sealed partial class GatewayClient
@@ -201,17 +202,19 @@ public sealed partial class GatewayClient
             throw new InvalidDataException("The gateway transcript cursor did not advance.");
         var submissions = new Dictionary<long, string>();
         var previews = new HashSet<long>();
-        var messages = TranscriptRows(rows, previews, submissions);
+        var interrupted = new HashSet<long>();
+        var messages = TranscriptRows(rows, previews, submissions, interrupted);
         // Consumers reconcile recent sends by taking the last IDs in display order.
         return new(sessionId, messages, submissions.AsReadOnly(),
             next == null ? null : new GatewayTranscriptCursor(sessionId, next), false)
         {
-            PreviewSequences = previews.ToFrozenSet()
+            PreviewSequences = previews.ToFrozenSet(),
+            InterruptedSequences = interrupted.ToFrozenSet()
         };
     }
 
     static IReadOnlyList<ChatMessage> TranscriptRows(JsonElement rows, HashSet<long> previews,
-        Dictionary<long, string>? submissions = null)
+        Dictionary<long, string>? submissions = null, HashSet<long>? interrupted = null)
     {
         var messages = new List<ChatMessage>();
         foreach (var row in rows.EnumerateArray())
@@ -224,7 +227,7 @@ public sealed partial class GatewayClient
                 row.Get("row_id").ValueKind is not (JsonValueKind.Undefined or JsonValueKind.Null) && row.Long("row_id") is not > 0)
                 throw new InvalidDataException("Invalid gateway transcript row.");
             if (kind != "compaction" && role is "system" or "developer") continue;
-            if (submissions != null) GatewayJson.ReadSubmissionId(row, submissions);
+            if (submissions != null) GatewayJson.ReadSubmission(row, submissions, interrupted);
             messages.Add(TranscriptMessage(row, previews));
         }
         return messages.AsReadOnly();

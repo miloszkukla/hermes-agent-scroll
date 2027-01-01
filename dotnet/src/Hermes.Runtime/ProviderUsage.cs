@@ -16,7 +16,38 @@ internal sealed class ProviderUsage(ProviderKind kind)
         callback(new(input, _output, _read));
     }
 
-    internal bool Read(JsonElement usage)
+    // Account before decoding text or tools so exceptions in the same frame
+    // cannot discard reported counts. Only opted-in requests inspect failed
+    // envelopes and nonterminal Responses or Anthropic usage updates.
+    internal void Observe(JsonElement frame, string? type, bool streaming, bool includePartial)
+    {
+        if (includePartial) Read(frame.Field("error").Field("usage"));
+        switch (kind)
+        {
+            case ProviderKind.ChatCompletions:
+                if (Read(frame.Field("usage"))) break;
+                foreach (var choice in frame.Items("choices"))
+                {
+                    if (choice.Number("index") is > 0) continue;
+                    Read(choice.Field("usage"));
+                    break;
+                }
+                break;
+            case ProviderKind.Responses:
+                if (!streaming || includePartial || type is "response.completed" or "response.incomplete")
+                {
+                    Read(frame.Field("usage"));
+                    if (streaming || includePartial) Read(frame.Field("response").Field("usage"));
+                }
+                break;
+            case ProviderKind.Anthropic:
+                if (!streaming || includePartial || type == "message_delta") Read(frame.Field("usage"));
+                if (includePartial || streaming && type == "message_start") Read(frame.Field("message").Field("usage"));
+                break;
+        }
+    }
+
+    private bool Read(JsonElement usage)
     {
         if (usage.ValueKind != JsonValueKind.Object) return false;
         if (kind == ProviderKind.Anthropic) return Partial(usage);

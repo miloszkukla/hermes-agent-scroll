@@ -82,6 +82,8 @@ public sealed partial class CliApplication(
                 return 0;
             }
 
+            if (_args.Command == "worktree" && !LocalTerminal)
+                throw new ArgumentException(WorktreeRefusal);
             if (_args.Has("portal"))
             {
                 if (!CanAsk || diagnostics == Console.Error && Console.IsErrorRedirected ||
@@ -147,6 +149,7 @@ public sealed partial class CliApplication(
     private Task<int> DispatchAsync(CancellationToken token) => _args.Command switch
     {
         "chat" or "ask" when _args.Has("gateway") => GatewayAsync(token),
+        "sessions" or "session" when _args.GatewayDiscard => GatewayAsync(token),
         "chat" or "ask" => ChatAsync(token),
         "batch" when _args.Action == "generate" => GenerateTrajectoriesAsync(token),
         "batch" => BatchAsync(token),
@@ -159,6 +162,8 @@ public sealed partial class CliApplication(
         "bundles" => BundlesAsync(token),
         "curator" => CuratorAsync(token),
         "autoprune" => AutopruneAsync(token),
+        "moa" => MixtureCommandAsync(token),
+        "worktree" => WorktreeAsync(token),
         "routines" or "cron" => RoutinesAsync(token),
         "kanban" or "board" when _args.Action == "run" => RunTaskAsync(token),
         "kanban" or "board" => Task.FromResult(BoardCommand()),
@@ -323,6 +328,8 @@ public sealed partial class CliApplication(
         sessions plan ID                        Show the saved task list
         sessions agents ID [tail WORKER]        Inspect stored worker outcomes in a private chat
         sessions recover-legacy [interrupt]     Review operations left by older clients
+        sessions discard ID --gateway --admission ADMISSION_ID
+                                               Review a lost gateway turn without replay
         sessions goal ID [pause]                Inspect or pause a foreground goal
         sessions loop ID [pause]                Inspect or pause recurring checks
         sessions recall [QUERY]                 Browse, filter or inspect past conversations
@@ -346,6 +353,10 @@ public sealed partial class CliApplication(
         curator restore ARCHIVE_ID              Restore one reviewed archive
         autoprune [status] [--json]              Inspect this profile's history retention
         autoprune on|off|later                   Review one choice in an interactive terminal
+        moa setup|status|clear                  Review this profile's one-turn mixture routes
+        worktree list|audit [ID]                Inspect a selected local checkout (--workspace DIR)
+        worktree new NAME                       Review a locked, detached checkout
+        worktree prune --dry-run                Registry preview only, no removal
         skills browse [--page N --size N]      Browse the local official catalog
         skills search QUERY [--category NAME]   Find optional skills offline
         skills refresh                          Download current catalog metadata

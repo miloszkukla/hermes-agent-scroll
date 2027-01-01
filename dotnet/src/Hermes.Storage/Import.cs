@@ -93,9 +93,16 @@ public sealed partial class SessionStore
             foreach (var item in incoming.Messages)
             {
                 token.ThrowIfCancellationRequested();
+                var interrupted = ImportInterruption(item.Fields);
                 if (ParseMessage(item, redact) is not { } entry)
                     continue;
                 var stored = InsertMessage(tx, target.Id, entry);
+                if (interrupted is bool first)
+                {
+                    using var mark = Command(tx, "INSERT INTO interrupted_messages(message_id,first_row) VALUES($id,$first)",
+                        ("id", stored.Sequence), ("first", first));
+                    mark.ExecuteNonQuery();
+                }
                 if (stored.Timestamp > updated)
                     updated = stored.Timestamp.Value;
                 if (entry.Visible && stored.Role == "user" && string.IsNullOrWhiteSpace(title))

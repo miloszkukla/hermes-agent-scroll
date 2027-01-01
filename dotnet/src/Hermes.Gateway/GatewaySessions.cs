@@ -143,11 +143,12 @@ public sealed partial class GatewayClient
         }
         var submissionIds = new Dictionary<long, string>();
         var previews = new HashSet<long>();
+        var interrupted = new HashSet<long>();
         IReadOnlyList<ChatMessage>? messages = summaryId != null ? [] : page != null ? page.Messages : result.Flag("messages_omitted")
-            ? await HistoryAsync(connection, id, result.Number("message_count"), submissionIds, previews, cancellationToken)
+            ? await HistoryAsync(connection, id, result.Number("message_count"), submissionIds, previews, interrupted, cancellationToken)
                 .ConfigureAwait(false)
             : null;
-        var snapshot = GatewayJson.Snapshot(result, messages, submissionIds);
+        var snapshot = GatewayJson.Snapshot(result, messages, submissionIds, interrupted);
         // A replayed update can precede a resume whose stored plan is still catching up.
         // A replacement owner with a different epoch establishes its own baseline.
         _sessions.TryGetValue(snapshot.Id, out var previous);
@@ -168,6 +169,7 @@ public sealed partial class GatewayClient
             snapshot = snapshot with
             {
                 SubmissionIds = page.SubmissionIds, OlderCursor = page.OlderCursor, PreviewSequences = page.PreviewSequences,
+                InterruptedSequences = page.InterruptedSequences,
                 PartialAssistant = snapshot.IsRunning ? partial : null
             };
             history = new TranscriptWindow(pageLimit, anchor, page, snapshot);
@@ -198,7 +200,8 @@ public sealed partial class GatewayClient
     }
 
     static async Task<IReadOnlyList<ChatMessage>> HistoryAsync(GatewayConnection connection, string sessionId,
-        long count, Dictionary<long, string> submissionIds, HashSet<long> previews, CancellationToken cancellationToken)
+        long count, Dictionary<long, string> submissionIds, HashSet<long> previews, HashSet<long> interrupted,
+        CancellationToken cancellationToken)
     {
         // The socket may already have events for subsequent rows. Page only through the
         // advertised baseline so those events will not add the same turn a second time.
@@ -219,7 +222,7 @@ public sealed partial class GatewayClient
             {
                 if (GatewayJson.Visible(row))
                 {
-                    GatewayJson.ReadSubmissionId(row, submissionIds);
+                    GatewayJson.ReadSubmission(row, submissionIds, interrupted);
                     messages.Add(TranscriptMessage(row, previews));
                 }
                 if (--count == 0) break;

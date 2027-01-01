@@ -4,20 +4,20 @@ The source target was [Hermes Agent on main at 3adeaf6](https://github.com/milos
 
 ## Release results
 
-The clean Linux x64 build used .NET SDK 11.0.101, runtime 11.0.1 and Avalonia 12.1.6. Restore and compilation ran with warnings treated as errors. All **7,244 tests** passed in **28 test projects**, including both optional gateway checks. There were no skipped tests or build warnings. Counts come from the individual Release TRX reports. Each data-driven case counts as one test.
+The clean Linux x64 build used .NET SDK 11.0.101, runtime 11.0.1 and Avalonia 12.1.6. Restore and compilation ran with warnings treated as errors. All **7,787 tests** passed in **28 test projects**, including both optional gateway checks. There were no skipped tests or build warnings. Counts come from the individual Release TRX reports. Each data-driven case counts as one test.
 
 | Test area | Passed | Test area | Passed | Test area | Passed |
 | --- | ---: | --- | ---: | --- | ---: |
-| A2A | 54 | History | 94 | Server | 210 |
-| Application | 1328 | Images | 67 | SessionServer | 154 |
+| A2A | 54 | History | 94 | Server | 212 |
+| Application | 1448 | Images | 67 | SessionServer | 174 |
 | Audio | 19 | Learning | 119 | SkillHub | 65 |
-| Backup | 118 | LocalModels | 139 | Speech | 77 |
+| Backup | 124 | LocalModels | 139 | Speech | 77 |
 | Board | 25 | Mcp | 54 | Starmap | 31 |
-| Cli | 794 | Messaging | 381 | Storage | 416 |
-| Code | 55 | Migration | 123 | Tools | 1034 |
-| Context | 149 | Portal | 81 | Web | 118 |
-| Desktop | 284 | Routines | 298 |  |  |
-| Gateway | 539 | Runtime | 418 |  |  |
+| Cli | 912 | Messaging | 381 | Storage | 465 |
+| Code | 55 | Migration | 123 | Tools | 1116 |
+| Context | 150 | Portal | 81 | Web | 118 |
+| Desktop | 329 | Routines | 298 |  |  |
+| Gateway | 616 | Runtime | 441 |  |  |
 
 ## Reproduce from source
 
@@ -113,6 +113,14 @@ XAML_MCP=1 dotnet run --project src/Hermes.Desktop -- --home /path/to/disposable
 
 - **Private history retention** — Real desktop launches on Linux under Xvfb and terminal sessions under a pseudo-terminal each removed exactly one eligible archive and kept six protected records in disposable profiles. The fixtures checked all stored messages and the saved draft, a second launch within 24 hours, explicit targets, redirected input, `--yes` and commands that cannot start cleanup. Opening a specific archive instead kept all seven records, including the previous selection, through later launches of both clients. Separate clock tests checked the last tick before 90 days and the boundary itself.
 - **Compatibility and ownership** — Linux processes using earlier database revisions and the new revision exercised editor exclusion, process death, competing initialization and header downgrades. Old databases remained usable without automatic deletion. Backup and restore tests excluded consent and origin proof. The destructive checks used only synthetic profiles.
+
+- **Mixture of Agents** — A Linux Xvfb desktop used a loopback streaming provider with distinct advisor, aggregator and ordinary model IDs. An existing chat began with a private exchange. Each advisor saw only the new question, without tools. Declining aggregation kept the draft and recorded two requests. Repeating with both approvals sent the exact question and the two ordered replies to the aggregator. A follow-up went to the ordinary model. The SQLite transcript had the system instructions and three user/assistant pairs. The terminal usage report counted all seven calls, including both declined-stage advisors, with 133 input and 77 output tokens.
+- **Approval and accounting** — Disposable terminal sessions and headless desktop tests covered two and three advisors, changes during review, held questions, stop, literal commands, credentials, retry and earlier drafts. Synthetic streams for all three transports exercised partial usage on failure. SQLite and backup tests covered duplicate settlements, cancellation, late accounting, interrupted runs and omission of destination details on transfer. No live model account was charged.
+
+- **Git worktrees.** A Linux terminal checked an entire 120-file manifest, rejected pretyped and pasted consent, and caught a pause after review. In Avalonia on X11 a second disposable Git repository contained an uncommitted edit. After approval, an independent Git process verified the new locked detached checkout, clean status, exact HEAD and committed file bytes. The original workspace, branch and edit remained intact, and no provider request was made.
+
+- **Lost-turn recovery.** The pinned Python gateway settled two same-execution admissions, including cases with a replacement owner and a captured answer. Waiting work ran once. A Linux native gateway exercise used four processes and two forced exits, one after committing the transcript evidence. The owner blocked HTTP and queue bypass attempts, kept the original receipts and held the waiting image. Only the explicit release dispatched that image, without the interrupted inputs. Mixed receipts and stale mounts kept the desktop in receipt review.
+- **Large tool results.** Generated expressions retained the masking patterns and 500 ms scan limit. Twenty half-megabyte synthetic responses kept their ordinary text and masked trailing credentials. On Linux, 40,000 comparisons of the generated and earlier matchers across plain text and code produced identical results on randomized fixtures.
 
 ## Package checks and limits
 

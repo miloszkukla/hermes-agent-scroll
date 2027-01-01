@@ -302,7 +302,7 @@ public sealed class RewindTests
         }
         await api.StartAsync();
         await using var last = await api.ConnectAsync();
-        Assert.Empty((await last.ResumeAsync(id, Token)).Pending);
+        Assert.Equal("unknown", Assert.Single((await last.ResumeAsync(id, Token)).Pending).Status);
         await Refused(last, edit, "unknown_execution");
         Assert.Equal("cancelled", (await last.ReceiptAsync(queued, Token)).Outcome);
         Assert.Equal("original", api.Host.Store.Messages(id)[0].Content);

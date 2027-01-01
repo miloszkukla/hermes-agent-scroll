@@ -61,7 +61,8 @@ public sealed partial class MainWindow
             Matches(line, "/btw") || Matches(line, "/diff") || Matches(line, "/plan") || Matches(line, "/init") ||
             BackgroundDraft(line) || ComposeCommand(line) || Matches(line, "/save") || SessionCommand(line) ||
             WriteControl(line) || TemplateControl(line) || BundleControl(line) || Matches(line, "/curator") ||
-            Matches(line, "/autoprune") || QueueCommand.IsCommand(text);
+            Matches(line, "/autoprune") || Matches(line, "/moa") || Matches(line, "/worktree") ||
+            Matches(line, "/discard") || QueueCommand.IsCommand(text);
     }
 
     private static bool Matches(ReadOnlySpan<char> line, string name) =>
@@ -76,12 +77,17 @@ public sealed partial class MainWindow
         ComposeCommand(draft.AsSpan().TrimStart()) || Matches(draft.AsSpan().TrimStart(), "/save") ||
         SessionCommand(draft.AsSpan().TrimStart()) || WriteControl(draft.AsSpan().TrimStart()) ||
         TemplateControl(draft.AsSpan().TrimStart()) || BundleControl(draft.AsSpan().TrimStart()) ||
-        Matches(draft.AsSpan().TrimStart(), "/curator") || Matches(draft.AsSpan().TrimStart(), "/autoprune");
+        Matches(draft.AsSpan().TrimStart(), "/curator") || Matches(draft.AsSpan().TrimStart(), "/autoprune") ||
+        Matches(draft.AsSpan().TrimStart(), "/moa") || Matches(draft.AsSpan().TrimStart(), "/worktree") ||
+        Matches(draft.AsSpan().TrimStart(), "/discard");
 
     private Task OperatorCommandAsync(ChatViewModel chat)
     {
         string text = chat.Draft.Trim();
+        if (Matches(text, "/discard")) return ReviewDiscardAsync(chat, chat.Draft);
         if (Matches(text, "/autoprune")) return RetentionAsync(chat, chat.Draft);
+        if (Matches(text, "/moa")) return MixtureAsync(chat, chat.Draft);
+        if (Matches(text, "/worktree")) return WorktreeAsync(chat, chat.Draft);
         if (Matches(text, "/curator")) return CuratorAsync(chat, chat.Draft);
         if (BundleControl(text)) return BrowseBundlesAsync(chat, chat.Draft);
         if (TemplateControl(text)) return TemplateControlAsync(chat, chat.Draft);

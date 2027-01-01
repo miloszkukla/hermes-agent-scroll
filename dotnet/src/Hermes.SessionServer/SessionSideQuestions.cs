@@ -68,6 +68,7 @@ internal sealed partial class SessionAuthority
             throw new RpcFault("not_attached");
         if (!InteractiveParent(id)) throw new RpcFault("permission_denied");
         if (Find(id).Archived) throw new RpcFault("session_archived");
+        RequireKnown(state);
         RequireDispatch();
         var ledger = mode == null ? _sideQuestions : _background;
         if (ledger.Count >= 4 || ledger.ContainsKey(id))

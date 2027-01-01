@@ -103,7 +103,7 @@ internal sealed partial class SessionAuthority
         return result;
     }
 
-    static object Row(ChatMessage message, Dictionary<long, string> inputs, long? rewindBoundary = null)
+    static object Row(ChatMessage message, Dictionary<long, string> inputs, HashSet<long> interrupted, long? rewindBoundary = null)
     {
         var text = message.Content;
         if (message.Attachments is { Count: > 0 } attachments)
@@ -111,7 +111,7 @@ internal sealed partial class SessionAuthority
         return new
         {
             row_kind = "message", row_id = message.Sequence, role = message.Role, text,
-            attachment_count = message.Attachments?.Count ?? 0,
+            attachment_count = message.Attachments?.Count ?? 0, interrupted = interrupted.Contains(message.Sequence),
             compacted = message.Role == "user" && rewindBoundary is long boundary ? message.Sequence <= boundary : (bool?)null,
             display_metadata = message.Role == "user" && inputs.TryGetValue(message.Sequence, out var submission)
                 ? new { submission_id = submission } : null,
@@ -152,11 +152,12 @@ internal sealed partial class SessionAuthority
             count = rows.Length;
             last = rows.LastOrDefault();
             var inputs = _registry.InputRows(chat.Id);
+            var interrupted = _host.Store.InterruptedRows(chat.Id);
             var rewindBoundary = _host.Store.ApiRewindBoundary(chat.Id, chat.Workspace);
             var bytes = plan == null ? 0 : JsonSerializer.SerializeToUtf8Bytes(plan).Length;
             foreach (var row in rows)
             {
-                var item = Row(row, inputs, rewindBoundary);
+                var item = Row(row, inputs, interrupted, rewindBoundary);
                 bytes += JsonSerializer.SerializeToUtf8Bytes(item).Length;
                 if (bytes > 5 * 1024 * 1024)
                 {
@@ -182,7 +183,7 @@ internal sealed partial class SessionAuthority
             ["turn_started_at"] = current == null ? null : Wire.Seconds(current.Started),
             ["authority_epoch"] = Epoch, ["replay_epoch"] = state.ReplayEpoch, ["last_sequence"] = state.Sequence,
             ["subscription_id"] = subscription, ["revision"] = meta.Revision, ["execution_generation"] = state.Generation,
-            ["pending"] = Pending(state, meta.Source), ["queue_held"] = state.Held,
+            ["pending"] = Pending(state, meta.Source, out var complete), ["pending_complete"] = complete, ["queue_held"] = state.Held,
             ["prompts"] = state.Question == null ? Array.Empty<object>() : [state.Question.Payload],
             ["info"] = Info(chat), ["todo_state"] = plan
         };

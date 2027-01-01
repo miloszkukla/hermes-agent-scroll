@@ -45,6 +45,7 @@ internal sealed partial class SessionAuthority
         if (receipt.Outcome == "steered" ||
             state.Current?.Corrections.Any(c => c.Source?.Receipt.AdmissionId == receipt.AdmissionId) == true)
             return receipt.Wire(ProfileId);
+        RequireKnown(state);
         RequireDispatch();
         var turn = Queued(state, receipt, "steer");
         if (state.Current is not { } active) throw new RpcFault("session_idle");
@@ -70,6 +71,7 @@ internal sealed partial class SessionAuthority
         CheckReviewed(state, p);
         var receipt = Lookup(state.Id, p.Require("admission_id"));
         if (receipt.Status == "started") return receipt.Wire(ProfileId);
+        RequireKnown(state);
         RequireDispatch();
         var turn = Queued(state, receipt, "send_next");
         EnsureCapacity(state);
@@ -122,9 +124,19 @@ internal sealed partial class SessionAuthority
     void QueueSettled(LiveSession state, string admissionId, string outcome) =>
         Emit(state, "message.complete", new { text = "", content = "", admission_id = admissionId, outcome }, admissionId);
 
-    List<Dictionary<string, object?>> Pending(LiveSession state, string source)
+    List<Dictionary<string, object?>> Pending(LiveSession state, string source, out bool complete)
     {
         var pending = new List<Dictionary<string, object?>>();
+        var lost = Lost(state);
+        complete = Complete(state, lost);
+        foreach (var receipt in lost.Take(ApiSessionRegistry.MaximumLost))
+        {
+            var row = receipt.Wire(ProfileId, "");
+            row["controls"] = Array.Empty<string>();
+            row["attachment_count"] = 0;
+            row["steering"] = false;
+            pending.Add(row);
+        }
         if (state.Current != null)
         {
             var current = state.Current.Receipt.Wire(ProfileId, state.Current.Text);
@@ -149,7 +161,8 @@ internal sealed partial class SessionAuthority
         var meta = _registry.State(state.Id);
         Emit(state, "session.info", new
         {
-            stored_session_id = state.Id, pending = Pending(state, meta.Source), authority_epoch = Epoch,
+            stored_session_id = state.Id, pending = Pending(state, meta.Source, out var complete),
+            pending_complete = complete, authority_epoch = Epoch,
             queue_held = state.Held, desktop_protocol = Wire.Protocol, running = Running(state.Id),
             turn_started_at = state.Current == null ? (double?)null : Wire.Seconds(state.Current.Started),
             execution_generation = state.Generation, revision = meta.Revision

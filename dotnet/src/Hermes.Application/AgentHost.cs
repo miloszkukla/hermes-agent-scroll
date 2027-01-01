@@ -60,6 +60,7 @@ public sealed partial class AgentHost : IDisposable
     public RoutineScheduler Routines { get; }
     public WorkspaceTools Library { get; }
     public SkillCurator Curator { get; }
+    public GitWorktrees Worktrees { get; }
     public ImageGenerator Images { get; }
     public IReportChannels Reports { get; }
     public NousPortal Portal { get; }
@@ -86,8 +87,20 @@ public sealed partial class AgentHost : IDisposable
         Library = new WorkspaceTools(profile.Home, null);
         Bundles = new SkillBundleCatalog(profile.Home, ReservedBundleCommands, BundleSecrets);
         Curator = new SkillCurator(profile.Home, BundleSecrets);
+        Mixtures = new MixtureSettings(profile, BundleSecrets);
+        Worktrees = new GitWorktrees(profile.Home, BundleSecrets, CanPublishWorktree);
         Images = new ImageGenerator(profile.Home);
         Retention = new SessionRetention(this, registration.Attach());
+    }
+
+    private bool CanPublishWorktree()
+    {
+        lock (_settingsLock)
+        {
+            var saved = Profile.Load();
+            return _settings.Access == AccessMode.Ask && saved.Access == AccessMode.Ask &&
+                _settings.Allows(Toolset.Files) && saved.Allows(Toolset.Files) && !Pause.IsPaused;
+        }
     }
 
     public void Configure(Preferences settings, string? temporaryKey = null)
@@ -644,6 +657,7 @@ public sealed partial class AgentHost : IDisposable
     public void Dispose()
     {
         Retention.Stop();
+        CloseMixtures();
         CloseSideJobs();
         CloseSideQuestions();
         CloseWorkers();
@@ -653,8 +667,7 @@ public sealed partial class AgentHost : IDisposable
         Images.Dispose();
         Portal.Dispose();
         _client.Dispose();
-        Store.Dispose();
-        Retention.Close();
+        DisposeStoreAfterMixtures();
     }
 
     // Workspace read receipts and the to-do list are scoped to this session. A transient

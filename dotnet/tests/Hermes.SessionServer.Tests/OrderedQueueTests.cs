@@ -150,7 +150,10 @@ public sealed class OrderedQueueTests
         var actions = await Task.WhenAll(Try(first, move), Try(second, remove));
         Assert.Equal("queue_changed", Assert.Single(actions, s => s != null));
         var latest = await Snapshot(first, id);
-        Assert.Equal(latest.GetRawText(), (await Snapshot(second, id)).GetRawText());
+        var other = await Snapshot(second, id);
+        Assert.NotEqual(latest.GetProperty("subscription_id").GetString(), other.GetProperty("subscription_id").GetString());
+        foreach (var field in latest.EnumerateObject().Where(field => field.Name != "subscription_id"))
+            Assert.True(JsonElement.DeepEquals(field.Value, other.GetProperty(field.Name)), field.Name);
         string[] expected = actions[0] == null ? [right.AdmissionId, revised] : [revised];
         Assert.Equal(expected, Queued(latest).Select(row => row.GetProperty("admission_id").GetString()));
         Assert.Equal(expected, api.Registry.RestoreHeld(id).Select(row => row.Admission));

@@ -20,6 +20,16 @@ public sealed class HttpChatProvider : IChatProvider
     public HttpChatProvider(HttpClient client, ProviderOptions options)
     {
         ArgumentNullException.ThrowIfNull(client);
+        (_endpoint, _models) = Endpoints(options);
+        _client = client;
+        _options = options;
+    }
+
+    /// <summary>Resolve the exact generation URI for an operator review without sending anything.</summary>
+    public static Uri GenerationEndpoint(ProviderOptions options) => Endpoints(options).Generation;
+
+    private static (Uri Generation, Uri Models) Endpoints(ProviderOptions options)
+    {
         ArgumentNullException.ThrowIfNull(options);
         ArgumentOutOfRangeException.ThrowIfNegativeOrZero(options.MaxOutputTokens);
         if (!Uri.TryCreate(options.BaseUrl, UriKind.Absolute, out var address) ||
@@ -31,8 +41,6 @@ public sealed class HttpChatProvider : IChatProvider
         if (options.ApiKey?.Trim().Any(c => c < 33 || c > 126) == true)
             throw new ArgumentException("The provider key contains invalid characters.");
 
-        _client = client;
-        _options = options;
         string suffix = options.Kind switch
         {
             ProviderKind.ChatCompletions => "/chat/completions",
@@ -45,8 +53,7 @@ public sealed class HttpChatProvider : IChatProvider
             path = path[..^suffix.Length];
         else if (path.Length == 0)
             path = "/v1";
-        _endpoint = new UriBuilder(address) { Path = path + suffix }.Uri;
-        _models = new UriBuilder(address) { Path = path + "/models" }.Uri;
+        return (new UriBuilder(address) { Path = path + suffix }.Uri, new UriBuilder(address) { Path = path + "/models" }.Uri);
     }
 
     public static HttpClient CreateClient() => new(new SocketsHttpHandler
@@ -66,6 +73,42 @@ public sealed class HttpChatProvider : IChatProvider
         CancellationToken cancellationToken = default) =>
         CompleteObservedAsync(messages, tools, onText, onUsage, cancellationToken, null);
 
+    /// <summary>
+    /// Make one tool-free request. Report known usage once, even if the request
+    /// fails or is cancelled. The caller must disable automatic request retries.
+    /// </summary>
+    public async Task<ChatMessage> CompleteAccountedAsync(
+        IReadOnlyList<ChatMessage> messages,
+        Action<string> onText,
+        Action<TokenUsage> onUsage,
+        CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(onText);
+        ArgumentNullException.ThrowIfNull(onUsage);
+        cancellationToken.ThrowIfCancellationRequested();
+        if (AllowsRequestRetries)
+            throw new InvalidOperationException("Disable automatic retries before making an accounted request.");
+
+        var usage = new ProviderUsage(_options.Kind);
+        ChatMessage reply;
+        try
+        {
+            reply = await CompleteObservedAsync(messages, [], onText, null, cancellationToken, null,
+                accounting: usage).ConfigureAwait(false);
+        }
+        catch
+        {
+            // A failed observer must not replace the original cancellation or
+            // transport error. Calling it again could duplicate a committed charge.
+            try { usage.Report(onUsage); }
+            catch (Exception ex) when (ex is not OutOfMemoryException) { }
+            throw;
+        }
+        usage.Report(onUsage);
+        cancellationToken.ThrowIfCancellationRequested();
+        return reply;
+    }
+
     internal async Task<ChatMessage> CompleteObservedAsync(
         IReadOnlyList<ChatMessage> messages,
         IReadOnlyList<ToolDefinition> tools,
@@ -73,7 +116,8 @@ public sealed class HttpChatProvider : IChatProvider
         Action<TokenUsage>? onUsage,
         CancellationToken cancellationToken,
         Action? responseStarted,
-        ToolReplay? replay = null)
+        ToolReplay? replay = null,
+        ProviderUsage? accounting = null)
     {
         cancellationToken.ThrowIfCancellationRequested();
         ArgumentException.ThrowIfNullOrWhiteSpace(_options.Model);
@@ -82,12 +126,12 @@ public sealed class HttpChatProvider : IChatProvider
         var body = ProviderRequest.Create(_options, rows, tools, replay);
         if (_omitStreamOptions)
             body.Remove("stream_options");
-        var decoder = new ProviderResponse(_options.Kind, onText, capture);
+        var decoder = new ProviderResponse(_options.Kind, onText, capture, accounting);
         using var idle = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
         idle.CancelAfter(IdleTimeout);
         try
         {
-            using var response = await SendAsync(_endpoint, body, idle.Token, responseStarted).ConfigureAwait(false);
+            using var response = await SendAsync(_endpoint, body, idle.Token, responseStarted, accounting).ConfigureAwait(false);
             // Once accepted, even a response with no visible text can contain usage, reasoning or a tool call.
             responseStarted?.Invoke();
             if (response.Content.Headers.ContentType?.MediaType?.Contains("json", StringComparison.OrdinalIgnoreCase) == true)
@@ -163,7 +207,8 @@ public sealed class HttpChatProvider : IChatProvider
         return models.Order(StringComparer.OrdinalIgnoreCase).ToArray();
     }
 
-    private async Task<HttpResponseMessage> SendAsync(Uri url, Dictionary<string, object>? payload, CancellationToken cancellationToken, Action? responseStarted = null)
+    private async Task<HttpResponseMessage> SendAsync(Uri url, Dictionary<string, object>? payload, CancellationToken cancellationToken,
+        Action? responseStarted = null, ProviderUsage? accounting = null)
     {
         byte[]? body = payload == null ? null : JsonSerializer.SerializeToUtf8Bytes(payload);
         for (int attempt = 0; ; attempt++)
@@ -195,7 +240,9 @@ public sealed class HttpChatProvider : IChatProvider
             using (response)
             {
                 if (status is HttpStatusCode.TooManyRequests or HttpStatusCode.ServiceUnavailable)
-                    cooldown = await ProviderCooldown.ReadAsync(response, cancellationToken).ConfigureAwait(false);
+                    cooldown = await ProviderCooldown.ReadAsync(response, cancellationToken, accounting).ConfigureAwait(false);
+                else if (accounting != null)
+                    await ProviderCooldown.ReadAsync(response, cancellationToken, accounting).ConfigureAwait(false);
                 var media = response.Content.Headers.ContentType?.MediaType?.ToLowerInvariant();
                 // A gateway can report an error after accepting queued work. A positive flag
                 // leaves the normal limits intact. A veto or conflicting flags also stop fallback.

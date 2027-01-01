@@ -74,6 +74,22 @@ public sealed class AcpTests
     }
 
     [Fact]
+    public async Task EditorCannotSendLocalWorktreeControls()
+    {
+        using var f = new CliFixture();
+        await using var editor = new Editor(f);
+        string sessionId = await editor.Start(f.Workspace);
+        editor.Request(3, "session/prompt", new
+        {
+            sessionId, prompt = new[] { new { type = "text", text = "/worktree new demo" } }
+        });
+        var error = (await editor.Reply(3)).GetProperty("error");
+        Assert.Equal(-32602, error.GetProperty("code").GetInt32());
+        Assert.Contains("private local terminal", error.GetProperty("message").GetString());
+        Assert.Empty(f.Requests);
+    }
+
+    [Fact]
     public async Task EditorInputCannotLiftLocalPauseOrRevealItsReason()
     {
         using var f = new CliFixture();

@@ -48,6 +48,8 @@
               <Border IsVisible="{Binding IsUser}" HorizontalAlignment="Right" Background="{DynamicResource Surface}"
                       Padding="14,10" Margin="40,0,0,0" CornerRadius="10,10,3,10">
                 <StackPanel Spacing="4">
+                  <TextBlock Classes="muted" IsVisible="{Binding Interrupted}" TextWrapping="Wrap"
+                             Text="Interrupted execution · External changes may have occurred. This input was not replayed."/>
                   <Button Classes="outline" IsVisible="{Binding HasAttachments}" Click="PreviewFile" ToolTip.Tip="Preview attachments">
                     <TextBlock Text="{Binding AttachmentNames}" TextTrimming="CharacterEllipsis"/>
                   </Button>

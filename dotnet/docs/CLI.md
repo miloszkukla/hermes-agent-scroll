@@ -71,12 +71,14 @@ For a private `chat` session with a selected workspace, type `Review @file:READM
 | `/prompt [TEXT]`, `/compose [TEXT]` | [Edit a prompt in an external editor](TerminalComposer.md) before approving it for submission. |
 | `/save FORMAT [FILENAME] [redact]` | [Preview the exact Markdown, JSON or offline HTML transcript](TerminalSave.md) and create a new file. |
 | `/activity` | Read the latest saved task list for this chat, including a plan from a previous session. |
+| `/moa`, `/moa QUESTION` | [Configure advisors and review a combined answer](TerminalMixture.md). Both stages can incur charges. |
 | `/bg TASK`, `/review [FOCUS]` | [Start a separate task or review](TerminalBackground.md) with its own approval and stop control. |
 | `/init [NOTES]` | [Prepare project instructions](TerminalInit.md) and review the exact `AGENTS.md` update. |
 | `/plan [TASK]` | [Draft a project plan](TerminalPlan.md) and decide whether to save the Markdown. |
 | `/q`, `/q TEXT`, `/q drain` | [Inspect, edit and review](TerminalQueue.md) pending prompts. Leave chat with `/quit` or `/exit`. |
 | `/s TEXT`, `/stop` | Guide the current turn or interrupt it and hold pending private messages. |
 | `/diff [SCOPE] [--stat] [PATH ...]` | [Compare working, staged, all or session changes](GitChanges.md) on this device. [Review linked worktree access](TerminalDiff.md) for each preview. |
+| `/worktree [list\|audit [ID]\|new NAME\|prune --dry-run]` | [Inspect a local checkout or approve a new one](TerminalWorktrees.md). Creation keeps the current project selected. |
 | `/pause [REASON]`, `/pause status`, `/pause off` | Hold, inspect or resume new work on the local profile. |
 | `/goal`, `/goal set TEXT`, `/goal resume [N]`, `/subgoal add TEXT` | Inspect, save or run a [bounded goal](Goals.md) with optional success criteria. |
 | `/loop`, `/loop [INTERVAL] TASK [--times N] [--later] [--until CONDITION]` | View or review [recurring checks](Goals.md#check-for-a-change). Ctrl+C pauses the local timer. |
@@ -613,6 +615,8 @@ The API defaults to a dedicated profile with no workspace. Explicit `serve --wor
 To receive authenticated agent-to-agent requests, add `--a2a FILE` to `serve` or `gateway run`. Keep that file outside the approved workspace. Use a separate credential for each caller and follow the [agent-to-agent guide](A2A.md). The endpoint is disabled by default.
 
 `gateway inbox` accepts 1–200 results, default 50. Read status belongs to the gateway and is shared with its other clients. `gateway todos` and its `gateway plan` alias retrieve the task list without downloading the transcript or running the model. During a gateway chat, `/activity` shows the current task list. The original `/todos` command is forwarded.
+
+If the connected owner restarts and lists a lost turn, use `/q` and [review the affected execution](TerminalDiscard.md) with `/discard ADMISSION_ID`. The attended shell also supports `sessions discard SESSION_ID --gateway --admission ADMISSION_ID`. Check external effects first. Confirmation can settle several inputs and the original gateway may start waiting work immediately.
 
 ### Remote gateways
 

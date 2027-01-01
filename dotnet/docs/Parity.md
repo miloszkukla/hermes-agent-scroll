@@ -57,6 +57,14 @@ Import and preview now inspect an isolated snapshot and honor logical display or
 | [Curator](https://github.com/miloszkukla/hermes-agent-scroll/blob/3adeaf6889d7de273a430f43b72c1df0ed474d2e/agent/curator.py) | The [local curator](Curator.md) reports stale guides after 14 days and offers individual archive reviews after 30. A policy and move receipt track pins, pause and restoration. Only eligible, verified agent guides can be archived. | Change a supporting file while the review is open, interrupt a move and restore to a nonempty destination. Check `Tools/CuratorRecoveryTests.cs` and `Desktop/CuratorTests.cs`. |
 | [Profile notes](https://github.com/miloszkukla/hermes-agent-scroll/blob/3adeaf6889d7de273a430f43b72c1df0ed474d2e/tools/memory_tool_store.py) | Prompt notes could remain stale after a reviewed memory change. Eligible native chats receive updated notes on the next request while preserving earlier messages. Large skill catalogs retain names before descriptions. | Change notes, compact and restore a backup. Imported, shared and previously unenrolled histories must stay isolated. Check `Application/ConversationPromptTests.cs` and `Tools/MemoryPromptGuardTests.cs`. |
 
+## Gateway restart recovery
+
+Main’s [discard command](https://github.com/miloszkukla/hermes-agent-scroll/blob/3adeaf6889d7de273a430f43b72c1df0ed474d2e/hermes_cli/cli_chat_turn_mixin.py#L755-L790) identifies one admission. Its [authority](https://github.com/miloszkukla/hermes-agent-scroll/blob/3adeaf6889d7de273a430f43b72c1df0ed474d2e/gateway/session_authority.py#L1281) can resolve a whole lost execution, preserve a captured result and start waiting work. Both [Avalonia](Desktop.md#recover-a-lost-gateway-turn) and the [terminal](TerminalDiscard.md) review the affected group before one decision. Uncertain replies require receipt checks.
+
+The [native owner](Server.md#lost-gateway-turns) additionally refuses stale group or queue membership. Its interrupt markers survive private branching and native backup. The original gateway can admit new work between the last check and the write. Older records with insufficient identity stay blocked. Detached HTTP jobs have their own recovery rules.
+
+**Check** · Stop a gateway process during a turn with steering and a waiting image. Try an HTTP turn before recovery. Resolve the generation, interrupt the owner after the transcript commit and reopen it. The original inputs must not reappear in model context. The image should run once after explicit release.
+
 ## Selection, composition and saving
 
 Main’s [session handler](https://github.com/miloszkukla/hermes-agent-scroll/blob/3adeaf6889d7de273a430f43b72c1df0ed474d2e/hermes_cli/cli_commands_mixin.py#L649) can resume by title, ID or selection. The native [session selector](../src/Hermes.Application/SessionSelector.cs) checks the selected private chat again before opening it. A new entry above it cannot redirect a previously displayed number. Private titles are assigned inside the same transaction as creation or branching. A user title of `New chat` survives automatic naming. Connected clients use owner-issued session identities and keep the private list separate.
@@ -155,6 +163,12 @@ Main’s [background prompt](https://github.com/miloszkukla/hermes-agent-scroll/
 
 **Connected sessions.** The original Python owner can broadcast even a silent completion to other viewers. A connected client reviews that risk before starting a task. A native owner requires an explicit server flag and returns results only to the requesting subscription. Neither client retries an unconfirmed start. See `Desktop/BackgroundWorkTests.cs` and [gateway behavior](../src/Hermes.Gateway/README.md).
 
+## Mixture of Agents
+
+The [upstream loop](https://github.com/miloszkukla/hermes-agent-scroll/blob/3adeaf6889d7de273a430f43b72c1df0ed474d2e/agent/moa_loop.py) can use several advisors and an aggregator. Both native clients support [one reviewed question](Mixture.md) with two or three advisors. Each route uses its own selected protocol, model and optional key variable. The second review displays all advisor replies and the exact message that would transfer them. Only a complete combined answer and its original question enter history, together. Retry returns to review. Receipts cover unsuccessful and cancelled requests too.
+
+The native version keeps one local preset per profile. It runs without a chat transcript, tool definitions, an automatic fallback or hidden retries. Persistent virtual-provider selection, partial advisor sets, cross-turn alternation and cached answers remain outside this path. [Usage accounting](MixtureReceipts.md) records unknowns separately and withholds destinations on transfer.
+
 ## Side questions
 
 Main can answer a [side question](https://github.com/miloszkukla/hermes-agent-scroll/blob/3adeaf6889d7de273a430f43b72c1df0ed474d2e/agent/side_question.py) during a turn. Its [gateway protocol](https://github.com/miloszkukla/hermes-agent-scroll/blob/3adeaf6889d7de273a430f43b72c1df0ed474d2e/gateway/session_tui_side.py) identifies completions by task ID. The initial port lacked an independent request path. Passing the question through the ordinary composer risked turning it into steering or a new turn.
@@ -184,6 +198,10 @@ Main [writes a project plan](https://github.com/miloszkukla/hermes-agent-scroll/
 In a [linked worktree](GitChanges.md#linked-worktrees), the index and HEAD belong to the selected checkout. Shared objects and refs belong to the common repository. The native reader verifies the reciprocal route and requests access to that specific metadata for each preview. A substituted pointer, including a replacement with identical bytes during approval, invalidates the operation. Creating and pruning worktrees remains separate from reading changes.
 
 ![Review the selected checkout and the shared metadata paths](images/worktree-approval.png)
+
+Main’s [worktree command](https://github.com/miloszkukla/hermes-agent-scroll/blob/3adeaf6889d7de273a430f43b72c1df0ed474d2e/hermes_cli/cli_commands_mixin.py#L819-L883) switches a session into a new tree and can reclaim old trees. Native [desktop](Desktop.md#inspect-and-create-git-worktrees) and [terminal](TerminalWorktrees.md) commands list registrations, audit one checkout and create a reviewed detached checkout. The current chat stays in place. Cleanup is limited to a registry preview. A Git lock protects the new registration from ordinary pruning, and the checkout remains writable.
+
+**Check** · Edit a tracked file locally and approve a second checkout. Verify the detached HEAD with Git and compare the copy to the committed file. The original edit must survive. Deny a sibling audit and change permissions after a creation review. Neither operation should proceed.
 
 ### Project instructions
 

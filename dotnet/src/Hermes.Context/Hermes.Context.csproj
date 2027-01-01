@@ -1,5 +1,6 @@
 <Project Sdk="Microsoft.NET.Sdk">
   <ItemGroup>
+    <InternalsVisibleTo Include="Hermes.Application" />
     <InternalsVisibleTo Include="Hermes.Learning" />
     <InternalsVisibleTo Include="Hermes.Runtime" />
     <InternalsVisibleTo Include="Hermes.Storage" />

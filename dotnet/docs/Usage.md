@@ -19,6 +19,12 @@ When working from source, replace `hermes-dotnet` with `dotnet run --project src
 - A session keeps its totals when renamed, compacted or archived. A branch starts with zero usage despite sharing earlier messages. Deleting a session removes its usage from the report. Imported sessions add their recorded totals, including any repeated imports.
 - All-time reports include every session in this profile, including empty and archived chats. A date-filtered report includes only sessions with a usage record in that interval. Separate native profiles, messaging routes and gateway sessions have separate histories.
 
+## Requests to several providers
+
+A [Mixture of Agents](Mixture.md) question can make three or four billable requests. The usage report groups these by model and also shows a breakdown by destination. These are two views of the same requests. The desktop lists the first 20 destinations and uses an abbreviated route ID to distinguish endpoints at the same origin. Backups omit the original destinations.
+
+A cancelled, unsuccessful or interrupted call can contribute to the total. If the provider never reported tokens, the request counts as **unknown usage**. Cost estimates cover known tokens only. See [request receipts](MixtureReceipts.md) for all outcomes.
+
 ## Optional cost estimates
 
 Open **Settings → Model → Token prices** and enter rates for the exact model IDs shown in `/usage`. Choose **Save prices** to update this profile immediately, even if you later cancel Settings. You can also create `profiles/<name>/pricing.json` under the native data root. Reopen `/usage` or run `hermes-dotnet -p <name> usage` to see the estimate. Removing the file disables estimates. Hermes never fetches rates for this report.

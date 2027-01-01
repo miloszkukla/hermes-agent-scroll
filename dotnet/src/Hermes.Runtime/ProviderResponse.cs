@@ -5,7 +5,8 @@ using Hermes.Core;
 namespace Hermes.Runtime;
 
 /// <summary>One response accumulator per physical request. Never dispatch tools from deltas.</summary>
-internal sealed class ProviderResponse(ProviderKind kind, Action<string> onText, ReasoningCapture? capture = null)
+internal sealed class ProviderResponse(ProviderKind kind, Action<string> onText, ReasoningCapture? capture = null,
+    ProviderUsage? accounting = null)
 {
     private readonly StringBuilder _text = new();
     private readonly Context.InlineReasoning? _inline = kind == ProviderKind.ChatCompletions ? new() : null;
@@ -17,7 +18,8 @@ internal sealed class ProviderResponse(ProviderKind kind, Action<string> onText,
     internal IEnumerable<int> OutputOrder => _outputItems.Order();
     private readonly Dictionary<(int Output, int Part), int> _responseLengths = [];
     private string? _stop;
-    private readonly ProviderUsage _usage = new(kind);
+    private readonly ProviderUsage _usage = accounting ?? new(kind);
+    private readonly bool _includePartial = accounting != null;
     private bool _streaming;
 
     public bool IsComplete { get; private set; }
@@ -28,6 +30,7 @@ internal sealed class ProviderResponse(ProviderKind kind, Action<string> onText,
             throw new InvalidDataException("Expected a JSON object in the provider response.");
         _streaming = streaming;
         string? type = frame.Text("type") ?? eventName;
+        _usage.Observe(frame, type, streaming, _includePartial);
         if (frame.Field("error").ValueKind is not (JsonValueKind.Undefined or JsonValueKind.Null) ||
             type is "error" or "response.failed")
             throw new InvalidDataException("The provider reported an error while generating a reply.");
@@ -81,12 +84,10 @@ internal sealed class ProviderResponse(ProviderKind kind, Action<string> onText,
 
     private void Chat(JsonElement root)
     {
-        bool reported = _usage.Read(root.Field("usage"));
         foreach (var choice in root.Items("choices"))
         {
             if (choice.Number("index") is > 0)
                 continue;
-            if (!reported) _usage.Read(choice.Field("usage"));
             _stop = choice.Text("finish_reason") ?? _stop;
             var delta = choice.Field("delta");
             if (delta.ValueKind != JsonValueKind.Object)
@@ -157,7 +158,6 @@ internal sealed class ProviderResponse(ProviderKind kind, Action<string> onText,
                 break;
             case "response.completed":
             case "response.incomplete":
-                _usage.Read(frame.Field("usage"));
                 ReadResponse(frame.Field("response"));
                 if (type == "response.incomplete" && _stop != "max_output_tokens")
                     _stop = "incomplete";
@@ -168,7 +168,6 @@ internal sealed class ProviderResponse(ProviderKind kind, Action<string> onText,
 
     private void ReadResponse(JsonElement response)
     {
-        _usage.Read(response.Field("usage"));
         string? status = response.Text("status");
         if (status is not (null or "completed") ||
             response.Field("error").ValueKind is not (JsonValueKind.Undefined or JsonValueKind.Null) ||
@@ -222,7 +221,6 @@ internal sealed class ProviderResponse(ProviderKind kind, Action<string> onText,
     {
         if (!streaming)
         {
-            _usage.Read(frame.Field("usage"));
             _stop = frame.Text("stop_reason");
             int position = 0;
             foreach (var block in frame.Items("content"))
@@ -233,9 +231,6 @@ internal sealed class ProviderResponse(ProviderKind kind, Action<string> onText,
         var delta = frame.Field("delta");
         switch (type)
         {
-            case "message_start":
-                _usage.Read(frame.Field("message").Field("usage"));
-                break;
             case "content_block_start":
                 AnthropicBlock(index, frame.Field("content_block"));
                 break;
@@ -259,7 +254,6 @@ internal sealed class ProviderResponse(ProviderKind kind, Action<string> onText,
                 }
                 break;
             case "message_delta":
-                _usage.Read(frame.Field("usage"));
                 _stop = delta.Text("stop_reason") ?? _stop;
                 break;
             case "message_stop":

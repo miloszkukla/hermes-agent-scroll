@@ -30,7 +30,7 @@ internal sealed partial class SessionAuthority : IAsyncDisposable
     string ProfileId => _registry.ProfileId;
     long Epoch => _registry.Epoch;
 
-    enum QueueHold { None, Temporary, Stored, Recovered }
+    enum QueueHold { None, Stored, Recovered }
 
     sealed class LiveSession(string id, long generation)
     {
@@ -220,6 +220,7 @@ internal sealed partial class SessionAuthority : IAsyncDisposable
                 "prompt.queue_snapshot" => QueueSnapshot(viewer, p),
                 "prompt.update_queue" => UpdateQueue(viewer, p),
                 "prompt.receipt" => CheckReceipt(p),
+                "prompt.resolve_unknown" => ResolveUnknown(viewer, p),
                 "prompt.cancel" => Cancel(viewer, p),
                 "prompt.replace_queued" => Submit(viewer, p, replacing: true),
                 "prompt.steer_queued" => SteerQueued(viewer, p),
@@ -244,6 +245,7 @@ internal sealed partial class SessionAuthority : IAsyncDisposable
             yield return "dotnet-session-review-v1";
         }
         yield return "dotnet-session-queue-v1";
+        yield return "dotnet-session-discard-v1";
         yield return "dotnet-session-rewind-v1";
         if (_allowDelegation) yield return "dotnet-session-subagents-v1";
         yield return "dotnet-session-context-budget-v1";

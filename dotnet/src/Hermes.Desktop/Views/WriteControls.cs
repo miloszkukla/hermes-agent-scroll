@@ -17,8 +17,14 @@ public sealed partial class MainWindow
 
     private void CheckQueuedOperator(string text)
     {
+        if (Matches(text.AsSpan().TrimStart(), "/discard"))
+            throw new InvalidOperationException(DiscardQueueWarning);
         if (Matches(text.AsSpan().TrimStart(), "/autoprune"))
             throw new InvalidOperationException(RetentionQueueWarning);
+        if (Matches(text.AsSpan().TrimStart(), "/moa"))
+            throw new InvalidOperationException(MixtureQueueWarning);
+        if (Matches(text.AsSpan().TrimStart(), "/worktree"))
+            throw new InvalidOperationException(WorktreeQueueWarning);
         if (Matches(text.AsSpan().TrimStart(), "/curator"))
             throw new InvalidOperationException(CuratorQueueWarning);
         if (BundleControl(text.AsSpan().TrimStart()) || IsBundleShortcut(text))

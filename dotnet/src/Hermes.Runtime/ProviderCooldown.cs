@@ -1,10 +1,11 @@
 using System.Globalization;
 using System.Net.Http.Headers;
+using System.Net.ServerSentEvents;
 using System.Text.Json;
 
 namespace Hermes.Runtime;
 
-/// <summary>One rejected generation. Extract only a bounded duration, never the provider's error text.</summary>
+/// <summary>Inspect a bounded rejection for retry hints and optional usage, never expose provider text.</summary>
 internal sealed class ProviderCooldown
 {
     private enum Format { RetryAfter, Milliseconds, Seconds, Instant, Bucket }
@@ -47,16 +48,18 @@ internal sealed class ProviderCooldown
         }
     }
 
-    internal static async Task<ProviderCooldown> ReadAsync(HttpResponseMessage response, CancellationToken token)
+    internal static async Task<ProviderCooldown> ReadAsync(HttpResponseMessage response, CancellationToken token,
+        ProviderUsage? accounting = null)
     {
         token.ThrowIfCancellationRequested();
         var result = new ProviderCooldown();
         if (!result.Header(response.Headers, "retry-after-ms", Format.Milliseconds))
             result.Header(response.Headers, "Retry-After", Format.RetryAfter);
         var media = response.Content.Headers.ContentType?.MediaType;
-        if (media?.Equals("application/json", StringComparison.OrdinalIgnoreCase) == true ||
+        bool events = accounting != null && media?.Equals("text/event-stream", StringComparison.OrdinalIgnoreCase) == true;
+        if (events || media?.Equals("application/json", StringComparison.OrdinalIgnoreCase) == true ||
             media?.EndsWith("+json", StringComparison.OrdinalIgnoreCase) == true)
-            await result.ReadBodyAsync(response.Content, token).ConfigureAwait(false);
+            await result.ReadBodyAsync(response.Content, token, accounting, events).ConfigureAwait(false);
         if (result._seconds == null && !result.ReplayBlocked)
             result.VendorHint(response.Headers);
         token.ThrowIfCancellationRequested();
@@ -80,7 +83,7 @@ internal sealed class ProviderCooldown
         return values.Count == 1 ? Parse(values.First(), format) : Invalid();
     }
 
-    private async Task ReadBodyAsync(HttpContent content, CancellationToken token)
+    private async Task ReadBodyAsync(HttpContent content, CancellationToken token, ProviderUsage? accounting, bool events)
     {
         using var limit = CancellationTokenSource.CreateLinkedTokenSource(token);
         limit.CancelAfter(TimeSpan.FromMilliseconds(250));
@@ -95,8 +98,24 @@ internal sealed class ProviderCooldown
             await content.LoadIntoBufferAsync(BodyLimit, limit.Token).WaitAsync(limit.Token).ConfigureAwait(false);
             byte[] data = await content.ReadAsByteArrayAsync(limit.Token).ConfigureAwait(false);
             if (data.Length == 0) return;
-            using var json = JsonDocument.Parse(data, new JsonDocumentOptions { MaxDepth = 8, AllowDuplicateProperties = false });
+            var options = new JsonDocumentOptions { MaxDepth = 8, AllowDuplicateProperties = false };
+            if (events)
+            {
+                ReplayBlocked = true;
+                using var buffer = new MemoryStream(data, writable: false);
+                await foreach (var item in SseParser.Create(buffer).EnumerateAsync(limit.Token).ConfigureAwait(false))
+                {
+                    if (item.Data.AsSpan().Trim().SequenceEqual("[DONE]")) break;
+                    if (string.IsNullOrWhiteSpace(item.Data)) continue;
+                    using var frame = JsonDocument.Parse(item.Data, options);
+                    var value = frame.RootElement;
+                    accounting!.Observe(value, value.Text("type") ?? item.EventType, streaming: true, includePartial: true);
+                }
+                return;
+            }
+            using var json = JsonDocument.Parse(data, options);
             var root = json.RootElement;
+            accounting?.Observe(root, root.Text("type"), streaming: false, includePartial: true);
             // Even a valid, short Retry-After cannot authorize replay of a generation.
             if (root.ValueKind != JsonValueKind.Object || root.Field("choices").ValueKind == JsonValueKind.Array ||
                 root.Field("output").ValueKind == JsonValueKind.Array || root.Field("usage").ValueKind == JsonValueKind.Object ||

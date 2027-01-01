@@ -64,7 +64,7 @@ public sealed class HttpTransportTests
     }
 
     // Only the fixture's ASCII request body is read here. Drain it before responding to support keep-alive clients.
-    private static async Task<string> ReadRequestAsync(NetworkStream stream, CancellationToken token)
+    internal static async Task<string> ReadRequestAsync(NetworkStream stream, CancellationToken token)
     {
         using var reader = new StreamReader(stream, Encoding.ASCII, leaveOpen: true);
         var headers = new StringBuilder();

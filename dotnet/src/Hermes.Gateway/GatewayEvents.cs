@@ -135,6 +135,16 @@ public sealed partial class GatewayClient
         }
         if (item.ExecutionGeneration < state.Generation)
             return;
+        if (item.Type == "session.updated" && item.Payload.String("operation") == "resolve_unknown")
+        {
+            if (item.ReplayEpoch != state.Epoch || item.Sequence is not > 0 || item.Payload.String("session_id") != state.Id ||
+                item.Payload.String("profile_id") is { } profile && profile != state.Owner.ProfileId ||
+                item.ExecutionGeneration is not > 0 || item.Payload.Long("execution_generation") != item.ExecutionGeneration ||
+                item.Payload.Long("revision") is not > 0 || item.Payload.Long("revision") < state.Revision)
+                return;
+            if (item.Payload.Long("interrupted_row_id") is > 0 and { } row)
+                item = item with { InterruptedSequence = row };
+        }
         if (item.Type == "session.control.update")
         {
             // A card update cannot start a turn or settle the user's pending approval.

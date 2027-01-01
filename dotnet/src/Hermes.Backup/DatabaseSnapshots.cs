@@ -26,7 +26,7 @@ public static partial class ProfileBackup
                 // A normal new database can acquire a retention owner. A portable
                 // copy must never mint one, even temporarily in a free SQLite page.
                 using (SessionStore.CreateBackupTarget(destination, stagedProfile)) { }
-                tables = ["sessions", "explicit_titles", "messages", "queued_inputs", "usage_by_day", "review_progress", "named_projects", "project_folders"];
+                tables = ["sessions", "explicit_titles", "messages", "interrupted_messages", "queued_inputs", "usage_by_day", "review_progress", "named_projects", "project_folders"];
                 break;
             case "kanban.db":
                 new BoardStore(stagedHome).List(limit: 1);
@@ -55,7 +55,7 @@ public static partial class ProfileBackup
                 using var exists = Query(read, $"SELECT 1 FROM sqlite_schema WHERE type='table' AND name='{table}'");
                 if (exists.ExecuteScalar() == null)
                 {
-                    if (table is "explicit_titles" or "queued_inputs" or "usage_by_day" or "review_progress" or "named_projects" or "project_folders" ||
+                    if (table is "interrupted_messages" or "explicit_titles" or "queued_inputs" or "usage_by_day" or "review_progress" or "named_projects" or "project_folders" ||
                         table == "routine_inbox" && legacyInbox) continue;
                     throw new InvalidDataException("A required database table is missing.");
                 }
@@ -70,6 +70,8 @@ public static partial class ProfileBackup
                 }
             }
 
+            if (name == "conversations.db")
+                CopyMixtureReceipts(read, write, sourceProfile, token);
             if (name == "routines.db")
                 QuiesceRoutines(write, stagedHome);
             if (legacyInbox)
@@ -180,6 +182,11 @@ public static partial class ProfileBackup
         {
             if (version >= 3 && expected.Keys.Any(key => key.StartsWith("retention_", StringComparison.Ordinal) && !actual.ContainsKey(key)))
                 throw new InvalidDataException("The selected conversation database has an incomplete retention schema.");
+            if (actual.ContainsKey("api_discard_proofs") != actual.ContainsKey("interrupted_messages"))
+                throw new InvalidDataException("The selected conversation database has an incomplete interruption schema.");
+            if (restoring && actual.ContainsKey("api_discard_proofs") &&
+                Number(source, "SELECT EXISTS(SELECT 1 FROM api_discard_proofs)") != 0)
+                throw new InvalidDataException("A portable database cannot contain gateway execution proofs.");
             // Only a live source may have retention records. A portable archive
             // may lack these tables entirely (v1/v2) but cannot confer authority.
             if (restoring)
@@ -208,6 +215,7 @@ public static partial class ProfileBackup
             "explicit_titles" or "messages" or "queued_inputs" or "usage_by_day" or "review_progress" =>
                 " WHERE session_id IN (SELECT id FROM sessions WHERE profile=$profile)",
             "project_folders" => " WHERE project_id IN (SELECT id FROM named_projects WHERE profile=$profile)",
+            "interrupted_messages" => " WHERE message_id IN (SELECT m.id FROM messages m JOIN sessions s ON s.id=m.session_id WHERE s.profile=$profile)",
             _ => ""
         };
         string order = table switch

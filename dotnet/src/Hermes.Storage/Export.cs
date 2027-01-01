@@ -22,6 +22,7 @@ public sealed partial class SessionStore
     public string ExportJson(string id) => Read(tx =>
     {
         var session = Require(tx, id);
+        var interrupted = Interruptions(tx, id);
         return JsonSerializer.Serialize(new
         {
             id,
@@ -38,7 +39,7 @@ public sealed partial class SessionStore
             output_tokens = session.OutputTokens,
             _hermes_dotnet_usage = ExportUsage(tx, id),
             message_count = session.MessageCount,
-            messages = Rows(tx, id).Select(WireMessage)
+            messages = Rows(tx, id).Select(row => WireMessage(row, interrupted))
         }, ExportOptions);
     });
 
@@ -63,7 +64,7 @@ public sealed partial class SessionStore
         return days.Count == 0 ? null : days;
     }
 
-    private static object WireMessage(StoredMessage row)
+    private static object WireMessage(StoredMessage row, Dictionary<long, bool> interrupted)
     {
         var message = row.Message;
         return new
@@ -89,6 +90,8 @@ public sealed partial class SessionStore
             reasoning = message.Reasoning,
             active = row.Active,
             compacted = !row.Active,
+            _hermes_dotnet_interruption = row.Visible && interrupted.TryGetValue(message.Sequence, out var first)
+                ? first ? "start" : "continued" : null,
             display_kind = row.Visible ? null : "hidden",
             _compressed_summary = !row.Visible && row.SummaryFor != 0
         };

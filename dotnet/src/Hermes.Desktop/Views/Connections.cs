@@ -250,7 +250,8 @@ public sealed partial class MainWindow
         chat.Workspace = snapshot.Cwd;
         SetRemotePlan(chat, snapshot.TodoState);
         chat.CanPost = true;
-        chat.Busy = snapshot.IsRunning || !snapshot.QueueHeld && snapshot.Pending.Count > 0;
+        chat.Busy = snapshot.IsRunning || !snapshot.QueueHeld && snapshot.Pending.Count > 0 &&
+            !snapshot.Pending.Any(row => row.Status == "unknown");
         chat.WorkerVersion++;
         chat.RemoteGeneration = snapshot.ExecutionGeneration;
         if (snapshot.IsRunning && _gateway?.SupportsSubagents == true) chat.WorkerLabel = "Subagents";
@@ -311,6 +312,11 @@ public sealed partial class MainWindow
 
     private async Task SubmitRemoteAsync(ChatViewModel chat, string text)
     {
+        if (chat.NeedsRecovery)
+        {
+            chat.Warning = RecoveryRequired;
+            return;
+        }
         var client = _gateway ?? throw new InvalidOperationException("Connect to the gateway first.");
         var files = chat.Files.ToArray();
         var originalDraft = chat.Draft;
@@ -412,6 +418,7 @@ public sealed partial class MainWindow
             return;
         }
         if (item.IsQueueSettlement) return;
+        if (item.InterruptedSequence is { } sequence) chat.MarkInterrupted(new HashSet<long> { sequence });
         if (item.Pending != null || item.QueueHeld.HasValue)
             UpdateQueue(chat, item.Pending ?? chat.Pending, item.QueueHeld ?? chat.QueueHeld);
         switch (item.Type)

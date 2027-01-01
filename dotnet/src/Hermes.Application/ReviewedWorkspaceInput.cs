@@ -104,6 +104,8 @@ public sealed partial class AgentHost
         var source = Store.Get(sessionId) ?? throw new InvalidOperationException("Chat not found.");
         CheckWorkspaceInput(review, source, review.Provider, prompt.Content);
         var selection = Store.SelectPrompt(sessionId, -1);
+        if (selection.IsMixture)
+            throw new InvalidOperationException("Use /moa to review this mixture question again.");
         var last = selection.Message;
         if (last.Sequence != prompt.Sequence || last.Content != prompt.Content ||
             Store.LatestUserMessage(sessionId)?.Sequence != last.Sequence ||

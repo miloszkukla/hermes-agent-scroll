@@ -68,6 +68,7 @@ internal sealed partial class SessionAuthority
             return Observed(prior).Wire(ProfileId);
         }
 
+        RequireKnown(state);
         CheckReviewed(state, p);
         if (enqueue && state.Current == null && !state.Held) throw new RpcFault("queue_changed");
         if (_host.Pause.IsPaused)
@@ -144,13 +145,13 @@ internal sealed partial class SessionAuthority
     {
         if (state.Held || state.Current != null || state.Pending.Count == 0 || _stopping.IsCancellationRequested)
             return;
-        if (_host.Pause.IsPaused)
+        if (_host.Pause.IsPaused || _registry.HasUnresolved(state.Id))
         {
             state.Hold = QueueHold.Recovered;
             return;
         }
         var turn = state.Pending[0];
-        turn.Receipt = _registry.Start(turn.Receipt);
+        turn.Receipt = _registry.Start(turn.Receipt, Wire.Digest(new { text = turn.Text, images = turn.Images }));
         state.Generation = turn.Receipt.Generation!.Value;
         state.Current = turn;
         state.Pending.RemoveAt(0);
@@ -225,7 +226,7 @@ internal sealed partial class SessionAuthority
                     catch (Microsoft.Data.Sqlite.SqliteException) { }
                     state.Pending.RemoveAll(t => t.Receipt.Status == "started");
                     if (state.Pending.Count == 0) state.Hold = QueueHold.None;
-                    else if (!state.Held) state.Hold = QueueHold.Temporary;
+                    else state.Hold = QueueHold.Recovered;
                     status = "error";
                     failure = "Could not save this turn’s receipt. Check the stored chat before sending again.";
                 }

@@ -27,7 +27,7 @@ internal static class TurnRoutes
             if (key?.Contains(' ') == true) throw new ApiError("Invalid Idempotency-Key header.");
             var input = SteerText(await context.BodyAsync());
             var turn = turns.Find(context.Route(), TurnKind.Run);
-            if (turn.Steer(input, key, ensureRunning)) context.Response.Headers["Idempotency-Replayed"] = "true";
+            if (turns.Steer(turn, input, key, ensureRunning)) context.Response.Headers["Idempotency-Replayed"] = "true";
             await context.Response.WriteAsJsonAsync(new
             {
                 @object = "hermes.run.steer", run_id = turn.Initial.Id, accepted = true

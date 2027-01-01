@@ -22,6 +22,7 @@ internal sealed partial class SessionAuthority
             throw new RpcFault("generation_conflict");
         if (operation is not ("rename" or "sidebar") && (Running(id) || state.Pending.Count != 0))
             throw new RpcFault("session_busy");
+        if (operation is "model" or "branch" || operation == "archive" && payload.Flag("archived")) RequireKnown(state);
 
         var result = new Dictionary<string, object?>
         {
@@ -129,6 +130,7 @@ internal sealed partial class SessionAuthority
         p.Allow("profile", "session_id", "execution_generation", "active_admission_id", "expected_queue_held", "text");
         var state = Control(viewer, p);
         var text = p.Require("text", 256 * 1024);
+        RequireKnown(state);
         RequireDispatch();
         if (state.Current is { Cancel.IsCancellationRequested: false, Steering: { } inbox } active &&
             RetainedInput().Bytes + text.Length <= QueueUsage.InputBudget && inbox.TrySubmit(text, out var committed))
@@ -153,6 +155,7 @@ internal sealed partial class SessionAuthority
     {
         var state = Mounted(viewer, p.Require("session_id"));
         CheckReviewed(state, p);
+        RequireKnown(state);
         if (!state.Held) return Handle(state);
         RequireDispatch();
         EnsureCapacity(state);

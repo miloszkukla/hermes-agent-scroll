@@ -74,6 +74,7 @@ public sealed partial class MainWindow
         ("Filter chats by project", FilterProjectsAsync),
         ("Manage projects", ProjectsAsync),
         ("Choose a model", ChooseModelAsync),
+        ("Mixture of Agents", () => MixtureAsync(_current)),
         (_ownedModel == null ? "Open a GGUF model" : "Return to local model", ManageLocalModelAsync),
         ("Connect to Hermes", GatewayAsync),
         ("Group chats", GroupsAsync),
@@ -103,6 +104,7 @@ public sealed partial class MainWindow
         ("File checkpoints", () => CheckpointsAsync(false)),
         ("File history", () => FileHistoryAsync()),
         ("Git changes", () => ShowChangesAsync()),
+        ("Git worktrees", () => WorktreeAsync(_current)),
         ("Chat activity", ShowActivityAsync),
         ("Background tasks and reviews", () => ShowBackgroundAsync()),
         ("Subagent activity", ShowWorkersAsync),
@@ -144,7 +146,12 @@ public sealed partial class MainWindow
             commands.Add(("/" + name, () => Run(() => SlashAsync(_current, "/" + name))));
         }
         if (!_current.Remote) commands.Add(("Pause or resume work…", () => Run(ManageDispatchAsync)));
+        if (_current.NeedsRecovery)
+            commands.Add(("/discard", () => Run(() => ReviewDiscardAsync(_current, _current.Draft == "/" ? "/" : null))));
         if (!_current.Remote) commands.Add(("/autoprune", () => Run(() => RetentionAsync(_current, _current.Draft == "/" ? "/" : null))));
+        if (!_current.Remote) commands.Add(("/moa", () => Run(() => MixtureAsync(_current, _current.Draft == "/" ? "/" : null))));
+        if (!_current.Remote && _host.Settings.Allows(Toolset.Files))
+            commands.Add(("/worktree", () => Run(() => WorktreeAsync(_current, _current.Draft == "/" ? "/" : null))));
         if (!_current.Remote && _host.Settings.Allows(Toolset.Skills))
         {
             commands.Add(("/bundles", () => Run(() => BrowseBundlesAsync(_current, _current.Draft == "/" ? "/" : null))));
@@ -383,12 +390,14 @@ public sealed partial class MainWindow
         /init [NOTES]  ·  review project guidance before updating AGENTS.md
         /q or /queue  ·  list follow-ups, add TEXT, edit N TEXT, rm N, move A B, clear
         /q hold or /q drain  ·  hold or review the saved queue
+        /discard [admission ID]  ·  review a lost turn on its original connected owner
         /s or /steer TEXT  ·  add guidance to the current turn
         /stop  ·  interrupt the current turn
         /diff [working|staged|all|session] [--stat] [path]  ·  compare local changes
+        /worktree [list|audit ID|new NAME|prune --dry-run]  ·  inspect local checkouts or create a detached checkout
         /pause [REASON]  /pause status  /pause off  ·  local agent
         /loop [INTERVAL] TASK [--times N] [--until CONDITION]
-        /bundles  /curator  /recall [query]  /images  /sources  /export [json]  /backup  /restore  /autoprune  /help
+        /moa [question]  /bundles  /curator  /recall [query]  /images  /sources  /export [json]  /backup  /restore  /autoprune  /help
 
         Start with a skill name, such as /code-review,
         followed by your task. Connected chats forward

@@ -36,7 +36,7 @@ public sealed partial class MainWindow
             else
                 selection = await ChoosePromptAsync(host, chat, id, token);
             if (selection == null || !Current()) return;
-            string draft = EditablePrompt(selection.Message.Content);
+            string draft = selection.IsMixture ? selection.Message.Content : EditablePrompt(selection.Message.Content);
             if (!command.Fork && command.Number is null or > 0)
             {
                 string? edit = await ReviewPromptAsync(selection, draft, token);
@@ -111,6 +111,8 @@ public sealed partial class MainWindow
         dialog.Form.Children.Add(Ui.Label($"Prompt {prompt.Number} of {prompt.Total}", "signal"));
         dialog.Form.Children.Add(Ui.Label("The new branch will include the conversation before this prompt. Your original chat, current draft and files on disk stay unchanged.", "muted"));
         dialog.Form.Children.Add(editor);
+        if (prompt.IsMixture)
+            dialog.Form.Children.Add(Ui.Label("This is a Mixture of Agents question. The new draft will keep /moa and require two new reviews.", "signal"));
         if (files.Count > 0)
             dialog.Form.Children.Add(Ui.Label("Saved attachments  ·  " + string.Join(", ", files.Select(file => file.Name))));
         if (AttachedContext.IsExpanded(prompt.Message.Content))
@@ -138,7 +140,8 @@ public sealed partial class MainWindow
         try
         {
             var selection = await Task.Run(() => host.Store.SelectPromptBySequence(id, message.Sequence, token), token);
-            await OpenPromptBranchAsync(host, chat, selection, EditablePrompt(selection.Message.Content));
+            await OpenPromptBranchAsync(host, chat, selection,
+                selection.IsMixture ? selection.Message.Content : EditablePrompt(selection.Message.Content));
         }
         finally { chat.Submitting = false; }
     }
@@ -166,7 +169,7 @@ public sealed partial class MainWindow
         if (_current != source || host != _host || _closing || _gateway != null || selection.SessionId != source.Id ||
             source.Busy || source.Archived || source.Removed) return;
         var files = selection.Message.Attachments?.ToArray() ?? [];
-        string draft = LiteralDraft(text);
+        string draft = selection.IsMixture ? "/moa -- " + text : LiteralDraft(text);
         SavedInputs.Validate(new("chat", selection.SessionId, draft, files, false));
         await SaveDraftAsync(source);
         if (_current != source || host != _host || _closing || _gateway != null || source.Busy || !source.HasComposer) return;
@@ -178,11 +181,12 @@ public sealed partial class MainWindow
         var child = _current;
         if (_closing || host != _host || _gateway != null || child.Id != branch.Id || child.Draft != draft ||
             child.DraftConflict || !child.Files.SequenceEqual(files)) return;
-        if (!retry)
+        if (!retry || selection.IsMixture)
         {
             Chat.Composer.Focus();
             Chat.Composer.CaretIndex = draft.Length;
-            if (draft != text) child.Warning = "The extra slash keeps this message as text. Remove it only to run a command.";
+            if (selection.IsMixture) child.ShowNotice("Review this /moa question again to ask the advisors. Nothing was sent.");
+            else if (draft != text) child.Warning = "The extra slash keeps this message as text. Remove it only to run a command.";
             return;
         }
         if (child.NeedsProviderReview || host.ReviewProvider(branch.Id).NeedsConfirmation)

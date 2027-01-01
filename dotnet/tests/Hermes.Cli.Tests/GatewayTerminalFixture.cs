@@ -10,7 +10,7 @@ internal static class GatewayTerminalFixture
     internal static async Task<CliResult> Run(CliFixture f, string[] command, Func<Peer, Task> respond,
         bool native = false, string? lines = null, bool queueUpdates = false, object? snapshot = null,
         bool background = false, TerminalDialogue? dialogue = null, PromptComposer? composer = null,
-        bool selection = false, Func<Peer, Task>? start = null)
+        bool selection = false, Func<Peer, Task>? start = null, bool discard = false)
     {
         await using var server = await TestGateway.StartAsync(app =>
         {
@@ -32,7 +32,7 @@ internal static class GatewayTerminalFixture
         };
         var task = app.RunAsync(["--home", f.Root, .. command, "--remote", server.BaseUrl.AbsoluteUri], f.Token);
         var handshake = server.HandshakeAsync("terminal-ticket", transcriptPaging: false, subagents: native,
-            queueUpdates: queueUpdates, background: background, selection: selection);
+            queueUpdates: queueUpdates, background: background, selection: selection, discard: discard);
         if (await Task.WhenAny(task, handshake) == task) Assert.Fail("Unexpected early exit. " + diagnostics);
         var peer = await handshake.WaitAsync(TimeSpan.FromSeconds(15), f.Token);
         if (start != null) await start(peer);
@@ -40,7 +40,8 @@ internal static class GatewayTerminalFixture
         {
             var mount = await peer.RequestAsync("session.resume");
             Assert.Equal("chat", mount.Params.GetProperty("session_id").GetString());
-            if (!interactive) Assert.True(mount.Params.GetProperty("omit_messages").GetBoolean());
+            if (!interactive || command is ["sessions" or "session", "discard", ..])
+                Assert.True(mount.Params.GetProperty("omit_messages").GetBoolean());
             if (snapshot != null) await peer.ResultAsync(mount, snapshot);
             else await peer.ReplySnapshotAsync(mount);
         }

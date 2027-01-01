@@ -8,7 +8,7 @@ namespace Hermes.Cli;
 public sealed partial class CliApplication
 {
     // A null selection means /undo or /rewind fork already opened the child. No desktop draft is written.
-    private sealed record RewindEdit(PromptSelection? Selection, string Text);
+    private sealed record RewindEdit(PromptSelection? Selection, string Text, bool Mixture = false);
 
     private async Task RewindAsync(Conversation chat, SessionInfo source, RewindCommand command, CancellationToken token)
     {
@@ -29,12 +29,18 @@ public sealed partial class CliApplication
         }
 
         token.ThrowIfCancellationRequested();
-        string text = EditableText(AttachedContext.Original(selection.Message.Content));
+        if (selection.IsMixture) CheckMixtureInput(chat);
+        string text = EditableText(AttachedContext.Original(selection.EditText));
         if (branch) OpenRewindBranch(chat, selection);
         else diagnostics.WriteLine($"Editing prompt {selection.Number}. A branch opens only when you submit the edit.");
         chat.ReferenceDraft = null;
         chat.Held = null;
-        chat.Rewind = new(branch ? null : selection, text);
+        chat.Rewind = new(branch ? null : selection, text, selection.IsMixture);
+        if (selection.IsMixture)
+        {
+            diagnostics.WriteLine("Keep the /moa -- prefix. Enter stages this edit without sending. Use /moa --draft for two fresh reviews.");
+            return;
+        }
         if (selection.Message.Attachments is { Count: > 0 } files)
         {
             string action = files.Count == 1 ? "attachment stays" : "attachments stay";
@@ -123,6 +129,11 @@ public sealed partial class CliApplication
     {
         try
         {
+            if (chat.Rewind is { Mixture: true } mixture)
+            {
+                StageMixtureEdit(chat, mixture, text);
+                return;
+            }
             GuardUnreviewedReplay(text);
             if (_host.Pause.IsPaused)
             {
@@ -177,6 +188,8 @@ public sealed partial class CliApplication
     {
         if (edit.Text.Length > 0)
             diagnostics.WriteLine("Unsent draft\n  │ " + edit.Text.Replace("\n", "\n  │ "));
-        diagnostics.WriteLine("Type a replacement to send. Enter an empty line to cancel. A slash command leaves the edit.");
+        diagnostics.WriteLine(edit.Mixture
+            ? "Type /moa -- TEXT to stage a replacement. Enter an empty line to cancel."
+            : "Type a replacement to send. Enter an empty line to cancel. A slash command leaves the edit.");
     }
 }

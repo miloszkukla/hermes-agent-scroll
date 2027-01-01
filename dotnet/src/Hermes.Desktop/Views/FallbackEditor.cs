@@ -72,7 +72,7 @@ internal sealed class FallbackEditor
         await _sheet.OpenAsync(parent, _sheet.Cancel, token);
     }
 
-    private sealed class RouteEditor
+    internal sealed class RouteEditor
     {
         internal readonly Border Header = new();
         internal readonly StackPanel Form = new() { Spacing = 10 };
@@ -81,11 +81,11 @@ internal sealed class FallbackEditor
         private readonly TextBox _key;
         private readonly ComboBox _protocol;
 
-        internal RouteEditor(FallbackEndpoint? value)
+        internal RouteEditor(FallbackEndpoint? value, string role = "Fallback")
         {
-            Model = Ui.Input(value?.Model, "Fallback model ID");
-            _url = Ui.Input(value?.BaseUrl, "Fallback base URL");
-            _key = Ui.Input(value?.KeyVariable, "Fallback key variable");
+            Model = Ui.Input(value?.Model, role + " model ID");
+            _url = Ui.Input(value?.BaseUrl, role + " base URL");
+            _key = Ui.Input(value?.KeyVariable, role + " key variable");
             _protocol = new() { ItemsSource = Enum.GetValues<ProviderKind>(), SelectedItem = value?.Protocol ?? ProviderKind.ChatCompletions };
             var presets = ProviderPreset.All;
             var preset = new ComboBox

@@ -41,10 +41,13 @@ public sealed class PromptSelection
     public int Total { get; }
     public int TurnsUndone => Total - Number + 1;
     public ChatMessage Message { get; }
+    public bool IsMixture { get; }
+    public string EditText => IsMixture ? "/moa -- " + Message.Content : Message.Content;
 
-    internal PromptSelection(PromptSnapshot snapshot, int number, int total, ChatMessage original, string text)
+    internal PromptSelection(PromptSnapshot snapshot, int number, int total, ChatMessage original, string text, bool mixture = false)
     {
         Snapshot = snapshot;
+        IsMixture = mixture;
         Number = number;
         Total = total;
         Original = original with
@@ -148,11 +151,12 @@ public sealed partial class SessionStore
         }
         var original = LoadPrompt(tx, id, target);
         bool files = original.Attachments is { Count: > 0 };
-        var text = HumanPrompt.Text(original.Content, files) ?? throw PromptChanged();
+        bool mixture = IsMixturePrompt(tx, id, target);
+        var text = mixture ? original.Content : HumanPrompt.Text(original.Content, files) ?? throw PromptChanged();
         if (preview != null && (ordinal != number || files != preview.HasAttachments ||
             original.Timestamp != preview.Timestamp || PromptSnippet(text) != preview.Snippet))
             throw PromptChanged();
-        return new(state, ordinal, total, original, text);
+        return new(state, ordinal, total, original, text, mixture);
     }
 
     private static ChatMessage LoadPrompt(SqliteTransaction tx, string id, long sequence)
@@ -174,6 +178,8 @@ public sealed partial class SessionStore
             string id = selection.SessionId;
             if (selection.Snapshot != PromptState(tx, id)) throw PromptChanged();
             var expected = selection.Original;
+            if (IsMixturePrompt(tx, id, expected.Sequence) != selection.IsMixture) throw PromptChanged();
+            if (selection.IsMixture && draft == expected.Content) draft = selection.EditText;
             var stored = LoadPrompt(tx, id, expected.Sequence);
             if (stored with { Attachments = expected.Attachments, ToolCalls = expected.ToolCalls } != expected ||
                 !(stored.Attachments ?? []).SequenceEqual(expected.Attachments ?? []) ||
@@ -199,8 +205,11 @@ public sealed partial class SessionStore
     {
         using var select = Command(tx, $"""
             SELECT id, timestamp, COALESCE(octet_length(attachments),0)>2,
-                   CASE WHEN octet_length(content)<=2048 THEN content END
+                   CASE WHEN octet_length(content)<=2048 THEN content END,
+                   CASE WHEN octet_length(content)<=8192 AND EXISTS(
+                       SELECT 1 FROM mixture_prompts WHERE message_id=messages.id) THEN content END
             FROM messages WHERE session_id=$id AND visible=1 AND role='user' AND summary_for IS NULL
+                AND NOT EXISTS(SELECT 1 FROM interrupted_messages WHERE message_id=messages.id)
             ORDER BY id {(descending ? "DESC" : "ASC")}
             """, ("id", id));
         using var row = select.ExecuteReader();
@@ -209,8 +218,8 @@ public sealed partial class SessionStore
             token.ThrowIfCancellationRequested();
             long sequence = row.GetInt64(0);
             bool attachments = row.GetBoolean(2);
-            string? text = Text(row, 3) is { } body ? HumanPrompt.Text(body, attachments) :
-                PromptOpening(tx, sequence, attachments, token);
+            string? text = Text(row, 4) ?? (Text(row, 3) is { } body ? HumanPrompt.Text(body, attachments) :
+                PromptOpening(tx, sequence, attachments, token));
             if (text != null)
                 yield return new(sequence, Utc(row.GetInt64(1)), attachments, text);
         }

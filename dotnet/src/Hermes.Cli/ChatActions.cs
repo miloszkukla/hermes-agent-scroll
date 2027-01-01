@@ -65,6 +65,8 @@ public sealed partial class CliApplication
             throw new InvalidOperationException("Restore this archived chat before retrying.");
         var prompt = _host.Store.Messages(source.Id).LastOrDefault(m => m.Role == "user") ??
             throw new InvalidOperationException("There is no user message to retry.");
+        if (_host.Store.IsMixturePrompt(source.Id, prompt.Sequence))
+            throw new InvalidOperationException("This question used a mixture. Use /rewind to stage it for two fresh reviews.");
         GuardUnreviewedReplay(prompt.Content);
         if (Hermes.Context.StandingGoalPrompt.IsAutomatic(prompt.Content))
             throw new InvalidOperationException("Review the automatic prompt with /goal show or /loop status before resuming.");

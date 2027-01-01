@@ -23,6 +23,13 @@ internal sealed partial class TurnService
     private LiveTurn? Live(string id) =>
         _active.GetValueOrDefault(id) ?? _pending.Find(item => item.Turn.Initial.Id == id)?.Turn;
 
+    internal bool Steer(LiveTurn turn, string input, string? key, Action ensureRunning) =>
+        turn.Steer(input, key, () =>
+        {
+            ensureRunning();
+            registry.RequireHttpDispatch(turn.Initial.Session);
+        });
+
     private LiveTurn? Enqueue(TurnInput input, string? signature)
     {
         var session = input.Session ?? (input.Conversation == null ? null : _ledger.Lookup(input.Conversation));
@@ -31,6 +38,7 @@ internal sealed partial class TurnService
         if (head == null) return null;
         // Repeat the normal session, workspace, archive and transcript checks here.
         Resolve(input with { Session = session, Conversation = null }, null, null);
+        registry.RequireHttpDispatch(session);
         if (!head.Accepts(host.Settings)) throw ApiError.Conflict("The server settings changed during this run.");
         int characters = input.Prompt.Content.Length + (input.Prompt.Attachments?.Sum(a => a.DataBase64.Length) ?? 0);
         if (_pending.Count(item => item.Turn.Initial.Session == session) >= MaximumPendingPerSession ||

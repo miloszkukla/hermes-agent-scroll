@@ -9,7 +9,7 @@ internal sealed record GitEntry(string Mode, string Id)
     internal bool Regular => Mode is "100644" or "100755";
 }
 
-internal sealed class GitCatalog
+internal sealed partial class GitCatalog
 {
     private readonly GitSource _data;
     private readonly GitObjects _objects;
@@ -22,6 +22,8 @@ internal sealed class GitCatalog
     internal bool FileMode { get; private set; } = !OperatingSystem.IsWindows();
     internal bool ExternalExcludes { get; private set; }
     internal bool Filters { get; private set; }
+    internal string? BranchReference { get; private set; }
+    internal string? HeadId => _head;
 
     internal GitCatalog(GitSource data)
     {
@@ -104,6 +106,7 @@ internal sealed class GitCatalog
         if (!head.StartsWith("ref: ", StringComparison.Ordinal))
             return head;
         var name = head[5..];
+        BranchReference = name;
         Require(name.StartsWith("refs/heads/", StringComparison.Ordinal) && !name.Contains("..", StringComparison.Ordinal) &&
                 !name.Contains('\\') && !name.Contains(':') && !name.Any(FileAccessPolicy.UnsafeControl) &&
                 name.Split('/').All(p => p.Length is > 0 and <= 255 && !p.StartsWith('.')));

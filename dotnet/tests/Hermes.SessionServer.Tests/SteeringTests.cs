@@ -160,7 +160,7 @@ public sealed class SteeringTests
         Assert.Equal("unknown", (await client.SubmitAsync(id, "feedback", "transfer", Token)).Status);
         var snapshot = await client.ResumeAsync(id, Token);
         Assert.Single(snapshot.Messages, m => m.Content == "feedback");
-        Assert.Empty(snapshot.Pending);
+        Assert.Equal(["unknown", "unknown"], snapshot.Pending.Select(r => r.Status));
         Assert.False(snapshot.IsRunning);
         Assert.Equal(2, api.Provider.Calls.Count);
     }

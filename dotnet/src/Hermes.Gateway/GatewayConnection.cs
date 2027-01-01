@@ -44,6 +44,8 @@ internal sealed class GatewayConnection : IAsyncDisposable
     internal volatile int BackgroundTasks;
     internal Action<GatewayConnection, string>? MountChanging { get; init; }
     internal bool NativeQueue { get; set; }
+    internal bool NativeDiscard { get; set; }
+    internal bool LegacyDiscard { get; set; }
     internal bool NativeSelection { get; set; }
     internal volatile int SideQuestions;
     internal Action<GatewayConnection, JsonElement>? SideArriving { get; init; }
@@ -198,7 +200,10 @@ internal sealed class GatewayConnection : IAsyncDisposable
                 }
                 else if (frame.Long("id") is { } id && _pending.TryRemove(id, out var call))
                 {
-                    if (frame.TryGetProperty("error", out var error))
+                    if (frame.EnumerateObject().DistinctBy(field => field.Name).Count() != frame.EnumerateObject().Count() ||
+                        frame.TryGetProperty("error", out _) && frame.TryGetProperty("result", out _))
+                        call.TrySetException(new InvalidDataException("Ambiguous gateway RPC reply."));
+                    else if (frame.TryGetProperty("error", out var error))
                         call.TrySetException(new GatewayRpcException(error));
                     else if (frame.TryGetProperty("result", out var result))
                         call.TrySetResult(result);
@@ -234,10 +239,10 @@ internal sealed class GatewayConnection : IAsyncDisposable
     }
 
     public async Task<JsonElement> RequestAsync(string method, object? parameters, CancellationToken cancellationToken,
-        Action? beforeSend = null, TimeSpan? responseTimeout = null)
+        Action? beforeSend = null, TimeSpan? responseTimeout = null, bool snapshotPoll = false)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(method);
-        if (method is "session.resume" or "session.detach" && MountChanging is { } changing)
+        if ((method == "session.detach" || method == "session.resume" && !snapshotPoll) && MountChanging is { } changing)
         {
             // A remount can be on the wire while its response and replacement snapshot are
             // still pending. Invalidate previous background consent at the transport boundary.

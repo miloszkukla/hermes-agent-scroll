@@ -65,6 +65,9 @@ public sealed partial class MainWindow
             {
                 priceError = "Check your token prices in Settings. Usage totals are still available.";
             }
+            MixtureLabels? labels;
+            try { labels = await Task.Run(() => host.Mixtures.Labels(host.Mixtures.Read()), token); }
+            catch (Exception ex) when (ex is not OperationCanceledException and not OutOfMemoryException) { labels = null; }
             if (request != generation || host != _host) return;
             details.Children.Clear();
             var counters = new Grid { ColumnDefinitions = new("*,*,*"), ColumnSpacing = 14 };
@@ -82,11 +85,13 @@ public sealed partial class MainWindow
             string requests = report.Requests == 1 ? "1 recorded request" : $"{report.Requests:N0} recorded requests";
             string sessions = report.SessionCount == 1 ? "1 conversation" : $"{report.SessionCount:N0} conversations";
             details.Children.Add(Ui.Label($"{requests}   ·   {sessions}   ·   UTC", "muted"));
+            if (report.UnknownUsageRequests > 0)
+                details.Children.Add(Ui.Label($"Mixture requests with unknown usage   {report.UnknownUsageRequests:N0}. Totals include only known tokens and costs.", "signal"));
             if (estimate != null)
             {
                 string label = UsagePricing.Format(estimate.AmountUsd);
                 details.Children.Add(Ui.Columns(Ui.Label("Estimated cost", "section"),
-                    Ui.Label(estimate.IsPartial ? label + "   ·   partial" : label, "section"), "*,Auto"));
+                    Ui.Label(estimate.IsPartial || report.UnknownUsageRequests > 0 ? label + "   ·   partial" : label, "section"), "*,Auto"));
                 details.Children.Add(Ui.Label(
                     (estimate.IsPartial ? "Some tokens have no rate and are excluded. " : "") +
                     "Estimates use your current USD prices for every selected day. Actual charges can differ.", "muted"));
@@ -99,9 +104,29 @@ public sealed partial class MainWindow
             foreach (var model in report.Models.Take(20))
             {
                 var price = estimate?.Models.FirstOrDefault(m => m.Model == model.Model);
-                var label = model.Model ?? "Unknown model";
+                var label = labels?.Visible(model.Model ?? "Unknown model") ?? "Model withheld";
                 if (price != null) label += "   ·   " + UsagePricing.Format(price.AmountUsd) + (price.IsPartial ? " (partial)" : "");
                 details.Children.Add(UsageLine(label, model.Totals));
+            }
+            if (report.MixtureRoutes.Count > 0)
+            {
+                details.Children.Add(Ui.Label("Mixture requests by destination", "section"));
+                details.Children.Add(Ui.Label("Already included above. Matching model names may use different providers.", "muted"));
+                if (labels != null)
+                {
+                    foreach (var route in report.MixtureRoutes.Take(20))
+                    {
+                        var name = labels.DescribeRoute(route.Model, route.Origin, route.RouteId);
+                        details.Children.Add(UsageLine(name, route.Totals));
+                        details.Children.Add(Ui.Label($"Requests   {route.Requests:N0}   ·   Unknown usage   {route.UnknownUsageRequests:N0}", "muted"));
+                    }
+                    if (report.MixtureRoutes.Count > 20)
+                        details.Children.Add(Ui.Label("Showing the first 20 destinations.", "muted"));
+                }
+                else
+                {
+                    details.Children.Add(Ui.Label("Mixture destinations unavailable. Check your saved preset.", "error"));
+                }
             }
             var top = report.Sessions.Where(x => x.Totals is { InputTokens: > 0 } or { OutputTokens: > 0 }).Take(10).ToArray();
             if (top.Length > 0) details.Children.Add(Ui.Label("Most active chats", "section"));
@@ -112,7 +137,7 @@ public sealed partial class MainWindow
                     sheet.Close();
                     Run(() => OpenAsync(item.Id));
                 }, "row");
-                button.Content = UsageLine(item.Title, item.Totals);
+                button.Content = UsageLine(labels?.Visible(item.Title) ?? "Title withheld", item.Totals);
                 details.Children.Add(button);
             }
             if (report.Undated is { InputTokens: > 0 } or { OutputTokens: > 0 })

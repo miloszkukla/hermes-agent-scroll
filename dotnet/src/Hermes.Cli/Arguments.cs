@@ -33,7 +33,8 @@ internal sealed class Arguments
         "status", "assignee", "tenant", "priority", "parent", "title", "body", "reason", "idempotency-key", "group-profiles",
         "voice", "language", "speed", "audio-format", "instructions", "from", "jitter-seconds", "deliver", "webhooks", "source", "remote", "a2a", "revision", "page", "size",
         "batch-size", "max-samples", "target-max-tokens", "summary-target-tokens", "protect-last-n-turns",
-        "session-id", "around-message-id", "window", "role-filter", "after", "before", "sort", "detail", "exclude-session-id"
+        "session-id", "around-message-id", "window", "role-filter", "after", "before", "sort", "detail", "exclude-session-id",
+        "admission"
     ];
 
     private readonly Dictionary<string, List<string>> _options = new(StringComparer.Ordinal);
@@ -52,6 +53,7 @@ internal sealed class Arguments
         int.TryParse(raw, NumberStyles.None, CultureInfo.InvariantCulture, out int value) ? value :
         throw new ArgumentException($"--{name} requires a positive integer.");
     public bool StreamJson => Get("format") == "stream-json";
+    public bool GatewayDiscard => Command is "sessions" or "session" && Action == "discard";
     public bool GatewayActivity => Command == "gateway" && Action is "inbox" or "read" or "unread" or "todos" or "plan" or "controls" or "agents" or "tasks";
     public bool Json => Has("json") || Get("format") == "json";
     public bool Quiet => Has("quiet") || Json || StreamJson;
@@ -79,6 +81,7 @@ internal sealed class Arguments
             string key = Aliases.GetValueOrDefault(parts[0]) ??
                 (parts[0].StartsWith("--", StringComparison.Ordinal) ? parts[0][2..] : "");
             bool bundle = result.Command == "bundles" && result.Action == "create";
+            if (result.Command == "worktree" && item == "-n") key = "dry-run";
             if (bundle)
                 key = parts[0] switch { "-s" => "skill", "-d" => "description", "-i" => "instruction", "-f" => "force", _ => key };
             bool nextIsValue = i + 1 < args.Length && (!args[i + 1].StartsWith('-') || args[i + 1] == "-");
@@ -160,10 +163,12 @@ internal sealed class Arguments
             throw new ArgumentException("Use --page and --size with skills browse.");
         if ((result.Has("new") || result.Has("wait")) && result.Command is not ("desktop" or "gui"))
             throw new ArgumentException("Use --new and --wait with desktop.");
+        if (result.GatewayDiscard || result.Has("admission"))
+            result.ValidateDiscard();
         result.ValidateSshGateway();
         if (result.Has("remote"))
         {
-            if (!(result.GatewayActivity ||
+            if (!(result.GatewayActivity || result.GatewayDiscard ||
                 result.Command == "gateway" && result.Action is "discover" or "status" or "list" or "sessions" or "history" or "show" or "context" or "chat" or "" ||
                 result.Command is "ask" or "chat" && result.Has("gateway")))
                 throw new ArgumentException("Use --remote URL with gateway discover, list, context, inbox, read, unread, todos, controls, agents or chat.");
@@ -185,6 +190,18 @@ internal sealed class Arguments
         return result;
     }
 
+    private void ValidateDiscard()
+    {
+        const string usage = "Use sessions discard SESSION_ID --gateway --admission ADMISSION_ID in an attended terminal.";
+        if (!GatewayDiscard || !Has("gateway") || !TerminalText.ValidId(At(2)) || At(3) != null ||
+            !TerminalText.ValidId(Get("admission")) || Has("executable") && string.IsNullOrWhiteSpace(Get("executable")))
+            throw new ArgumentException(usage);
+        foreach (var key in Keys)
+            if (key is not ("gateway" or "admission" or "home" or "profile" or "executable" or "gateway-profile" or
+                "ssh" or "remote-hermes" or "remote" or "origin" or "port" or "help" or "version"))
+                throw new ArgumentException(usage);
+    }
+
     private void ValidateSshGateway()
     {
         if (!Has("ssh"))
@@ -196,7 +213,7 @@ internal sealed class Arguments
 
         bool alias = Command is "ask" or "chat" && Has("gateway");
         bool chat = alias || Command == "gateway" && Action is "" or "chat";
-        if (!alias && !GatewayActivity && !(Command == "gateway" && Action is "" or "chat" or "status" or "list" or "sessions" or "show" or "history" or "context"))
+        if (!alias && !GatewayActivity && !GatewayDiscard && !(Command == "gateway" && Action is "" or "chat" or "status" or "list" or "sessions" or "show" or "history" or "context"))
             throw new ArgumentException("Use --ssh TARGET with gateway status, list, show, context, inbox, read, unread, todos, controls, agents or chat.");
         foreach (var key in Keys)
         {
@@ -204,6 +221,8 @@ internal sealed class Arguments
                 "profile" or "home" or "help" or "version" or "quiet" or "verbose" or "json" or "format")
                 continue;
             if (alias && key == "gateway")
+                continue;
+            if (GatewayDiscard && key is "gateway" or "admission")
                 continue;
             if (GatewayActivity && Action == "inbox" && key == "limit")
                 continue;

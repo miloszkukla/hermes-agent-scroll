@@ -65,6 +65,8 @@ The input total includes cached reads. Chat supports the nested OpenAI counters 
 
 Missing usage has no estimated token substitute. A disconnected stream can lose the final report. Cache writes and hidden reasoning have no separate counters in the local ledger, so a provider's tiered charges can differ from [local cost estimates](../../docs/Usage.md).
 
+For a single reviewed request, `HttpChatProvider.CompleteAccountedAsync` requires `AllowRequestRetries = false` and sends no tool definitions. Its observer receives the latest valid counts once, including on failure or cancellation. A missing report produces no callback. A rejected HTTP request can still supply explicit usage in a JSON or event-stream body within 16 KiB and 250 ms. The observer never receives the error text. If it throws, the call fails without another accounting attempt. An existing transport error or cancellation takes precedence.
+
 ## Execution and recovery
 
 1. Select the active context and normalize interrupted tool batches for provider replay. The full stored transcript remains available.

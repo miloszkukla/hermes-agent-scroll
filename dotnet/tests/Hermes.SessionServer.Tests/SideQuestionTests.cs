@@ -33,14 +33,17 @@ public sealed class SideQuestionTests
             return await Call("session.resume", new { session_id = id });
         }
 
-        internal async Task<JsonElement> Call(string method, object parameters)
+        internal async Task<JsonElement> Call(string method, object parameters, string? refusal = null, bool skipEvents = false)
         {
             var id = ++_id;
             await _socket.SendAsync(JsonSerializer.SerializeToUtf8Bytes(new { jsonrpc = "2.0", id, method, @params = parameters }),
                 WebSocketMessageType.Text, true, Token);
             var response = await Next();
+            while (skipEvents && !response.TryGetProperty("id", out _)) response = await Next();
             Assert.Equal(id, response.GetProperty("id").GetInt32());
-            return response.GetProperty("result");
+            if (refusal == null) return response.GetProperty("result");
+            Assert.Equal(refusal, response.GetProperty("error").GetProperty("message").GetString());
+            return response.GetProperty("error");
         }
 
         internal async Task<JsonElement> Next()

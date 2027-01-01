@@ -77,6 +77,15 @@ public class SecretRedactorTests
     }
 
     [Fact]
+    public void LargePlainResultsKeepTheirContentAndMaskCredentialsAtTheTail()
+    {
+        var plain = new string('a', 500_000);
+        var prefix = "{\"content\":\"" + plain + "\",\"next\":";
+        const string tail = "\"sk-0123456789abcdefghij\"}\nAUTHORIZATION: Bearer opaqueTestValue\npassword='another value'";
+        Assert.Equal(prefix + "\"***\"}\nAUTHORIZATION: ***\npassword='***'", SecretRedactor.Redact(prefix + tail));
+    }
+
+    [Fact]
     public void SourceModePreservesAssignmentsButMasksKnownCredentialFormats()
     {
         Assert.Equal("key = Get();", SecretRedactor.RedactCode("key = Get();"));

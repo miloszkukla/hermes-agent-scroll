@@ -72,6 +72,18 @@ Use `/q edit 2 Explain the release process`, `/q move 2 1` or `/q rm 2` to chang
 
 Native owners support ordered edits with server checks. An original main owner can move an edited message to the tail. Controls are limited to what that owner can safely apply. See the [command comparison](CommandParity.md#queue-input) for details.
 
+## Recover a lost gateway turn
+
+When a gateway restarts during a turn, open the original connected chat. **Review lost turns**, `/q` and `/discard` list the affected inputs. Each ID identifies work the owner previously accepted. A correction can share an execution with the original prompt.
+
+![One lost execution with two inputs and a held follower](images/discard-list.png)
+
+Use **Review** or type `/discard ADMISSION_ID`. Check the gateway profile, owner, session, affected inputs and waiting list. A tool may already have made changes. Verify those effects separately. **Resolve once** accepts a stored outcome or marks the whole execution interrupted. It never submits the original inputs again. The original Python gateway **may start waiting messages immediately**. An explicitly held native queue stays held.
+
+![Review of one affected generation and the work waiting behind it](images/discard-review.png)
+
+If verification fails, **Check receipt** or `/discard` checks the original decision. Keep this window and connection open. Unconfirmed decisions are never repeated automatically. If the owner still reports the execution as unknown, review it again before taking action. [Protocol and limits](GatewayDiscard.md) explain why some older or incomplete records stay blocked.
+
 ## Plan project work
 
 In a private project, enter `/plan Add a terminal command to export notes`. Omit the task to plan from recent conversation text. The selected model can read and search project files. Charges count toward this chat. The planner gets no command runner, background workers, plugins, write tools or automatic fallback. It can ask a clarifying question instead of proposing a file.
@@ -80,6 +92,16 @@ Review the destination and full Markdown. **Save plan** creates a new file under
 
 ![Review of the destination and generated Markdown](images/plan-approval.png)
 
+## Inspect and create Git worktrees
+
+In an idle private chat, choose the project root and type `/worktree`. **Audit** checks local changes in one checkout. Reviewing another checkout can require a second permission. A registration alone says nothing about edits in that folder.
+
+![Registered checkouts and their audit actions](images/worktree-list.png)
+
+Use **New worktree** or `/worktree new review-1` with Files enabled and Ask access. Review the paths, local HEAD and file manifest before you choose **Create worktree**. Only committed files are copied. The new checkout stays detached and locked under `.worktrees/review-1`. Git may show `.worktrees/` as untracked. Use **Copy path** to select the new folder in a separate chat. This chat keeps its original workspace. [Creation limits and recovery](Worktrees.md) explain what to check if a write is interrupted.
+
+![A one-time review of the paths and files to create](images/worktree-create.png)
+
 ## Create or update project instructions
 
 In a private chat with a local project, enter `/init` or `/init Include the Release build and test commands`. Inspect the provider, project and any existing `AGENTS.md` before authorizing a read-only scan. Hermes must read or search the project successfully before proposing instructions. Verify the proposed commands yourself.
@@ -87,6 +109,22 @@ In a private chat with a local project, enter `/init` or `/init Include the Rele
 ![Changes and proposed project guidance before saving](images/guidance-review.png)
 
 In Ask mode, **Save AGENTS.md** writes the displayed proposal only if the previous file still matches. **Preview only** leaves the file untouched. Human guidance outside the marked section stays in place. Start a new chat in this project with project instructions enabled to use the saved guidance. An existing chat can retain the earlier instructions until a context refresh. See [file boundaries](TerminalInit.md#file-boundaries) for the size limit and conflict behavior.
+
+## Compare model answers
+
+Type `/moa setup` or choose **Mixture of Agents** from the command center in an idle private chat. Set up two or three advisors and one aggregator. **Review preset** shows exactly what will be saved. No model is contacted during setup.
+
+![A third advisor enabled with the aggregator tab selected](images/mixture-models.png)
+
+Type `/moa What should we verify before a release?` to review the question and all advisor destinations. Only the question goes to the advisors. Check the estimated charges before choosing **Ask advisors**.
+
+![Question, destinations, output limits and the first approval](images/mixture-advisors.png)
+
+Read each reply on its own tab. **Ask aggregator** sends the question and all these replies to the selected model. Its exact outgoing messages and cost estimate appear below. **Cancel** at this step keeps the advisor requests in usage and leaves the conversation unchanged.
+
+![The second approval includes individual advisor answers and the destination](images/mixture-aggregator.png)
+
+On success, the combined answer and your question become part of this chat. The next ordinary message uses your regular provider and can share that history. Type `/moa status` to inspect [receipts](MixtureReceipts.md), or `/moa clear` to review removal of the local preset. Read the [limits and privacy details](Mixture.md) before sharing sensitive text.
 
 ## Ask a side question
 
@@ -287,6 +325,7 @@ Use **Agents** to create or switch profiles or [import a profile](Migration.md).
 | `/projects` | Group related folders, choose a working folder or browse the [project library](Projects.md). **Use as default** changes where later chats start. |
 | `/soul` and `/memory` | Edit the agent identity for new chats or review saved notes. |
 | `/skills` and `/hub` | Browse, create or transfer skills. Search the [official catalog](SkillHub.md) offline and approve an exact package preview before installation. |
+| `/moa`, `/moa QUESTION` | [Compare independent replies](#compare-model-answers) and review a combined answer. |
 | `/bundles [FILTER]`, `/bundle` | [Manage and insert ordered skill bundles](#combine-skills-in-one-command) in a private chat. |
 | `/autoprune`, `/autoprune status` | [Review automatic deletion and low-disk reminders](#manage-archived-history). |
 | `/curator`, `/curator list-archived` | [Inspect inactivity, pins and reversible archives](#review-inactive-skills). |

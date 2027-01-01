@@ -5,15 +5,16 @@ using System.Text.RegularExpressions;
 namespace Hermes.Context;
 
 /// <summary>Redaction for derived text, tool output and diagnostics. Pass known secret values when available.</summary>
-public static class SecretRedactor
+public static partial class SecretRedactor
 {
     private const string Mask = "***";
-    private static readonly TimeSpan Timeout = TimeSpan.FromMilliseconds(500);
+    private const int ScanMilliseconds = 500;
+    private static readonly TimeSpan Timeout = TimeSpan.FromMilliseconds(ScanMilliseconds);
 
     private static Regex Pattern(string expression, bool ignoreCase = false) =>
         new(expression, RegexOptions.CultureInvariant | (ignoreCase ? RegexOptions.IgnoreCase : RegexOptions.None), Timeout);
 
-    private static readonly Regex Credentials = Pattern(
+    [GeneratedRegex(
         @"(?<![A-Za-z0-9_-])(?:" +
         @"(?:ctx7)?sk-[A-Za-z0-9_-](?:\.?[A-Za-z0-9_-]){9,}" +
         @"|(?:gh[pousr]_|github_pat_|xapp-\d+-|xox[a-eprs]-|pplx-|fal_|fc-|bb_live_|sk_|rk_live_|hf_|r8_|npm_|pypi-" +
@@ -22,7 +23,8 @@ public static class SecretRedactor
         @"|(?:AIza|xai-|fw[-_]|fpk_)[A-Za-z0-9_-]{30,}|(?:GOCSPX-|pk-lf-)[A-Za-z0-9_-]{8,}" +
         @"|(?:ya29\.(?:[a-z]\.)?|AQ\.|1//0|gAAAA|am_(?:org_)?|SG\.|glc_eyJ)[A-Za-z0-9_./+=-]{20,}" +
         @"|AKIA[A-Z0-9]{16}|xoxd-[A-Za-z0-9%+/=-]{10,}|(?:bot)?\d{8,}:[-A-Za-z0-9_]{30,}" +
-        @"|eyJ[A-Za-z0-9_-]{10,}(?:\.[A-Za-z0-9_=-]{4,}){0,2})");
+        @"|eyJ[A-Za-z0-9_-]{10,}(?:\.[A-Za-z0-9_=-]{4,}){0,2})", RegexOptions.CultureInvariant, ScanMilliseconds)]
+    private static partial Regex Credentials();
     private const string TerminalEscape = @"(?:(?:\x1b\[|\x9b)[0-?]*[ -/]*[@-~]|\x1b(?:[()][A-Z0-9]|O[A-Z]|[78M]))|";
     private static readonly Regex Hidden = Pattern(TerminalEscape + @"[\x00-\x1f\x7f\u200b-\u200f\u2028-\u202f\u2060\ufeff]");
     private static readonly Regex Invisible = Pattern(TerminalEscape + @"[\x00-\x08\x0b\x0c\x0e-\x1f\x7f\u200b-\u200f\u2028-\u202f\u2060\ufeff]");
@@ -34,12 +36,14 @@ public static class SecretRedactor
         @"|(?:\w+\.)?discord(?:app)?\.com/api/(?:v\d+/)?webhooks/\d+/" +
         """|(?:[\w.-]+\.)?webhook\.office\.com/webhookb2?/[\w.@-]+/IncomingWebhook/))[^\s"'<>?#]+""", true);
     private static readonly Regex Query = Pattern("""([?#&;])([a-zA-Z0-9_.~+%\-]+)=([^#&;\s"'<>]*)""");
-    private static readonly Regex Header = Pattern(
-        """(\b(?:(?:proxy-)?authorization|x-(?:goog-)?api-key|x-(?:api|auth|access)-token|api-?key|cookie|set-cookie)[ \t]*:[ \t]*)(?:[^\r\n"']+|"[^"\r\n]*"|'[^'\r\n]*')""", true);
+    [GeneratedRegex(
+        """(\b(?:(?:proxy-)?authorization|x-(?:goog-)?api-key|x-(?:api|auth|access)-token|api-?key|cookie|set-cookie)[ \t]*:[ \t]*)(?:[^\r\n"']+|"[^"\r\n]*"|'[^'\r\n]*')""", RegexOptions.CultureInvariant | RegexOptions.IgnoreCase, ScanMilliseconds)]
+    private static partial Regex Header();
     private static readonly Regex Bearer = Pattern(
         """(\bbearer[ \t]+)[^\s"'<>;,]{4,}""", true);
-    private static readonly Regex Assignment = Pattern(
-        """(?<![\w.-])(["']?)([a-zA-Z0-9_.-]{1,140})\1([ \t]*[:=][ \t]*)("(?:[^"\\\r\n]|\\.)*"|'(?:[^'\\\r\n]|\\.)*'|[^\s&;,"'<>}\]]+)""");
+    [GeneratedRegex(
+        """(?<![\w.-])(["']?)([a-zA-Z0-9_.-]{1,140})\1([ \t]*[:=][ \t]*)("(?:[^"\\\r\n]|\\.)*"|'(?:[^'\\\r\n]|\\.)*'|[^\s&;,"'<>}\]]+)""", RegexOptions.CultureInvariant, ScanMilliseconds)]
+    private static partial Regex Assignment();
     private static readonly Regex CommandArgument = Pattern(
         """(--(?:api[-_]key|password|token|secret|access-token|client-secret)(?:=|[ \t]+))("[^"\r\n]*"|'[^'\r\n]*'|\S+)""", true);
     private static readonly Regex SensitiveName = Pattern(
@@ -73,19 +77,19 @@ public static class SecretRedactor
             if (text.Contains('='))
                 text = Query.Replace(text, RedactQuery);
             if (text.Contains(':'))
-                text = Header.Replace(text, "$1***");
+                text = Header().Replace(text, "$1***");
             if (text.Contains("bearer", StringComparison.OrdinalIgnoreCase))
                 text = Bearer.Replace(text, "$1***");
             if (text.Contains("--", StringComparison.Ordinal))
                 text = CommandArgument.Replace(text, "$1***");
             if (text.Contains('=') || text.Contains(':'))
-                text = Assignment.Replace(text, match => RedactAssignment(match, code));
+                text = Assignment().Replace(text, match => RedactAssignment(match, code));
 
             if (text.Length >= 10)
             {
                 if (Invisible.IsMatch(text))
                     text = MaskSplitTokens(text, keepWhitespace: true);
-                text = Credentials.Replace(text, Mask);
+                text = Credentials().Replace(text, Mask);
                 if (Hidden.IsMatch(text))
                     text = MaskSplitTokens(text, keepWhitespace: false);
             }
@@ -131,7 +135,7 @@ public static class SecretRedactor
         // Preserve line breaks in ordinary text. Map token matches back to the original offsets.
         var separators = keepWhitespace ? Invisible : Hidden;
         var compact = separators.Replace(text, "");
-        var matches = Credentials.Matches(compact);
+        var matches = Credentials().Matches(compact);
         if (matches.Count == 0)
             return text;
 

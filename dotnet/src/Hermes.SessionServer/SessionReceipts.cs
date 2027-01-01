@@ -59,19 +59,30 @@ public sealed partial class ApiSessionRegistry
         return new Receipt(sessionId, admissionId, submissionId, signature, sequence, Epoch, "queued", null, null);
     }
 
-    internal Receipt Start(Receipt receipt)
+    internal Receipt Start(Receipt receipt, string? promptHash = null)
     {
+        var chat = Get(receipt.SessionId) ?? throw new RpcFault("not_found");
+        var boundary = _host.Store.ApiExecutionHead(chat.Id, chat.Workspace);
         using var transaction = _db.BeginTransaction();
+        if (HasUnresolved(receipt.SessionId, transaction)) throw new RpcFault("unknown_execution");
         using var advance = Command("""
             UPDATE api_sessions SET generation=generation+1 WHERE id=$session RETURNING generation
             """, ("session", receipt.SessionId));
         advance.Transaction = transaction;
         var generation = (long)advance.ExecuteScalar()!;
         using var update = Command("""
-            UPDATE admissions SET status='started',generation=$generation WHERE id=$id AND status='queued'
-            """, ("id", receipt.AdmissionId), ("generation", generation));
+            UPDATE admissions SET status='started',generation=$generation
+            WHERE id=$id AND session_id=$session AND epoch=$epoch AND status='queued'
+            """, ("id", receipt.AdmissionId), ("session", receipt.SessionId), ("epoch", Epoch), ("generation", generation));
         update.Transaction = transaction;
         if (update.ExecuteNonQuery() != 1) throw new RpcFault("stale_admission");
+        using var root = Command("""
+            INSERT INTO execution_roots(session_id,generation,admission_id,created,boundary,prompt_hash)
+            VALUES($id,$generation,$admission,$created,$boundary,$hash)
+            """, ("id", receipt.SessionId), ("generation", generation), ("admission", receipt.AdmissionId),
+            ("created", chat.CreatedAt.UtcTicks), ("boundary", boundary), ("hash", promptHash ?? receipt.Signature));
+        root.Transaction = transaction;
+        root.ExecuteNonQuery();
         transaction.Commit();
         return receipt with { Status = "started", Generation = generation };
     }

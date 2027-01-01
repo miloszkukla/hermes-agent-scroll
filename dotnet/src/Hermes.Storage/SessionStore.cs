@@ -233,6 +233,8 @@ public sealed partial class SessionStore : IDisposable
             schema.ExecuteNonQuery();
             CreateRouteTable(tx);
             ApiRewindSchema(tx);
+            ApiDiscardSchema(tx);
+            InterruptedSchema(tx);
             PromptRevisionSchema(tx);
             using var projects = Command(tx, ProjectSchema);
             projects.ExecuteNonQuery();
@@ -252,6 +254,7 @@ public sealed partial class SessionStore : IDisposable
             // A v1 initializer that saw an empty file before a concurrent v3
             // creation can still downgrade its header. Retire that proof forever.
             else if (lostProof) DisableRetention(tx);
+            MixtureSchema(tx);
         });
         CollectLifetimes(scan: true);
     }
@@ -273,9 +276,9 @@ public sealed partial class SessionStore : IDisposable
         });
 
     private SessionInfo InsertSession(SqliteTransaction tx, string title, string? workspace, string? model,
-        string? parent = null, DateTimeOffset? created = null, bool apiManaged = false)
+        string? parent = null, DateTimeOffset? created = null, bool apiManaged = false, string? reservedId = null)
     {
-        string id = Guid.NewGuid().ToString("N");
+        string id = reservedId ?? Guid.NewGuid().ToString("N");
         using var insert = Command(tx, """
             INSERT INTO sessions(id, profile, title, workspace, model, parent, created, updated)
             VALUES($id, $profile, $title, $workspace, $model, $parent, $now, $now);

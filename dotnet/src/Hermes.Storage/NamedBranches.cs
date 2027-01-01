@@ -71,7 +71,8 @@ public sealed partial class SessionStore
                                 is_error,attachments,reasoning,active,visible,summary_for)
             SELECT own.assigned,$copy,m.role,m.content,m.timestamp,m.tool_calls,m.tool_call_id,m.tool_name,
                    m.is_error,m.attachments,m.reasoning,
-                   CASE WHEN handoff.omitted AND m.visible AND m.id>handoff.previous THEN 1 ELSE m.active END,
+                   CASE WHEN EXISTS(SELECT 1 FROM interrupted_messages WHERE message_id=m.id) THEN 0
+                        WHEN handoff.omitted AND m.visible AND m.id>handoff.previous THEN 1 ELSE m.active END,
                    m.visible,CASE WHEN m.summary_for=0 THEN 0
                        WHEN m.summary_for IS NOT NULL THEN coalesce(anchor.assigned,own.assigned) END
             FROM mapping own JOIN messages m ON m.id=own.original
@@ -79,5 +80,7 @@ public sealed partial class SessionStore
             ORDER BY own.assigned
             """, ("id", id), ("copy", copy), ("end", through ?? long.MaxValue));
         clone.ExecuteNonQuery();
+        CopyMixturePrompts(tx, id, copy);
+        CopyInterruptedMessages(tx, id, copy);
     }
 }

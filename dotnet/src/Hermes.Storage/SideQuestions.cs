@@ -34,6 +34,7 @@ public sealed partial class SessionStore
         using var select = Command(tx, """
             SELECT id,CASE WHEN octet_length(role)<=9 THEN role END,octet_length(content),
                 is_error OR summary_for IS NOT NULL OR tool_call_id IS NOT NULL OR tool_name IS NOT NULL
+                    OR EXISTS(SELECT 1 FROM interrupted_messages WHERE message_id=messages.id)
             FROM messages WHERE session_id=$id AND visible=1 ORDER BY id DESC LIMIT $limit
             """, ("id", id), ("limit", SideRowLimit + 1));
         using var row = select.ExecuteReader();

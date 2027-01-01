@@ -159,6 +159,12 @@ Use `serve --workspace DIR --allow-delegation` for [approved read-only subagents
 
 Group conversations are disabled by default. Launching with `serve --group-profiles alpha,beta` allows those named profiles to participate in native group rooms. Shared room text is sent to each selected member's configured model provider and can incur separate charges. Members share no personal profile history, memory or tools.
 
+### Lost gateway turns
+
+A restart during a WebSocket turn can leave several admissions with an unknown outcome. The gateway holds new work for that conversation, including HTTP turns. Reopen the original chat and [review the group](GatewayDiscard.md) before resuming the queue. A lost HTTP request with an uncertain result has a separate run receipt. `/discard` cannot change HTTP receipts.
+
+The native owner records the execution’s starting boundary before calling the model. It commits transcript evidence before settling the exact admission group. Recovery after a crash can finish that decision once. Interrupted inputs and partial output stay readable and are excluded from future context. A legacy record needs one verifiable primary input in the latest generation. The owner refuses ambiguous older groups, unknown boundaries and missing payloads without a generation.
+
 ### Shared conversation rewind
 
 An attached viewer can request `session.mutate` with operation `rewind`, the selected human row ID in `payload.target_message_id`, the current revision and execution generation and a stable request ID. Use the same ID and exact payload if a reply is lost. After success, read the new snapshot. Never calculate a second target from an already shortened history to retry a missing reply.

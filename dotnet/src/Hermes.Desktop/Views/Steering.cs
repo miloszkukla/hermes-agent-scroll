@@ -114,7 +114,8 @@ public sealed partial class MainWindow
         chat.QueueHeld = held;
         RefreshQueueReview(chat, held);
         int count = entries.Count(row => row.Status == "queued" || row.Steering);
-        chat.QueueLabel = chat.Id != null && _corrections.ContainsKey(chat.Id) ? "Steering…" :
+        chat.QueueLabel = chat.UnconfirmedDiscard != null ? "Check receipt" : chat.NeedsRecovery ? "Review lost turns" :
+            chat.Id != null && _corrections.ContainsKey(chat.Id) ? "Steering…" :
             held ? $"Held · {count}" : count > 0 ? $"Queue · {count}" : chat.CanSteer ? "Queue" : null;
     }
 
@@ -140,11 +141,17 @@ public sealed partial class MainWindow
             })]);
             return;
         }
-        if (_gateway is { } client && chat.Id != null) Run(() => OwnerQueueMenuAsync(anchor, chat, client));
+        if (chat.NeedsRecovery) Run(() => ReviewDiscardAsync(chat));
+        else if (_gateway is { } client && chat.Id != null) Run(() => OwnerQueueMenuAsync(anchor, chat, client));
     }
 
     private async Task EnqueueAsync(ChatViewModel chat, string? payload = null)
     {
+        if (chat.NeedsRecovery)
+        {
+            chat.Warning = RecoveryRequired;
+            return;
+        }
         if (chat.Submitting || chat.Id == null || payload == null && IsOperatorCommand(chat.Draft) || !chat.Busy && !chat.QueueHeld)
             return;
         if (payload == null && IsBundleShortcut(chat.Draft))

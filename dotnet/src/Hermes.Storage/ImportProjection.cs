@@ -15,6 +15,11 @@ public sealed partial class SessionStore
 
         internal void Add(long key, JsonElement row)
         {
+            // Validate native interruption flags before the legacy projection
+            // can drop, hide or merge the row carrying them.
+            if (ImportInterruption(row) != null && (String(row, "message_uid") != null ||
+                Tokens(row, "display_order") != 0 || Flag(Metadata(row, "display_metadata"), "model_only")))
+                throw new InvalidDataException("A native interruption must have its original display position.");
             bool active = Flag(row, "active", true);
             bool removed = !active && !Flag(row, "compacted");
             string? uid = String(row, "message_uid");

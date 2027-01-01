@@ -14,6 +14,12 @@ public sealed class GatewayQueueSnapshot
         IsRunning = running;
         QueueHeld = held;
         ActiveAdmissionId = active;
+        // A lost execution is acknowledged only through a complete discard review.
+        if (pending.Any(row => row.Status == "unknown"))
+        {
+            pending = Array.AsReadOnly(pending.Select(row => row with { Controls = [] }).ToArray());
+            native = holds = false;
+        }
         Pending = pending;
         Queued = Array.AsReadOnly(pending.Where(item => item.Status == "queued" && !item.Steering).ToArray());
         SupportsQueueUpdates = native;
@@ -71,6 +77,19 @@ internal sealed class GatewayQueueProjection(GatewaySnapshot snapshot)
     {
         _valid = InScope(root, owner);
         _holds = root.Get("queue_held").ValueKind is JsonValueKind.True or JsonValueKind.False;
+    }
+
+    internal void Refresh(GatewayDiscardSnapshot snapshot)
+    {
+        lock (this)
+        {
+            if (_generation > snapshot.ExecutionGeneration) throw GatewayDiscardWire.Stale();
+            _generation = snapshot.ExecutionGeneration;
+            _pending = snapshot.Pending;
+            _running = false;
+            _held = snapshot.QueueHeld;
+            _valid = _holds = true;
+        }
     }
 
     internal void Observe(GatewayEvent item, GatewayRewindOwner owner)
@@ -148,6 +167,15 @@ internal sealed class GatewayQueueProjection(GatewaySnapshot snapshot)
         var active = data.String("active_admission_id");
         var source = data.Require("source");
         var rows = data.Get("pending");
+        if (data.Items("pending").Any(p => p.String("status") == "unknown"))
+        {
+            if (running || data.Get("active_admission_id").ValueKind != JsonValueKind.Null ||
+                data.String("session_id") != owner.SessionId || data.String("profile_id") != owner.ProfileId ||
+                data.Long("authority_epoch") != owner.AuthorityEpoch || !ValidId(source) ||
+                _source != null && _source != source) throw BadQueue();
+            var blocked = GatewayDiscardWire.Rows(data, owner, native: true);
+            return new(owner.SessionId, source, generation, false, held, null, Freeze(blocked), false, false, Mount, connection);
+        }
         if (data.String("session_id") != owner.SessionId || data.String("profile_id") != owner.ProfileId ||
             !ValidId(source) || _source != null && _source != source ||
             data.Get("active_admission_id").ValueKind is not (JsonValueKind.String or JsonValueKind.Null or JsonValueKind.Undefined) ||

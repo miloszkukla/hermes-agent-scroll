@@ -33,6 +33,12 @@ public sealed partial class MainWindow
                 await ReviewGroupQueueAsync(chat);
                 return;
             }
+            if (chat.NeedsRecovery)
+            {
+                if (command.Action == QueueAction.List) await ReviewDiscardAsync(chat, draft);
+                else chat.Warning = RecoveryRequired;
+                return;
+            }
             if (command.Action == QueueAction.Steer)
             {
                 if (!chat.Busy || !chat.CanSteer || chat.RunsLocalModel)
