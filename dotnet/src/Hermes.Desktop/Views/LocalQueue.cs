@@ -260,6 +260,7 @@ public sealed partial class MainWindow
                 if (chat.QueuePermit != permit || _closing || _checkingClose) break;
                 if (IsSavedImageCommand(message.Content)) throw new InvalidOperationException(ImageCommand.Hint);
                 if (IsSavedRecoveryCommand(message.Content)) throw new InvalidOperationException(FileRecoveryCommand.Hint);
+                if (IsSavedGoalControl(message.Content)) throw new InvalidOperationException(GoalContractHint);
                 if (IsSavedToolControl(message.Content)) throw new InvalidOperationException(ToolControlCommand.Hint);
                 success = await SendLocalTurnAsync(chat, message, null,
                     new QueueClaim(item.Id, session.Model, session.Workspace, order), permit.Settings, cts.Token);

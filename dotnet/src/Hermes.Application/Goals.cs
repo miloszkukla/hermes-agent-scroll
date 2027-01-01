@@ -65,16 +65,23 @@ public sealed partial class AgentHost
     public SessionGoal PauseGoal(string id, long expectedRevision) =>
         Store.PauseGoal(id, expectedRevision, "Paused by the operator. Check the last turn before resuming.");
 
-    private static ApprovalRequest ReviewGoal(SessionGoal goal, AutomationRoute route, int turns)
+    private ApprovalRequest ReviewGoal(SessionGoal goal, AutomationRoute route, int turns)
     {
         var text = DescribeRoute(route) +
-            $"Up to {turns} agent turns, each with up to {route.Settings.MaxIterations} tool rounds and one separate " +
+            $"Up to {turns} agent {(turns == 1 ? "turn" : "turns")}, each with up to {route.Settings.MaxIterations} tool rounds and one separate " +
             "model check of the latest reply. This can incur provider charges. Tool approvals still apply. " +
             "Only the selected provider will run the main turns and checks.\n\n" +
             (goal.TotalTurns > 0 ? $"Previously charged turns   {goal.TotalTurns}\nReview any interrupted effects before continuing.\n\n" : "") +
             $"Goal\n{goal.Objective}";
         if (goal.Criteria.Count > 0) text += "\n\nSuccess criteria\n" +
             string.Join("\n", goal.Criteria.Select((criterion, index) => $"{index + 1}. {criterion}"));
+        if (goal.Contract != null)
+        {
+            text = $"Profile   {Profile.Name}\n" + text + "\n\nCompletion contract\n" + goal.Contract.Describe() +
+                "\n\nVerification describes evidence. It does not authorize a command. " +
+                "The agent and evaluator receive all of these fields. Tool approvals still apply.";
+            return new("goal_contract_run", "Run this goal with the reviewed contract?", ContractText(text, route.Secrets));
+        }
         return new("goal_run", goal.TotalTurns == 0 ? "Start this goal?" : "Resume this goal?", SecretRedactor.Redact(text, route.Secrets));
     }
 
@@ -88,24 +95,31 @@ public sealed partial class AgentHost
         if (callbacks.Approve == null || callbacks.Steering != null)
             throw new InvalidOperationException("Run a goal in an interactive client. Pause before steering.");
         using var lease = Claim(id);
+        if (Store.GetGoal(id) is { Status: GoalStatus.Running, Contract: not null })
+            throw new InvalidOperationException("Pause the interrupted goal explicitly before reviewing its contract.");
         var goal = EditableGoal(id, expectedRevision) ?? throw new InvalidOperationException("Set a goal first.");
         if (goal.Status != GoalStatus.Paused) throw new InvalidOperationException("Edit the completed goal to start a new round.");
         var session = Store.Get(id) ?? throw new InvalidOperationException("Chat not found.");
         if (Store.QueuedInputs(id).Count != 0)
             throw new InvalidOperationException("Review the queued input before continuing the goal.");
+        var review = goal.Contract == null ? null : ContractRunBoundary(id);
         var route = AutomationDestination(session, callbacks.Personality);
-        var start = GoalJudge.Start(goal.Objective, goal.Criteria, goal.TotalTurns > 0, route.Secrets);
+        if (goal.Contract != null)
+            GoalJudge.ValidateContractBudget(goal.Objective, goal.Criteria, goal.Contract, route.Secrets,
+                route.Settings.ContextWindow - route.Provider.MaxOutputTokens);
+        var start = GoalJudge.Start(goal.Objective, goal.Criteria, goal.TotalTurns > 0, route.Secrets, goal.Contract);
         if (additionalTurns is < 1 or > 250)
             throw new ArgumentOutOfRangeException(nameof(additionalTurns), "Choose a goal budget of 1–250 turns.");
         int remaining = additionalTurns ?? (goal.TurnsUsed >= goal.MaxTurns ? goal.MaxTurns : goal.MaxTurns - goal.TurnsUsed);
         if (!await callbacks.Approve(ReviewGoal(goal, route, remaining), token).ConfigureAwait(false)) return null;
+        if (review != null && ContractRunBoundary(id) != review) throw ContractChanged();
         AdmitAutomation(session, route, token);
         try
         {
             using var ownership = Claim("goal\0" + id);
             if (Store.GetLoop(id) is { Status: LoopStatus.Running } orphan)
                 Store.PauseLoop(id, orphan.Revision, InterruptedLoop);
-            var run = Store.BeginGoalRun(id, goal.Revision, additionalTurns);
+            var run = Store.BeginGoalRun(id, goal.Revision, additionalTurns, review);
             return await ExecuteGoalAsync(run, route, start, callbacks, progress, token).ConfigureAwait(false);
         }
         finally { lock (_settingsLock) _runningAutomations--; }
@@ -155,7 +169,7 @@ public sealed partial class AgentHost
                 CheckAutomationDestination(id, route);
                 if (Store.GetGoal(id)?.Revision != run.Goal.Revision) throw new OperationCanceledException(ct);
                 var verdict = await CheckReportAsync(id, run.Goal.Objective, run.Goal.Criteria,
-                    reply, route, callbacks.Usage, ct).ConfigureAwait(false);
+                    reply, route, callbacks.Usage, ct, run.Goal.Contract).ConfigureAwait(false);
                 ct.ThrowIfCancellationRequested();
                 run = Store.FinishGoalTurn(run, verdict.Verdict, verdict.Reason, verdict.WaitSeconds);
                 if (run.Goal.Status != GoalStatus.Running)
@@ -163,7 +177,7 @@ public sealed partial class AgentHost
                     progress?.Invoke(new(run.Goal, GoalPhase.Settled));
                     return new(run.Goal, reply);
                 }
-                input = GoalJudge.Continuation(run.Goal.Objective, run.Goal.Criteria, route.Secrets);
+                input = GoalJudge.Continuation(run.Goal.Objective, run.Goal.Criteria, route.Secrets, run.Goal.Contract);
             }
         }
         catch (Exception ex) when (ex is not OutOfMemoryException)

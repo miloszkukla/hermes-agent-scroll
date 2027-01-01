@@ -23,6 +23,8 @@ internal sealed class TerminalPaste(Func<ConsoleKeyInfo> read, Func<bool> availa
     private int _closing;
     private bool _inside;
     private bool _reject;
+    private bool _reviewEscape;
+    internal bool Reviewing { get; set; }
 
     internal TerminalInput Read() => TryRead(out var result, wait: true) ? result : throw new EndOfStreamException();
 
@@ -37,6 +39,18 @@ internal sealed class TerminalPaste(Func<ConsoleKeyInfo> read, Func<bool> availa
         while (wait || available())
         {
             var key = read();
+            if (_reviewEscape)
+            {
+                // An isolated Escape can cancel a picker and still be the start of
+                // a split paste. Keep the suffix out of the next message.
+                _reviewEscape = false;
+                if (key.KeyChar == Start[0])
+                {
+                    _opening = 2;
+                    _reject = true;
+                    continue;
+                }
+            }
             if (_inside)
             {
                 if (Append(key)) continue;
@@ -67,6 +81,7 @@ internal sealed class TerminalPaste(Func<ConsoleKeyInfo> read, Func<bool> availa
                 _opening = 1;
                 continue;
             }
+            if (Reviewing && key.Key == ConsoleKey.Escape) _reviewEscape = true;
             result = new(key);
             return true;
         }

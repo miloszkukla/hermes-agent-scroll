@@ -3,12 +3,16 @@ using Hermes.Storage;
 
 namespace Hermes.Application;
 
-public enum GoalAction { Show, Set, Start, Edit, Add, Remove, ClearCriteria, Pause, Resume, Clear }
+public enum GoalAction { Show, Set, Start, Edit, Add, Remove, ClearCriteria, Pause, Resume, Clear, Draft, Contract, ContractEdit }
 
 /// <summary>Parse before creating a conversation. A malformed control must never become a paid prompt.</summary>
-public sealed record GoalCommand(GoalAction Action, string Text = "", int? Turns = null, int? Index = null)
+public sealed partial record GoalCommand(GoalAction Action, string Text = "", int? Turns = null, int? Index = null)
 {
+    public GoalContract? Contract { get; init; }
+
     public const string Help = "/goal [--max-turns N] OBJECTIVE   /goal set TEXT   /goal edit TEXT\n" +
+        "/goal draft OBJECTIVE   /goal contract [FIELD VALUE|clear [FIELD]]\n" +
+        "Fields   outcome, verification, constraints, boundaries, stop_when\n" +
         "/goal show   /goal pause   /goal resume [N]   /goal clear\n" +
         "/subgoal add TEXT   /subgoal remove N|all   /subgoal list";
 
@@ -54,8 +58,15 @@ public sealed record GoalCommand(GoalAction Action, string Text = "", int? Turns
             case "edit":
                 if (rest != "") return new(GoalAction.Edit, rest);
                 break;
-            case "gate": case "wait": case "unwait": case "draft":
-                throw new ArgumentException("Automatic contracts, shell gates and process waits are unavailable. Use /goal set and /subgoal add.");
+            case "draft":
+                if (rest.Length > 0) return new(GoalAction.Draft, rest);
+                throw new ArgumentException("Use /goal draft OBJECTIVE to review a proposed completion contract.");
+            case "contract":
+                if (rest == "") return new(GoalAction.Contract);
+                _ = EditContract(null, rest, preview: true);
+                return new(GoalAction.ContractEdit, rest);
+            case "gate": case "wait": case "unwait":
+                throw new ArgumentException("Shell gates and process waits are unavailable. Use /goal set and /subgoal add.");
             case "set": case "--": case "--max-turns":
                 int? turns = null;
                 if (verb == "--max-turns")
@@ -64,10 +75,11 @@ public sealed record GoalCommand(GoalAction Action, string Text = "", int? Turns
                     turns = Budget(count);
                     rest = objective;
                 }
-                if (rest != "") return new(verb == "set" ? GoalAction.Set : GoalAction.Start, rest, turns);
+                if (verb == "--" && rest != "") return new(GoalAction.Start, rest);
+                if (rest != "") return WithFields(verb == "set" ? GoalAction.Set : GoalAction.Start, rest, turns);
                 break;
             default:
-                if (!verb.StartsWith('-')) return new(GoalAction.Start, argument);
+                if (!verb.StartsWith('-')) return WithFields(GoalAction.Start, argument, null);
                 break;
         }
         throw new ArgumentException("Check the goal command. Use /goal -- TEXT for a literal objective.\n" + Help);
@@ -75,6 +87,8 @@ public sealed record GoalCommand(GoalAction Action, string Text = "", int? Turns
 
     public SessionGoal? Apply(AgentHost host, string id, SessionGoal? expected)
     {
+        if (Contract != null || Action is GoalAction.Draft or GoalAction.Contract or GoalAction.ContractEdit)
+            throw new InvalidOperationException("Use the attended goal contract review.");
         if (expected != null && id != expected.SessionId) throw new InvalidOperationException("The selected conversation changed.");
         if (Action == GoalAction.Show) return expected;
         if (Action is GoalAction.Set or GoalAction.Start)

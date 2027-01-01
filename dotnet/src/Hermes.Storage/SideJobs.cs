@@ -120,6 +120,19 @@ public sealed partial class SessionStore
     /// <summary>Active jobs first, then the latest terminal receipts. Results never enter model replay.</summary>
     public IReadOnlyList<SideJobReceipt> SideJobs(string id) => ReadSideJobs(id, null);
 
+    // Permission reviews need only the execution state, never the job results
+    // or a write that recovers an interrupted owner's receipts.
+    internal bool HasActivePrivateJob(string id) => ReadLifetimes(tx =>
+    {
+        using var select = Command(tx, """
+            SELECT owner,ticket FROM side_jobs WHERE session_id=$id AND api=0 AND finished IS NULL
+            """, ("id", id));
+        using var row = select.ExecuteReader();
+        while (row.Read())
+            if (SideJobAlive(tx, row.GetString(0), row.GetString(1))) return true;
+        return false;
+    });
+
     public SideJobReceipt? SideJob(string id, string jobId) =>
         ValidSideId(jobId) ? ReadSideJobs(id, jobId).SingleOrDefault() : null;
 

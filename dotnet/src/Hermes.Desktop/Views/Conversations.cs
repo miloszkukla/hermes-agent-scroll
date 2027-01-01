@@ -126,6 +126,11 @@ public sealed partial class MainWindow
     {
         var chat = _current;
         if (chat.BrowsingInput) return;
+        if ((payload != null || !direct || !expandReferences) && IsSavedGoalControl(payload ?? chat.Draft))
+        {
+            chat.Warning = GoalContractHint;
+            return;
+        }
         if (chat.Codex != null || (payload != null || !direct || !expandReferences) &&
             Matches((payload ?? chat.Draft).AsSpan().TrimStart(), "/codex"))
         {
@@ -271,7 +276,8 @@ public sealed partial class MainWindow
         finally { if (live != null && _live == live) EndLiveView(); }
     }
 
-    private bool PrepareLocalChat(ChatViewModel chat, string? title = null, bool keepSpeed = false, BrowserConnection? reader = null, ReasoningSelection? reasoning = null)
+    private bool PrepareLocalChat(ChatViewModel chat, string? title = null, bool keepSpeed = false, BrowserConnection? reader = null, ReasoningSelection? reasoning = null,
+        bool preserveCommandDraft = false)
     {
         if (reader != chat.Browser) throw new InvalidOperationException(ReaderOnly);
         var host = _host;
@@ -287,7 +293,7 @@ public sealed partial class MainWindow
             _open[row.Id] = chat;
             AdoptDraftTab(chat);
             _fresh = null;
-            if (SideDraft(originalDraft)) originalDraft = "";
+            if (SideDraft(originalDraft)) originalDraft = preserveCommandDraft ? chat.SavedText ?? "" : "";
             if (!host.Store.TrySaveDraft(row.Id, "", originalDraft))
                 throw new InvalidOperationException(DraftChangedElsewhere);
             FreshDraft.Retire(host.Profile, chat.SavedText);
@@ -315,6 +321,7 @@ public sealed partial class MainWindow
         chat.BusyInput = busy;
         using var physical = CancellationTokenSource.CreateLinkedTokenSource(token);
         var owner = new RequestOwner(host, chat, id, chat.Turn, physical.Token, ForegroundOnly: browser != null);
+        var goalReview = goal?.Contract != null ? GoalRunReview(owner) : null;
         Task<T> Prompt<T>(Func<Task<T>> prompt) => busy == null ? prompt() : busy.PromptAsync(prompt);
         chat.Activity = loop != null ? "Review loop…" : goal == null ? "Thinking…" : "Review goal…";
         chat.ShowLatest();
@@ -433,7 +440,12 @@ public sealed partial class MainWindow
                 return false;
             }
             var callbacks = new TurnCallbacks(pending.Enqueue, pending.Enqueue,
-                (request, token) => Prompt(() => ApproveAsync(chat, request, token, owner)),
+                (request, token) => Prompt(() => request.ToolName switch
+                {
+                    "goal_contract_run" => goalReview?.Invoke(request, token) ?? Task.FromResult(false),
+                    "goal_run" when goalReview != null => Task.FromResult(false),
+                    _ => ApproveAsync(chat, request, token, owner)
+                }),
                 (question, token) => Prompt(() => AskAsync(chat, question, token, owner)), pending.Enqueue,
                 message => Dispatcher.UIThread.Post(() => chat.Warning = message), steering, Personality: PersonalityFor(chat))
             {

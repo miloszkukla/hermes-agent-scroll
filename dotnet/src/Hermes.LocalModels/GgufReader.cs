@@ -9,6 +9,8 @@ public static partial class GgufReader
 {
     public const int MaxHeaderBytes = 64 * 1024 * 1024;
     public const long MaxFileBytes = 1L << 40;
+    internal const int MaxTensors = 131072;
+    internal const int MaxAlignment = 4096;
     private const int MaxBlocks = 8192;
     private const int MaxCacheSlots = 65536;
     private const int MaxDimension = 1 << 20;
@@ -89,7 +91,7 @@ public static partial class GgufReader
             if (!Take(4).SequenceEqual("GGUF"u8)) throw new InvalidDataException("Missing GGUF signature.");
             uint version = U32();
             if (version is not (2 or 3)) throw new InvalidDataException("Expected a little-endian GGUF v2 or v3 file.");
-            int tensors = Count(131072), fields = Count(16384);
+            int tensors = Count(MaxTensors), fields = Count(16384);
             if (tensors == 0 || fields == 0) throw new InvalidDataException("The GGUF file lacks metadata or weights.");
             // Every nonempty name, length field and type tag must fit before any declared count drives a loop.
             Require(33L * tensors + 14L * fields);

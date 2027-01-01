@@ -4,6 +4,8 @@ In **Settings → Connections**, select **Configure** beside **MCP servers**. Pa
 
 You can also edit `mcp.json` in the active profile, beside `settings.json`. The default path is `<LocalApplicationData>/HermesDotNet/profiles/default/mcp.json`. A named profile uses its own directory. Hermes reads the file at the start of each interactive turn in **Ask** mode. Read-only chats, chat-only mode, unattended jobs and workspace-only turns skip MCP.
 
+Use [`/mcp manage`](McpPicker.md) to switch one server on or off, inspect its eligible tools with approval and choose the exact names to keep for future turns. `/mcp status` is an offline summary.
+
 ## Example profile
 
 Choose a server you trust. Replace the sample executable and arguments with the server's actual launch command. For a remote server, substitute its Streamable HTTP endpoint and set the referenced environment variable before launching Hermes. Delete the entry for any transport you don't use.

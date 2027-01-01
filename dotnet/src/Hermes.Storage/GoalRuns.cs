@@ -4,8 +4,11 @@ namespace Hermes.Storage;
 
 public sealed partial class SessionStore
 {
-    internal GoalRun BeginGoalRun(string id, long expectedRevision, int? maxTurns = null) => Write(tx =>
+    internal GoalRun BeginGoalRun(string id, long expectedRevision, int? maxTurns = null,
+        (LiveBoundary Boundary, long Revision)? review = null) => Write(tx =>
     {
+        if (review is { } held && (held.Boundary.SessionId != id || ReadLiveBoundary(tx, id) != held.Boundary ||
+            MixtureRevision(tx, id) != held.Revision)) throw GoalChanged();
         var current = RequireGoal(tx, id, expectedRevision);
         if (current.Goal.Status != GoalStatus.Paused)
             throw new InvalidOperationException("Set or edit a goal before starting a new run.");

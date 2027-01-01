@@ -84,6 +84,7 @@ public sealed partial class MainWindow
             if (string.IsNullOrWhiteSpace(text)) throw new ArgumentException("Enter a prompt or cancel to keep your original draft.");
             if (!Current() || send && !CanSend())
                 throw new InvalidOperationException("The chat or its draft changed. Copy your edits before closing and reopen the editor.");
+            if (IsSavedGoalControl(text)) throw new ArgumentException(GoalContractHint);
             if (text.TrimStart().StartsWith('/')) text = text.Insert(text.IndexOf('/'), "/");
             if (text.Contains('\0') || Encoding.UTF8.GetByteCount(text) > 4 * 1024 * 1024)
                 throw new ArgumentException("Remove null characters and keep the prompt within 4 MiB.");

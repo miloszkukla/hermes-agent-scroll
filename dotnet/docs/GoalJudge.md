@@ -2,6 +2,8 @@
 
 An approved run can make a separate model request after each agent turn. The check uses the same selected chat provider and can incur an additional charge. It receives no tools. Only an explicit `continue` can request another agent turn, subject to the remaining turn budget and the host's approval checks.
 
+The rules below apply to ordinary goals. For a [goal with a completion contract](GoalContractJudge.md), the evaluator needs the full report. It checks ordered evidence for the outcome, any verification step and each additional criterion. If the report would need shortening, Hermes stops for review.
+
 ## Give the evaluator something to check
 
 Provide an objective of up to 4,000 characters. Optionally add up to 16 nonempty success criteria totaling up to 4,000 characters. For a release guide, two useful criteria might be “Write the guide under docs” and “Run the documentation validator and report the result.”

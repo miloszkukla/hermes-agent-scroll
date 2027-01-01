@@ -133,7 +133,7 @@ internal static class TerminalCatalog
         Add("config settings", "Inspect profile settings.");
         Add("tools", "Inspect tools or review a profile group change.", "[list | enable GROUP... | disable GROUP...]");
         Add("toolsets", "List tool groups and profile permissions.");
-        Add("mcp", "Inspect MCP settings without contacting servers.");
+        Add("mcp", "Check MCP settings or use /mcp manage to choose tools.");
         Add("reload", "Recheck the local skill index or MCP settings.", "[mcp | skills]");
         Add("reload-mcp", "Alias for /reload mcp. Inspect settings offline.");
         Add("reload-skills", "Alias for /reload skills. Inspect the skill index.");

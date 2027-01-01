@@ -49,6 +49,7 @@ internal sealed record ToolFilter
 {
     public JsonElement Include { get; init; }
     public JsonElement Exclude { get; init; }
+    public JsonElement Selected { get; init; }
     public bool Resources { get; init; }
     public bool Prompts { get; init; }
 
@@ -61,13 +62,15 @@ internal sealed record ToolFilter
         _ => throw new InvalidDataException("MCP tool filters must be a string or an array of strings.")
     };
 
-    public Func<string, bool> Compile()
+    internal Func<string, bool> Compile(bool ignoreSelection = false)
     {
         var include = Patterns(Include);
         var exclude = Patterns(Exclude);
+        var selected = McpPickerPolicy.Mask(this);
         static bool Matches(IEnumerable<string> patterns, string name) =>
             patterns.Any(p => FileSystemName.MatchesSimpleExpression(p, name, ignoreCase: false));
-        return name => (include == null || Matches(include, name)) && (exclude == null || !Matches(exclude, name));
+        return name => (ignoreSelection || selected == null || selected.Contains(name)) &&
+            (include == null || Matches(include, name)) && (exclude == null || !Matches(exclude, name));
     }
 }
 
@@ -155,8 +158,10 @@ internal sealed record ServerConfig
         return names.ToArray();
     }
 
-    public IClientTransport CreateTransport(string name, HashSet<string> secrets, out HttpClient? http)
+    public IClientTransport CreateTransport(string name, HashSet<string> secrets, out HttpClient? http,
+        bool privateValues = false)
     {
+        int remaining = 1_048_576;
         string Resolve(string raw)
         {
             var value = EnvReference.Replace(raw, match =>
@@ -165,6 +170,8 @@ internal sealed record ServerConfig
                 var resolved = Environment.GetEnvironmentVariable(key);
                 if (string.IsNullOrEmpty(resolved))
                     throw new MissingVariableException(key);
+                if (privateValues && (remaining -= Encoding.UTF8.GetByteCount(resolved)) < 0)
+                    throw new InvalidDataException("MCP environment values exceed the inspection limit.");
                 secrets.Add(resolved);
                 return resolved;
             });
@@ -183,7 +190,7 @@ internal sealed record ServerConfig
             {
                 var value = Resolve(raw);
                 environment[key] = value;
-                if (SecretRedactor.Redact(key + "=" + value) != key + "=" + value)
+                if (privateValues || SecretRedactor.Redact(key + "=" + value) != key + "=" + value)
                     secrets.Add(value);
             }
 

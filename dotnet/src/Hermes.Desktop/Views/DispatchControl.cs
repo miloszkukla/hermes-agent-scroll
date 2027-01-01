@@ -59,6 +59,7 @@ public sealed partial class MainWindow
         if (LiveReplyShare.ContainsInvitation(text)) return true;
         var line = text.AsSpan().Trim();
         if (line.Length < 2 || line[0] != '/') return false;
+        if (IsSavedGoalControl(text)) return true;
         if (Matches(line, "/browser") || Matches(line, "/codex")) return true;
         if (FileRecoveryCommand.Matches(line)) return true;
         return Matches(line, "/busy") || Matches(line, "/pause") || Matches(line, "/agents") || Matches(line, "/tasks") ||
@@ -78,6 +79,7 @@ public sealed partial class MainWindow
         Matches(line, "/bg") || Matches(line, "/background") || Matches(line, "/review");
 
     private static bool SideDraft(string draft) =>
+        IsSavedGoalControl(draft) ||
         Matches(draft.AsSpan().TrimStart(), "/codex") ||
         FileRecoveryCommand.Matches(draft) ||
         Matches(draft.AsSpan().TrimStart(), "/browser") ||
@@ -106,6 +108,7 @@ public sealed partial class MainWindow
             chat.Warning = LiveInputHint;
             return Task.CompletedTask;
         }
+        if (IsSavedGoalControl(text)) return GoalContractCommandAsync(chat);
         if (Matches(text, "/codex")) return CodexCommandAsync(chat, text);
         if (Matches(text, "/browser")) return BrowserAsync(chat, chat.Draft);
         if (chat.HasBrowser && !ReaderControl(text))

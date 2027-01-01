@@ -11,7 +11,7 @@ public static partial class GgufReader
         private TensorLayout ReadTensors(int count, List<SplitTensor>? locations = null)
         {
             int alignment = _numbers.GetValueOrDefault("general.alignment", 32);
-            if (alignment is < 8 or > 4096 || (alignment & (alignment - 1)) != 0)
+            if (alignment is < 8 or > MaxAlignment || (alignment & (alignment - 1)) != 0)
                 throw new InvalidDataException("Unsupported GGUF tensor alignment.");
 
             var names = new HashSet<string>(StringComparer.Ordinal);

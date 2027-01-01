@@ -11,6 +11,7 @@ public static partial class FakeServer
             throw new ArgumentException("Expected a single event log path.");
         var log = args[0];
         var utilities = Environment.GetEnvironmentVariable("FIXTURE_UTILITIES");
+        var picker = Environment.GetEnvironmentVariable("FIXTURE_PICKER");
         await File.AppendAllTextAsync(log, JsonSerializer.Serialize(new
         {
             started = Environment.ProcessId,
@@ -28,6 +29,7 @@ public static partial class FakeServer
             if (method == "tools/call" && request.GetProperty("params").GetProperty("name").GetString() == "disconnect")
                 return;
             if (utilities == "block" && method == "resources/read") continue;
+            if (picker != null && await PickerReplyAsync(request, picker)) continue;
             var response = Reply(request, Environment.GetEnvironmentVariable("FIXTURE_TOKEN"), utilities);
             if (response != null)
                 await Console.Out.WriteLineAsync(response);

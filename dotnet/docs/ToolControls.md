@@ -9,6 +9,7 @@ Use these commands at the idle prompt in a local [terminal chat](CLI.md) or the 
 | `/tools disable terminal web` | Review a profile change that removes those groups from future turns. |
 | `/tools enable files` | Review a profile change that permits file tools where the chat already allows them. |
 | `/mcp`, `/mcp list` or `/mcp status` | Check local MCP configuration and see aggregate counts without starting discovery. |
+| [`/mcp manage`](McpPicker.md) | Open an offline server list. Approve a connection to inspect names or review and save a server switch. |
 | `/reload` | Check saved settings, the skill index and MCP configuration again. |
 | `/reload skills` or `/reload-skills` | Count local and bundled guides again. |
 | `/reload mcp` or `/reload-mcp` | Revalidate local MCP configuration. |
@@ -38,8 +39,8 @@ Hermes rechecks the live profile, chat, pause and settings file after review. An
 
 ## What a local check reads
 
-An [MCP](MCP.md) check reads only a regular, unlinked `mcp.json` of at most 256 KiB from the current profile. It reports the group switch, configuration switch, enabled entries, transport counts and resource and prompt opt-ins. The entry counts describe individual switches even when the overall configuration is off. Server names, endpoints, commands, arguments, headers and variable values are omitted. No environment references are expanded, credentials resolved, programs started or network requests sent. A missing or invalid file is reported locally. An eligible turn must still obtain separate permission to connect and use a server.
+The [MCP](MCP.md) summary reads only a regular, unlinked `mcp.json` of at most 256 KiB from the current profile. It reports the group switch, configuration switch, enabled entries, transport counts and resource and prompt opt-ins. The entry counts describe individual switches even when the overall configuration is off. Server names, endpoints, commands, arguments, headers and variable values are omitted. No environment references are expanded, credentials resolved, programs started or network requests sent. A missing or invalid file is reported locally. An eligible turn must still obtain separate permission to connect and use a server.
 
 The native clients read the skill index and eligible server settings on subsequent turns. `/reload` performs a fresh check and reports stale saved group flags. It doesn't import an environment file, restart tools, replace active settings or load executable plugins.
 
-The upstream [tool commands](https://github.com/miloszkukla/hermes-agent-scroll/blob/3adeaf6889d7de273a430f43b72c1df0ed474d2e/hermes_cli/cli_commands_session_tools.py#L270-L298) reset the session after applying a command-line configuration change. Native changes keep the conversation open and require a separate profile review. The upstream [reload choices](https://github.com/miloszkukla/hermes-agent-scroll/blob/3adeaf6889d7de273a430f43b72c1df0ed474d2e/hermes_cli/commands.py#L302-L303) include environment and server reloads. Native clients support local inspection only.
+The upstream [tool commands](https://github.com/miloszkukla/hermes-agent-scroll/blob/3adeaf6889d7de273a430f43b72c1df0ed474d2e/hermes_cli/cli_commands_session_tools.py#L270-L298) reset the session after applying a command-line configuration change. Native changes keep the conversation open and require a separate profile review. The upstream [reload choices](https://github.com/miloszkukla/hermes-agent-scroll/blob/3adeaf6889d7de273a430f43b72c1df0ed474d2e/hermes_cli/commands.py#L302-L303) include environment and server reloads. Native reload commands inspect local settings. Use the separate [manager](McpPicker.md) to change a specific server.

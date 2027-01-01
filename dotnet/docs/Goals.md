@@ -34,6 +34,28 @@ Read the objective and criteria before authorizing a run. The example allows thr
 
 The [goal evaluator](GoalJudge.md) checks the last reply for quoted evidence. **Done** means the model found the required evidence in that reply. Independently check any consequential result. Only a clear decision to continue allows another turn. A request to wait leaves the goal paused for the operator. A completed goal must be edited or replaced before it can run again.
 
+## Review a completion contract
+
+A contract records the **outcome**, how to **verify** it, any **constraints**, the allowed **boundaries** and **when to stop**. You can fill in the [desktop editor](DesktopGoalContract.md) or type the fields yourself in an [interactive terminal](TerminalGoalContract.md). Saving fields locally makes no model request. The verification field describes evidence and never authorizes a command.
+
+![Scroll to Completion contract in the goal editor](images/goal-contract-editor.png)
+
+To ask the saved model for a proposal, type `/goal draft Check the release manifest` in an idle private chat. A new chat may first need an empty conversation for [usage accounting](GoalDraftUsage.md). Review the objective and destination. Sending it allows [one potentially billable request](GoalDrafter.md) without chat history, workspace data or tools. Review the proposed fields before saving. Declining a proposal keeps your previous goal.
+
+![Review of a proposed goal with all five fields](images/goal-contract-wide.png)
+
+**Saving a draft leaves it paused.** You can inspect and edit it before allowing a run.
+
+```text
+/goal contract
+/goal contract verification Compare file sizes against the manifest
+/goal resume 1
+```
+
+The last command offers one agent turn and a separate [completion check](GoalContractJudge.md). Read the exact terms, model and turn budget before accepting. A completion check can assess the evidence the agent reports. You still need to verify important results yourself.
+
+Use `/goal contract clear verification` to remove one field. Use `/goal contract clear` to remove all five while keeping the objective and criteria. [Clear saved fields before opening that goal with an older client](GoalContractStorage.md#storage-and-compatibility).
+
 ## Check for a change
 
 Type `/loop` in the desktop composer to open **Recurring checks**. In the interactive terminal, type the command with a task. For example, in a workspace with a build report, use the following.

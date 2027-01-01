@@ -23,6 +23,7 @@ public sealed partial class AgentHost
     internal async Task<ToolControlReport> ReviewToolControlsAsync(ToolControlCommand command, string? sessionId,
         string? workspace, ApprovalHandler? approve, bool canUseDesktop = false, CancellationToken token = default)
     {
+        if (command.Kind == ToolControlKind.ManageMcp) throw new InvalidOperationException(ToolControlCommand.Hint);
         using var pins = new WorktreePins(token);
         var policy = await Task.Run(() =>
         {

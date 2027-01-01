@@ -36,6 +36,8 @@ internal sealed class SideJobPlan : IDisposable
             throw new ArgumentException("Enter a background task.");
         if (text.Length > 4000 || Strict.GetByteCount(text) > 8192 || WorkspaceReferences.HasHiddenControls(text))
             throw new ArgumentException("Use plain text up to 4,000 characters and 8,192 UTF-8 bytes.");
+        if (GoalCommand.IsContractControl(text))
+            throw new ArgumentException("Review a goal contract directly in a private chat.");
         if (WorkspaceReferences.HasReferences(text))
             throw new ArgumentException("Remove workspace references. Side jobs do not expand @file: or @folder: directives.");
     }

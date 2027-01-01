@@ -10,6 +10,8 @@ dotnet publish src/Hermes.Cli -c Release -o ./publish/cli
 
 Examples below use `hermes-dotnet`. Substitute the published path, `hermes-dotnet.exe` on Windows, or `dotnet run --project src/Hermes.Cli --`. For scripts, use the published command so SDK build messages stay out of JSON output.
 
+[`local search`, `local remote` and `local download`](TerminalModelHub.md) find public Hugging Face models, inspect a repository and save one reviewed build in the selected profile. These commands require an interactive terminal and separate approval for each online operation.
+
 [`local catalog`, `local list` and `local stage`](ModelCatalog.md) compare published builds, list profile copies and import an existing file offline. [`local merge FIRST_PART` and `local verify FILE`](TerminalModelAssembly.md) assemble numbered sets and verify profile copies. Use [`local inspect` and `local chat`](LocalTerminal.md) for a GGUF file and a trusted local `llama-server` executable. This separate text-only chat leaves file references literal and disables provider fallback.
 
 For a trusted installed Codex binary on Linux, [`codex status`, `login`, `chat` and `logout`](TerminalCodex.md) run in an attended terminal. Check the [private profile and isolation requirements](Codex.md) first.
@@ -87,6 +89,7 @@ For a private `chat` session with a selected workspace, type `Review @file:READM
 | `/version`, `/v`, `/debug` | [Local version and diagnostic summary](Diagnostics.md). Connected chats omit settings. Nothing is uploaded. |
 | `/worktree [list\|audit [ID]\|new NAME\|prune --dry-run]` | [Inspect a local checkout or approve a new one](TerminalWorktrees.md). Creation keeps the current project selected. |
 | `/pause [REASON]`, `/pause status`, `/pause off` | Hold, inspect or resume new work on the local profile. |
+| `/goal draft TEXT`, `/goal contract [FIELD VALUE]`, `/goal contract clear [FIELD]` | [Review, change or remove contract fields](TerminalGoalContract.md). Sending, saving and running have separate approvals. |
 | `/goal`, `/goal set TEXT`, `/goal resume [N]`, `/subgoal add TEXT` | Inspect, save or run a [bounded goal](Goals.md) with optional success criteria. |
 | `/loop`, `/loop [INTERVAL] TASK [--times N] [--later] [--until CONDITION]` | View or review [recurring checks](Goals.md#check-for-a-change). Ctrl+C pauses the local timer. |
 | `/new [TITLE]`, `/reset [TITLE]`, `/clear` | Start another chat in the same workspace. `/clear` also clears the interactive terminal screen. |
@@ -120,6 +123,7 @@ For a private `chat` session with a selected workspace, type `Review @file:READM
 | `/busy [MODE]` | Choose [queue, steer, interrupt or default](BusyInput.md) for ordinary input during replies. |
 | `/verbose [LEVEL]`, `/verbose focus` | Adjust [tool progress](ToolProgress.md) separately from terminal logging. |
 | `/toolsets`, `/tools enable GROUP`, `/tools disable GROUP` | Inspect [tool groups](ToolControls.md) or review a change to the profile for future turns. |
+| [`/mcp manage`](TerminalMcpPicker.md) | Review one server switch or inspect eligible tools and save a selection. |
 | `/mcp`, `/reload [mcp\|skills]` | Check saved configuration and local inventories without starting servers. |
 | `/personality [NAME]` | List built-in reply styles or select one for this conversation. |
 | `/skills`, `/skill NAME`, `/tools`, `/memory [user]`, `/cron` | Inspect local resources. A selected skill applies to the next prompt. |

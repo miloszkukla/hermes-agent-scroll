@@ -70,7 +70,8 @@ public sealed partial class CliApplication(
         try
         {
             if (args.Any(HasLiveInvitation)) throw new ArgumentException(InvitationRefusal);
-            _args = Arguments.Parse(args);
+            try { _args = Arguments.Parse(args); }
+            catch (ArgumentException) when (LooksLikeModelHub(args)) { throw new ArgumentException(ModelHubUsage); }
             _seenBundles.Clear();
             if (_args.Has("help") || _args.Command == "help")
             {
@@ -328,6 +329,9 @@ public sealed partial class CliApplication(
         codex status|login|logout --executable PATH  Review an isolated Codex account action
         codex chat --executable PATH --model ID      Start a fresh attended text-only Codex chat
         local catalog [--json]                  Compare the offline GGUF catalog and native CPU fits
+        local search "QUERY"                    Review a public Hugging Face model search
+        local remote OWNER/REPO                 Review public GGUF builds and file sizes
+        local download OWNER/REPO PATH.gguf     Review and stage a build (first part for a split)
         local stage FILE.gguf                   Review and copy an existing standalone model
         local merge FIRST_PART                  Review all local GGUF parts and assemble a private copy
         local verify FILE.gguf [--json]         Check one staged profile copy against its SHA-256

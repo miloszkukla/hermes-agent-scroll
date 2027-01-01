@@ -10,6 +10,7 @@ public sealed partial class CliApplication
     // Recognize malformed commands too. Optional prefixes such as /q and /s cannot turn
     // review controls into ordinary model input or route them to a connected owner.
     internal static bool IsWriteControl(string? line) => ControlReason(line, null) != null;
+    internal static bool IsGoalInput(string? line) => ControlReason(line, null) == GoalContractRefusal;
     private string? WriteControlReason(string? line, bool allowNavigation = false) => ControlReason(line, this, allowNavigation);
 
     private static string? ControlReason(string? line, CliApplication? owner, bool allowNavigation = false)
@@ -23,6 +24,8 @@ public sealed partial class CliApplication
             catch (ArgumentException) { return null; }
         }
         var (action, argument) = SplitCommand(line);
+        if (GoalCommand.IsContractControl(line) || action is "/btw" or "/bg" or "/background" or "/review" &&
+            GoalCommand.IsContractControl(argument)) return GoalContractRefusal;
         if (!allowNavigation && action is "/debug" or "/version" or "/v" or "/redraw" or "/palette") return IdleCommandHint;
         if (IsTemplateCommand(action)) return TemplateControlRefusal;
         if (action == "/curator") return CuratorRefusal;
@@ -60,6 +63,7 @@ public sealed partial class CliApplication
         var reason = ControlReason(text, null);
         if (reason == ToolControlCommand.Hint) throw new ArgumentException(reason);
         if (reason == FileRecoveryCommand.Hint) throw new ArgumentException(reason);
+        if (reason == GoalContractRefusal) throw new ArgumentException(reason);
         if (reason is CuratorRefusal or RetentionRefusal or MixtureRefusal or WorktreeRefusal or DiscardRefusal or TransferRefusal or LiveRefusal or InvitationRefusal or FastRefusal or ClipboardRefusal or PluginRefusal or BillingRefusal or PlatformRefusal or ImageCommand.Hint or BrowserRefusal or ReportArgumentsRefusal or ProgressRefusal or ModelControlRefusal or BusyInputSettings.PrivateOnly)
             throw new ArgumentException(reason);
     }

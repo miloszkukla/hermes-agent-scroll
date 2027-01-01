@@ -17,6 +17,8 @@ public sealed partial class MainWindow
 
     private void CheckQueuedOperator(string text)
     {
+        if (IsSavedGoalControl(text))
+            throw new InvalidOperationException(GoalContractHint);
         if (FileRecoveryCommand.Matches(text))
             throw new InvalidOperationException(FileRecoveryCommand.Hint);
         if (Matches(text.AsSpan().TrimStart(), "/browser"))

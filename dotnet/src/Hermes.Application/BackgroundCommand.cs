@@ -37,6 +37,8 @@ public sealed record BackgroundCommand(BackgroundAction Action, string Value = "
             else throw new ArgumentException(Usage);
         }
         if (!review && text.Length == 0) throw new ArgumentException(Usage);
+        if (GoalCommand.IsContractControl(text))
+            throw new ArgumentException("Review a goal contract directly in a private chat.");
         if (!ValidNote(text))
             throw new ArgumentException("Use plain text up to 4,000 characters and 8,192 UTF-8 bytes.");
         if (WorkspaceReferences.HasReferences(text) || AttachedContext.IsExpanded(text))

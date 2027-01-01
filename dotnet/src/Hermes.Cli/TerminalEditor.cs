@@ -35,6 +35,8 @@ internal sealed class TerminalEditor(TextWriter terminal, IReadOnlyList<string> 
     internal bool RestoredSteering { get; private set; }
     internal bool Recalled { get; private set; }
     internal bool LiteralInput { get; private set; }
+    internal TerminalPaste ReviewKeys => _pending == null ? _keys :
+        throw new InvalidOperationException("Finish the current terminal input before opening a review.");
     internal Task<TerminalInput> PendingKey => _pending ??= Task.Run(_keys.Read);
 
     internal void Redraw()
@@ -82,6 +84,11 @@ internal sealed class TerminalEditor(TextWriter terminal, IReadOnlyList<string> 
     internal void StagePaste(string text)
     {
         DiscardTypeahead();
+        if (CliApplication.IsGoalInput(text))
+        {
+            terminal.WriteLine(CliApplication.GoalContractRefusal);
+            return;
+        }
         if (CliApplication.HasLiveInvitation(text))
         {
             terminal.WriteLine(CliApplication.InvitationRefusal);
@@ -162,6 +169,8 @@ internal sealed class TerminalEditor(TextWriter terminal, IReadOnlyList<string> 
                         if (purpose == "ask") buffer.Load("");
                         terminal.WriteLine(CliApplication.InvitationRefusal);
                     }
+                    else if (CliApplication.IsGoalInput(paste))
+                        terminal.WriteLine(CliApplication.GoalContractRefusal);
                     else if (palette != null || purpose is not ("you" or "edit") || !buffer.Paste(paste))
                     {
                         if (purpose == "ask") buffer.Load("");

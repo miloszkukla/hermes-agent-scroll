@@ -57,6 +57,8 @@ Type `/local` in a chat on this device or choose **Settings → Model → Open a
 
 Choose [**Model library…**](ModelCatalog.md#in-the-desktop-app) to compare seven builds against your machine’s memory or reopen a profile copy. Use **Copy to profile…** to review and save a file for later. Copying does not start a server.
 
+For public models, [**Hugging Face…**](DesktopModelHub.md) opens a separate browser. **Find online…** fills in the selected catalog repository. Review each online request, including the build's filenames, sizes and checksums before a download. Starting a model is a separate choice.
+
 For a numbered set, select [**Assemble parts…**](DesktopModelAssembly.md) and choose the first file. Scroll through the paths and hashes before approving the new profile copy. In **Model library… → Profile copies**, **Verify copy** checks the entire file. A launch checks that digest again before approval.
 
 ![Desktop inspection of a synthetic GGUF model](images/gguf-inspection.png)
@@ -80,7 +82,7 @@ Use **Settings → Behavior → Reading settings** for [chat text size and sessi
 
 ## Background work
 
-Use `/activity` to see the task list for the current conversation. `/goal` opens an editor for a standing objective and a turn limit. `/loop` opens a recurring check with an interval and an optional stop condition. Each run needs your approval. The desktop shows progress above the composer. Use **Manage goal**, **Manage loop** or **Stop** to pause. See [goals and recurring checks](Goals.md) for costs, stopping rules and recovery.
+Use `/activity` to see the task list for the current conversation. `/goal` opens an editor for a standing objective and a turn limit. Add a [completion contract](DesktopGoalContract.md) there or use `/goal draft TEXT` to ask for a proposal. `/loop` opens a recurring check with an interval and an optional stop condition. Each run needs your approval. The desktop shows progress above the composer. Use **Manage goal**, **Manage loop** or **Stop** to pause. See [goals and recurring checks](Goals.md) for costs, stopping rules and recovery.
 
 Use `/agents` or `/tasks` to [inspect subagents](Subagents.md), send a correction to one worker or stop it while the others continue. **Activity → Subagent activity** opens the same view.
 
@@ -222,7 +224,7 @@ Use [`/verbose focus`](ToolProgress.md) to hide intermediate tool activity. You 
 | **Read only** | Use eligible read tools, inspect the selected project, browse skills and follow a plan. Project instructions and saved context can reach the model. |
 | **Ask before changes** | Also request operations such as edits, shell commands, delegation or external connections. Read the approval each time. |
 
-**Settings → Tools** can narrow the available groups. `/tools` previews the interactive selection locally. [`/toolsets`](ToolControls.md) lists the groups. Try `/tools disable terminal` to see exactly what a change would affect. `/mcp` and `/reload` inspect local configuration without starting a server. Discovery of tools from [MCP](MCP.md) servers has its own approval step. Toggling a tool group does not scrub earlier transcript content. Start a new conversation after changing which instructions, memories or skills may be included.
+**Settings → Tools** can narrow the available groups. `/tools` previews the interactive selection locally. [`/toolsets`](ToolControls.md) lists the groups. Try `/tools disable terminal` to see exactly what a change would affect. `/mcp` and `/reload` inspect local configuration without starting a server. Use [`/mcp manage`](DesktopMcpPicker.md) to enable or disable one server, or approve discovery and review a selection of tools for future turns. Toggling a tool group does not scrub earlier transcript content. Start a new conversation after changing which instructions, memories or skills may be included.
 
 **Offer tools through search** lets the model look up enabled board and MCP tools by name instead of sending every schema in each request. The model can search the current list, inspect a schema and call one matching tool. Approval still shows the underlying action. The list is rebuilt from the permissions on each turn.
 

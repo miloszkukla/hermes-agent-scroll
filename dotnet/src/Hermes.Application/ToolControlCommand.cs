@@ -1,14 +1,14 @@
 namespace Hermes.Application;
 
-internal enum ToolControlKind { Catalog, Groups, Enable, Disable, Mcp, Reload, ReloadSkills, ReloadMcp }
+internal enum ToolControlKind { Catalog, Groups, Enable, Disable, Mcp, ManageMcp, Reload, ReloadSkills, ReloadMcp }
 
 internal sealed record ToolControlCommand
 {
     internal const string Hint = "Use tool controls directly in an idle private chat. Nothing was sent or changed.";
-    internal const string Usage = "Use /tools, /tools list [GROUP...], /tools enable|disable GROUP..., /toolsets, /mcp or /reload [mcp|skills].";
+    internal const string Usage = "Use /tools, /tools list [GROUP...], /tools enable|disable GROUP..., /toolsets, /mcp [list|status|manage] or /reload [mcp|skills].";
     internal ToolControlKind Kind { get; }
     internal Toolset Groups { get; }
-    internal bool ChangesPolicy => Kind is ToolControlKind.Enable or ToolControlKind.Disable;
+    internal bool ChangesPolicy => Kind is ToolControlKind.Enable or ToolControlKind.Disable or ToolControlKind.ManageMcp;
     internal static readonly IReadOnlyList<Toolset> Names = Array.AsReadOnly(
         Enum.GetValues<Toolset>().Where(g => g is not (Toolset.All or Toolset.None)).ToArray());
 
@@ -45,6 +45,7 @@ internal sealed record ToolControlCommand
             ["/tools", "enable", .. var names] => new(ToolControlKind.Enable, ParseGroups(names)),
             ["/tools", "disable", .. var names] => new(ToolControlKind.Disable, ParseGroups(names)),
             ["/mcp"] or ["/mcp", "list" or "status"] => new(ToolControlKind.Mcp),
+            ["/mcp", "manage"] => new(ToolControlKind.ManageMcp),
             ["/reload"] => new(ToolControlKind.Reload),
             ["/reload", "mcp"] or ["/reload-mcp"] => new(ToolControlKind.ReloadMcp),
             ["/reload", "skills"] or ["/reload-skills"] => new(ToolControlKind.ReloadSkills),

@@ -24,6 +24,7 @@ All paths below are relative to `src/`.
 | Local workspace references | `Hermes.Application/WorkspaceReferences.cs`, `ReviewedWorkspaceInput.cs`, `Hermes.Desktop/Views/WorkspaceInputs.cs` | Immutable preview, canceled review, typed input, queue and retry |
 | Multi-turn tasks | `Hermes.Application/Automation.cs`, `Goals.cs`, `ChatLoops.cs`, `GoalJudge.cs`, `Hermes.Storage/GoalRuns.cs`, `LoopRuns.cs` | Ownership, cancellation, precharge, report evaluation and crash recovery |
 | [Codex chats](Codex.md) | `Hermes.Codex`, `Hermes.Application/CodexChat.cs`, `Hermes.Desktop/Views/CodexSetup.cs` and `Hermes.Cli/CodexCommands.cs` | Profile ownership, executable and process checks, ephemeral identity, isolation, correlated final replies and unknown usage |
+| Public model library | `Hermes.Application/ModelHub.cs`, `HubTransport.cs`, `HubInstall.cs`, `HubAssembly.cs`, `Hermes.Desktop/Views/ModelHub.cs` and `Hermes.Cli/ModelHubCommands.cs` | [Public names, immutable revisions](ModelHubMetadata.md), [anonymous requests](ModelHubNetwork.md), bounded disk usage, verified staging and two decisions for split builds. |
 | Local CPU model | `Hermes.LocalModels`, `Hermes.Application/LocalModels.cs`, `Hermes.Desktop/Views/LocalModelSetup.cs` and `Hermes.Cli/LocalModelCommands.cs` | Bounded GGUF parsing, available memory, approval changes, process ownership, authenticated readiness, fail-closed routing and cleanup. |
 | Provider or model protocol | `Hermes.Runtime/IChatProvider.cs`, `HttpChatProvider.cs`, `ProviderRequest.cs` and `ProviderResponse.cs` | Streaming boundaries, fragmented tool arguments, usage, cancellation, error redaction and fallback before first output |
 | Tool | `Hermes.Core/Contracts.cs`, `Hermes.Tools/WorkspaceTools.cs`, `Hermes.Application/Toolsets.cs` and `TurnTools.cs` | Allowed and denied modes, absent approval callbacks, invalid arguments, direct and deferred calls |
@@ -51,6 +52,6 @@ dotnet test tests/Hermes.Desktop.Tests -m:1
 dotnet test tests/Hermes.Gateway.Tests -m:1 --filter FullyQualifiedName~SshGatewayTests
 ```
 
-`Hermes.Desktop.Tests/WindowTests.cs` shows how to inject a deterministic provider. The tests drive actual Avalonia controls, collect rendered frames when requested and use a temporary home. The MCP and SSH fixture executables are test helpers. They are separate from the published clients.
+`Hermes.Desktop.Tests/WindowTests.cs` shows how to inject a deterministic provider. The tests drive actual Avalonia controls, collect rendered frames when requested and use a temporary home. The [MCP picker checks](McpPickerVerification.md) exercise a disposable process and a loopback HTTP peer. The MCP and SSH fixture executables are test helpers. They are separate from the published clients.
 
 See [port coverage](Port.md) before relying on behavior from the Python implementation. New settings, saved data and transport methods need an explicit compatibility decision when they cross these boundaries.

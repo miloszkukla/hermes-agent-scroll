@@ -90,7 +90,7 @@ public sealed partial class AgentHost
 
     private Task<GoalJudgment> CheckReportAsync(string id, string objective, IReadOnlyList<string> criteria,
         ChatMessage reply, AutomationRoute route,
-        Action<TokenUsage>? usage, CancellationToken token)
+        Action<TokenUsage>? usage, CancellationToken token, GoalContract? contract = null)
     {
         var options = route.Provider with { MaxOutputTokens = Math.Min(4096, route.Provider.MaxOutputTokens), AllowRequestRetries = false };
         var client = ClientFor(options);
@@ -99,7 +99,7 @@ public sealed partial class AgentHost
         {
             Store.AddUsage(id, charge.InputTokens, charge.OutputTokens, options.Model, charge.CachedTokens);
             usage?.Invoke(charge);
-        }, route.Secrets, route.Settings.ContextWindow - options.MaxOutputTokens, token: token);
+        }, route.Secrets, route.Settings.ContextWindow - options.MaxOutputTokens, token: token, contract: contract);
     }
 
     private async Task WatchAutomationAsync(Func<bool> active, CancellationTokenSource stop)

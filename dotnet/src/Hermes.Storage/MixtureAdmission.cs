@@ -20,7 +20,7 @@ public sealed partial class SessionStore
     private static InvalidOperationException MixtureChanged() =>
         new("The selected conversation or request changed. Review the mixture again.");
 
-    private static void CheckParticipant(MixtureDestination target)
+    internal static void CheckParticipant(MixtureDestination target)
     {
         if (target is not { Route: { Id.Length: 64, Origin.Length: > 0 and <= 2048 }, Model.Length: > 0 and <= 256 } ||
             !target.Route.Id.All(char.IsAsciiHexDigit) ||

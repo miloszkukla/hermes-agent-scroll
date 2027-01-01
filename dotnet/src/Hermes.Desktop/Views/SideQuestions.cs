@@ -16,6 +16,11 @@ public sealed partial class MainWindow
     {
         if (_current != chat || _closing) return Task.CompletedTask;
         string question = draft?.TrimStart()[4..].Trim() ?? "";
+        if (IsSavedGoalControl(question))
+        {
+            chat.Warning = GoalContractHint;
+            return Task.CompletedTask;
+        }
         if (question == "--cancel")
         {
             if (_sideQuestion?.Cancel() == true) chat.Draft = "";
@@ -59,6 +64,7 @@ public sealed partial class MainWindow
         private readonly StackPanel _result = new() { Spacing = 10, IsVisible = false };
         private CancellationTokenSource? _stop;
         private string? _draft;
+        internal bool Running => _stop != null;
         private bool Current => !lifetime.IsCancellationRequested && window._sideQuestion == this && !window._closing &&
             window._current == chat && window._host == host && window._gateway == gateway && chat.Id == id && !chat.Removed;
         private bool Shared => gateway != null && !gateway.PrivateSideReplies;
@@ -131,6 +137,11 @@ public sealed partial class MainWindow
         {
             if (_stop != null || !Current) return;
             var question = _input.Text?.Trim() ?? "";
+            if (IsSavedGoalControl(question))
+            {
+                _status.Text = GoalContractHint;
+                return;
+            }
             if (question.Length == 0 || question.Length > 4000 || Encoding.UTF8.GetByteCount(question) > 8192 ||
                 WorkspaceReferences.HasReferences(question) || question.Any(c => char.IsControl(c) && c is not ('\n' or '\r' or '\t')))
             {

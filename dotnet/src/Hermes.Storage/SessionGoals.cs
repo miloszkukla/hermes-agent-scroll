@@ -1,4 +1,3 @@
-using System.Text.Json;
 using Microsoft.Data.Sqlite;
 
 namespace Hermes.Storage;
@@ -8,7 +7,10 @@ public enum GoalStatus { Paused, Running, Done }
 public sealed record SessionGoal(
     string SessionId, string Objective, IReadOnlyList<string> Criteria, GoalStatus Status,
     int TurnsUsed, int MaxTurns, long TotalTurns, long Revision, long? LastAnswerSequence,
-    string? Verdict, string? Reason, int? WaitSeconds, DateTimeOffset CreatedAt, DateTimeOffset UpdatedAt);
+    string? Verdict, string? Reason, int? WaitSeconds, DateTimeOffset CreatedAt, DateTimeOffset UpdatedAt)
+{
+    public GoalContract? Contract { get; init; }
+}
 
 // Run credentials are never returned by GetGoal, included in chat exports or restored from a backup.
 internal sealed record GoalRun(SessionGoal Goal, string RunId, string? StepId);
@@ -50,28 +52,39 @@ public sealed partial class SessionStore
 
     /// <summary>Revision zero creates a new, paused goal. Replacing an existing one requires its current revision.</summary>
     public SessionGoal SetGoal(string id, string objective, int maxTurns, IReadOnlyList<string>? criteria = null,
-        long expectedRevision = 0) => Write(tx =>
+        long expectedRevision = 0, GoalContract? contract = null) => Write(tx =>
     {
         var current = GoalForChange(tx, id, expectedRevision);
-        var now = DateTimeOffset.UtcNow;
-        var goal = new SessionGoal(id, AutomationText(objective), GoalCriteria(criteria ?? []), GoalStatus.Paused,
-            0, GoalBudget(maxTurns), 0, 0, null, null, null, null, now, now);
-        return SaveGoal(tx, current, new(goal)).Goal;
+        return SaveGoal(tx, current, new(NewGoal(id, objective, maxTurns, criteria, contract))).Goal;
     });
 
+    private static SessionGoal NewGoal(string id, string objective, int maxTurns, IReadOnlyList<string>? criteria,
+        GoalContract? contract)
+    {
+        var now = DateTimeOffset.UtcNow;
+        return new SessionGoal(id, AutomationText(objective), GoalCriteria(criteria ?? []), GoalStatus.Paused,
+            0, GoalBudget(maxTurns), 0, 0, null, null, null, null, now, now) { Contract = contract };
+    }
+
     public SessionGoal EditGoal(string id, long expectedRevision, string objective, IReadOnlyList<string>? criteria = null,
-        int? maxTurns = null) => Write(tx =>
+        int? maxTurns = null, GoalContract? contract = null, bool changeContract = false) => Write(tx =>
     {
         var current = RequireGoal(tx, id, expectedRevision);
+        var edited = EditedGoal(current, objective, criteria, maxTurns, changeContract ? contract : current.Goal.Contract);
+        return SaveGoal(tx, current, new(edited)).Goal;
+    });
+
+    private static SessionGoal EditedGoal(GoalEntry current, string objective, IReadOnlyList<string>? criteria,
+        int? maxTurns, GoalContract? contract)
+    {
         int budget = GoalBudget(maxTurns ?? current.Goal.MaxTurns);
-        var edited = current.Goal with
+        return current.Goal with
         {
             Objective = AutomationText(objective), Criteria = GoalCriteria(criteria ?? current.Goal.Criteria),
             MaxTurns = budget, TurnsUsed = budget == current.Goal.MaxTurns ? current.Goal.TurnsUsed : 0,
-            Status = GoalStatus.Paused, Verdict = null, Reason = null, WaitSeconds = null
+            Status = GoalStatus.Paused, Verdict = null, Reason = null, WaitSeconds = null, Contract = contract
         };
-        return SaveGoal(tx, current, new(edited)).Goal;
-    });
+    }
 
     public SessionGoal PauseGoal(string id, long expectedRevision, string reason = "Paused") => Write(tx =>
     {
@@ -95,14 +108,16 @@ public sealed partial class SessionStore
 
     private static IReadOnlyList<string> GoalCriteria(IReadOnlyList<string> criteria)
     {
-        if (criteria.Count > 16)
+        var count = criteria.Count;
+        if (count is < 0 or > 16)
             throw new ArgumentException("A goal can have at most 16 criteria.", nameof(criteria));
-        var copy = new string[criteria.Count];
+        var copy = new string[count];
         int remaining = 4000;
         for (int i = 0; i < copy.Length; i++)
         {
             string item = criteria[i];
             copy[i] = AutomationText(item);
+            _ = GoalUtf8.GetByteCount(copy[i]);
             remaining -= item.Length;
             if (remaining < 0)
                 throw new ArgumentException("Goal criteria can contain at most 4,000 characters in total.", nameof(criteria));
@@ -134,19 +149,20 @@ public sealed partial class SessionStore
     private GoalEntry? ReadGoal(SqliteTransaction tx, string id)
     {
         using var query = Command(tx, """
-            SELECT g.objective, g.criteria, g.status, g.turns_used, g.max_turns, g.total_turns, g.revision,
-                   g.last_answer, g.verdict, g.reason, g.wait_seconds, g.created, g.updated, g.run_id, g.step_id, g.boundary
+            SELECT CASE WHEN octet_length(g.objective)>12000 THEN X'' ELSE CAST(g.objective AS BLOB) END,
+                   CASE WHEN octet_length(g.criteria)>49152 THEN X'' ELSE CAST(g.criteria AS BLOB) END,
+                   g.status, g.turns_used, g.max_turns, g.total_turns, g.revision, g.last_answer,
+                   CASE WHEN octet_length(g.verdict)>32 THEN X'' ELSE CAST(g.verdict AS BLOB) END,
+                   CASE WHEN octet_length(g.reason)>12000 THEN X'' ELSE CAST(g.reason AS BLOB) END,
+                   g.wait_seconds, g.created, g.updated,
+                   CASE WHEN octet_length(g.run_id)>32 THEN X'' ELSE CAST(g.run_id AS BLOB) END,
+                   CASE WHEN octet_length(g.step_id)>32 THEN X'' ELSE CAST(g.step_id AS BLOB) END, g.boundary
             FROM session_goals g JOIN sessions s ON s.id=g.session_id
             WHERE s.id=$id AND s.profile=$profile AND NOT EXISTS(SELECT 1 FROM api_managed WHERE session_id=s.id)
             """, ("id", id), ("profile", Profile));
         using var row = query.ExecuteReader();
         if (!row.Read()) return null;
-        var criteria = JsonSerializer.Deserialize<string[]>(row.GetString(1))
-            ?? throw new InvalidDataException("This chat's goal has invalid criteria.");
-        var goal = new SessionGoal(id, row.GetString(0), Array.AsReadOnly(criteria), (GoalStatus)row.GetInt32(2),
-            row.GetInt32(3), row.GetInt32(4), row.GetInt64(5), row.GetInt64(6), row.IsDBNull(7) ? null : row.GetInt64(7),
-            Text(row, 8), Text(row, 9), row.IsDBNull(10) ? null : row.GetInt32(10), Utc(row.GetInt64(11)), Utc(row.GetInt64(12)));
-        return new(goal, Text(row, 13), Text(row, 14), row.GetInt64(15));
+        return DecodeGoal(row, id);
     }
 
     // Write holds SQLite's writer lock over validation, removal and insert. AUTOINCREMENT
@@ -164,6 +180,7 @@ public sealed partial class SessionStore
 
     private GoalEntry SaveGoal(SqliteTransaction tx, GoalEntry? prior, GoalEntry next)
     {
+        var criteria = EncodeGoalCriteria(next.Goal);
         if (prior != null) RemoveGoal(tx, prior);
         var goal = next.Goal with { UpdatedAt = DateTimeOffset.UtcNow };
         using var insert = Command(tx, """
@@ -175,12 +192,13 @@ public sealed partial class SessionStore
                 AND NOT EXISTS(SELECT 1 FROM api_managed WHERE session_id=s.id)
             RETURNING revision
             """, ("id", goal.SessionId), ("profile", Profile), ("objective", goal.Objective),
-            ("criteria", JsonSerializer.Serialize(goal.Criteria)), ("status", (int)goal.Status),
+            ("criteria", criteria), ("status", (int)goal.Status),
             ("used", goal.TurnsUsed), ("max", goal.MaxTurns), ("total", goal.TotalTurns),
             ("answer", goal.LastAnswerSequence), ("verdict", goal.Verdict), ("reason", goal.Reason),
             ("wait", goal.WaitSeconds), ("created", goal.CreatedAt.UtcTicks), ("updated", goal.UpdatedAt.UtcTicks),
             ("run", next.RunId), ("step", next.StepId), ("boundary", next.Boundary));
         if (insert.ExecuteScalar() is not long revision) throw GoalChanged();
+        if (prior == null) MarkGoalCreated(tx, goal.SessionId);
         return next with { Goal = goal with { Revision = revision } };
     }
 }

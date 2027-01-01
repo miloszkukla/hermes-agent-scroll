@@ -199,7 +199,12 @@ public sealed class Profile
         var file = new FileInfo(SettingsPath);
         if (file.LinkTarget != null || file.Length > 1024 * 1024)
             throw new InvalidDataException("Use an ordinary settings.json file no larger than 1 MiB.");
-        var settings = JsonSerializer.Deserialize<Preferences>(File.ReadAllText(SettingsPath), Json)
+        return ParseSettings(File.ReadAllText(SettingsPath));
+    }
+
+    internal static Preferences ParseSettings(string content)
+    {
+        var settings = JsonSerializer.Deserialize<Preferences>(content, Json)
             ?? throw new InvalidDataException("Agent settings are empty.");
         settings.Validate();
         return settings;
@@ -232,12 +237,14 @@ public sealed class Profile
         if (current.LastSession != sessionId) SaveCore(current with { LastSession = sessionId });
     }
 
-    internal FileStream LockSettings()
+    internal FileStream LockSettings() => LockSettings(null);
+
+    internal FileStream LockSettings(Func<string, FileStream>? acquire)
     {
         var path = Path.Combine(Home, "settings.lock");
         for (int attempt = 0; ; attempt++)
         {
-            try { return new FileStream(path, FileMode.OpenOrCreate, FileAccess.Write, FileShare.None); }
+            try { return acquire != null ? acquire(path) : new FileStream(path, FileMode.OpenOrCreate, FileAccess.Write, FileShare.None); }
             catch (IOException) when (attempt < 20) { Thread.Sleep(10); }
         }
     }

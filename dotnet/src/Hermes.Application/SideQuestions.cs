@@ -199,6 +199,8 @@ internal sealed class SideQuestionText
         if (string.IsNullOrWhiteSpace(value) || value.Length > 4000 || Strict.GetByteCount(value) > 8192 ||
             WorkspaceReferences.HasHiddenControls(value))
             throw new ArgumentException("Enter a plain-text side question of at most 4,000 characters and 8,192 UTF-8 bytes.");
+        if (GoalCommand.IsContractControl(value))
+            throw new ArgumentException("Review a goal contract directly in a private chat.");
         if (WorkspaceReferences.HasReferences(value))
             throw new ArgumentException("Side questions accept text only. Remove workspace file and folder references.");
     }

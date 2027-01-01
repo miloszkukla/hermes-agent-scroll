@@ -69,13 +69,19 @@ internal static partial class LocalFiles
         return new SafeFileHandle(descriptor, ownsHandle: true);
     }
 
-    private static Identity InspectUnix(SafeFileHandle file)
+    // Only the operation's unnamed Linux scratch handles have zero links and no access bits.
+    // The ordinary file and path checks always require a nonempty, singly linked regular file.
+    internal static Identity InspectAnonymous(SafeFileHandle file) => OperatingSystem.IsLinux()
+        ? InspectUnix(file, anonymous: true)
+        : throw new PlatformNotSupportedException();
+
+    private static Identity InspectUnix(SafeFileHandle file, bool anonymous = false)
     {
         var held = false;
         try
         {
             file.DangerousAddRef(ref held);
-            return UnixIdentity((int)file.DangerousGetHandle(), null);
+            return UnixIdentity((int)file.DangerousGetHandle(), null, anonymous);
         }
         finally
         {
@@ -83,14 +89,15 @@ internal static partial class LocalFiles
         }
     }
 
-    private static Identity UnixIdentity(int descriptor, string? name)
+    private static Identity UnixIdentity(int descriptor, string? name, bool anonymous = false)
     {
         if (OperatingSystem.IsLinux())
         {
             const int EmptyPath = 0x1000, NoFollow = 0x100, NoAutomount = 0x800;
             const uint fields = 0x3C7; // type, mode, link count, mtime, ctime, inode, size
             if (StatX(descriptor, name ?? "", name == null ? EmptyPath : NoFollow | NoAutomount, fields, out var info) != 0 ||
-                (info.Mask & fields) != fields || (info.Mode & 0xF000) != 0x8000 || info.Links != 1 || info.Size <= 0)
+                (info.Mask & fields) != fields || (info.Mode & 0xF000) != 0x8000 ||
+                (anonymous ? info.Links != 0 || (info.Mode & 0x0FFF) != 0 || info.Size < 0 : info.Links != 1 || info.Size <= 0))
                 throw new IOException(Invalid);
             return new(((ulong)info.Major << 32) | info.Minor, info.Inode, 0, info.Size, info.Modified,
                 info.ModifiedNanos, info.ChangedAt, info.ChangedNanos, info.Mode);

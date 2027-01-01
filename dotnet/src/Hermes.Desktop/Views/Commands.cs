@@ -230,6 +230,11 @@ public sealed partial class MainWindow
 
     private async Task<bool> SlashAsync(ChatViewModel chat, string text)
     {
+        if (IsSavedGoalControl(text))
+        {
+            chat.Warning = GoalContractHint;
+            return true;
+        }
         if (Matches(text.AsSpan().TrimStart(), "/codex"))
         {
             await CodexCommandAsync(chat, text);
@@ -335,6 +340,11 @@ public sealed partial class MainWindow
                 if (IsSavedImageCommand(prompt.Content))
                 {
                     chat.Warning = ImageCommand.Hint;
+                    break;
+                }
+                if (IsSavedGoalControl(prompt.Content))
+                {
+                    chat.Warning = GoalContractHint;
                     break;
                 }
                 if (IsSavedToolControl(prompt.Content))

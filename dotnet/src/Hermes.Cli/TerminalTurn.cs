@@ -235,6 +235,11 @@ public sealed partial class CliApplication
             expectedSettings: expectedSettings, queued: queued);
         void Keep(string line, string message)
         {
+            if (IsGoalInput(line))
+            {
+                diagnostics.WriteLine(GoalContractRefusal);
+                return;
+            }
             if (HasLiveInvitation(line))
             {
                 diagnostics.WriteLine(InvitationRefusal);

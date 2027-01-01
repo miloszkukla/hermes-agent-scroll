@@ -37,6 +37,11 @@ public sealed partial class MainWindow
             return;
         }
         var text = chat.EditorText;
+        if (IsSavedGoalControl(text))
+        {
+            chat.Warning = GoalContractHint;
+            return;
+        }
         if (HoldNewWork(chat)) return;
         _host.CheckRecall(chat.Id!, text, recall);
         if (!TrySaveEditor(chat)) return;

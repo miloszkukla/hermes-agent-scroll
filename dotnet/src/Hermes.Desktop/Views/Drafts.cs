@@ -17,6 +17,11 @@ public sealed partial class MainWindow
 
     private bool TrySaveEditor(ChatViewModel chat)
     {
+        if (IsSavedGoalControl(chat.Draft))
+        {
+            chat.Warning = GoalContractHint;
+            return false;
+        }
         if (LiveReplyShare.ContainsInvitation(chat.Draft))
         {
             chat.Warning = LiveInputHint;

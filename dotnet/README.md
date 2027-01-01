@@ -22,6 +22,8 @@ Linux needs a graphical session for Avalonia, X11 or XWayland and the usual syst
 
 On Linux, use `/codex` for a [separate Codex text chat](docs/Codex.md) with a trusted installed executable and profile-specific device sign-in. The [terminal commands](docs/TerminalCodex.md) use the same account. You can [check local compatibility offline](docs/Codex.md#check-compatibility-offline).
 
+To [find and save a public model](docs/ModelHub.md), open `/local` → **Model library… → Hugging Face…**. You can review file sizes, memory estimates and checksums before downloading.
+
 Already have GGUF files? Type `/local` to [compare builds, keep a private copy](docs/ModelCatalog.md), [assemble a split set](docs/DesktopModelAssembly.md) or [inspect size and memory requirements](docs/Desktop.md#local-gguf-files). On Linux you can also review a trusted `llama-server` executable and launch a private text chat. The [terminal instructions](docs/LocalTerminal.md) cover the same workflow.
 
 For terminal use, replace `MODEL_ID` with an installed model. The commands below assume a Linux package and an existing Ollama server.
@@ -93,7 +95,7 @@ To hold new work while inspecting the agent, use the [desktop pause control](doc
 | Share a reply or a note | [Watch one reply on this device](docs/LiveReply.md) · [Offer a note to a Telegram private chat](docs/Transfers.md) |
 | Find a command or inspect the client | [Command picker](docs/TerminalPalette.md) · [Terminal skins](docs/TerminalSkins.md) · [Local diagnostics](docs/Diagnostics.md) · [Installed plugins](docs/PluginInventory.md) · [Nous balance and plan](docs/Billing.md) |
 | Check a project | [Instructions](docs/TerminalInit.md) · [Plans](docs/TerminalPlan.md) · [Git changes](docs/GitChanges.md) · [Worktrees](docs/Worktrees.md) |
-| Use agent tools | [Workspace references](docs/WorkspaceReferences.md) · [Files, shell and skills](src/Hermes.Tools/README.md) · [Skills Hub](docs/SkillHub.md) · [Python tool calls](docs/Code.md) · [MCP](docs/MCP.md) · [Web](docs/Web.md) · [Public reader](docs/ReaderTransport.md) · [Images](docs/Images.md) · [Voice](docs/Speech.md) |
+| Use agent tools | [Workspace references](docs/WorkspaceReferences.md) · [Files, shell and skills](src/Hermes.Tools/README.md) · [Skills Hub](docs/SkillHub.md) · [Python tool calls](docs/Code.md) · [MCP](docs/MCP.md) · [MCP picker](docs/McpPicker.md) · [Web](docs/Web.md) · [Public reader](docs/ReaderTransport.md) · [Images](docs/Images.md) · [Voice](docs/Speech.md) |
 | Organize and schedule work | [Projects](docs/Projects.md) · [Board](docs/Board.md) · [Routines](docs/Routines.md) · [Templates and suggestions](docs/Routines.md#templates-and-suggestions) · [Messaging](docs/Messaging.md) · [Connection status and retries](docs/Platforms.md) |
 | Integrate another client | [HTTP API](docs/Server.md) · [Webhooks](docs/Webhooks.md) · [Peer agents](docs/A2A.md) · [Gateway client](src/Hermes.Gateway/README.md) · [WebSocket owner and groups](src/Hermes.SessionServer/README.md) |
 

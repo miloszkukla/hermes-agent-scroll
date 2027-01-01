@@ -2,6 +2,8 @@
 
 The catalog is offline. It compares seven builds from the [pinned upstream catalog](https://github.com/miloszkukla/hermes-agent-scroll/blob/3adeaf6889d7de273a430f43b72c1df0ed474d2e/hermes_cli/local_runtime/catalog.json) with the CPU memory available on this machine. Browsing the catalog needs no profile, account, model file or installed engine.
 
+If you need a model, open the separate [public model browser](ModelHub.md). **Find online…** fills in a repository name from the catalog. Review the current file list and sizes there. Publishers can change their builds.
+
 ```sh
 hermes-dotnet local catalog
 hermes-dotnet local catalog --json

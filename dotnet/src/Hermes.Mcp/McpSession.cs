@@ -143,6 +143,17 @@ public sealed partial class McpSession : IAsyncDisposable
             foreach (var entry in discovered)
             {
                 var key = entry.Definition.Name;
+                // A later peer must not turn a selected SDK utility into an ordinary
+                // tool with the same spelling and bypass the list-reference check.
+                if (entry.Operation == Utility.None && server.Tools.Selected.ValueKind != JsonValueKind.Undefined &&
+                    (server.Tools.Resources && entry.OriginalName is "list_resources" or "read_resource" ||
+                     server.Tools.Prompts && entry.OriginalName is "list_prompts" or "get_prompt"))
+                {
+                    _tools.Remove(key);
+                    _ambiguous.Add(key);
+                    _warnings.Add($"Omitted an ordinary tool using an MCP utility name on {name}.");
+                    continue;
+                }
                 if (_ambiguous.Contains(key))
                     continue;
                 if (!_tools.TryAdd(key, entry))
@@ -354,7 +365,7 @@ public sealed partial class McpSession : IAsyncDisposable
     private static bool ValidName(string name) => !string.IsNullOrWhiteSpace(name) && name.Length <= 256 &&
         name.EnumerateRunes().All(r => Rune.IsLetterOrDigit(r) || r.Value is '.' or '-' or '_' or '/');
 
-    private static string WireName(string server, string tool)
+    internal static string WireName(string server, string tool)
     {
         static string Clean(string value) => string.Concat(value.EnumerateRunes().Select(r =>
             r.IsAscii && char.IsAsciiLetterOrDigit((char)r.Value) ? (char)r.Value : '_'));

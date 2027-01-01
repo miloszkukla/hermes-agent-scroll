@@ -1,5 +1,12 @@
 <Project Sdk="Microsoft.NET.Sdk">
   <ItemGroup>
+    <InternalsVisibleTo Include="Hermes.Application" />
+    <InternalsVisibleTo Include="Hermes.Mcp.Tests" />
+    <InternalsVisibleTo Include="Hermes.Application.Tests" />
+    <InternalsVisibleTo Include="Hermes.Desktop" />
+    <InternalsVisibleTo Include="Hermes.Desktop.Tests" />
+    <InternalsVisibleTo Include="hermes-dotnet" />
+    <InternalsVisibleTo Include="Hermes.Cli.Tests" />
     <ProjectReference Include="../Hermes.Core/Hermes.Core.csproj" />
     <ProjectReference Include="../Hermes.Context/Hermes.Context.csproj" />
     <PackageReference Include="ModelContextProtocol.Core" Version="2.2.0" />

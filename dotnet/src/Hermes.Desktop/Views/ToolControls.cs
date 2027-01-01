@@ -57,6 +57,12 @@ public sealed partial class MainWindow
             var command = ToolControlCommand.Parse(draft);
             if (command.ChangesPolicy && !CanSave())
                 throw new InvalidOperationException("Wait for active turns to finish before changing permissions.");
+            if (command.Kind == ToolControlKind.ManageMcp)
+            {
+                if (await ManageMcpAsync(host, chat, CanSave, token) && Current())
+                    await RestoreCommandDraftAsync(chat, draft.TrimStart());
+                return;
+            }
             var report = await host.ReviewToolControlsAsync(command, id, workspace, Review, canUseDesktop: true, token: token);
             if (!Current()) return;
             if (report.Changed)

@@ -16,11 +16,13 @@ public sealed partial class CliApplication
 
     private async Task<int> LocalModelsAsync(CancellationToken token)
     {
+        if (_args.Action is "search" or "remote" or "download")
+            return await ModelHubAsync(token);
         if (_args.Action is "catalog" or "list" or "stage")
             return await ModelCatalogAsync(token);
         if (_args.Action is "merge" or "verify")
             return await ModelAssemblyAsync(token);
-        const string usage = "Use local catalog, local list, local stage FILE.gguf, local merge FIRST_PART, local verify FILE.gguf, local inspect FILE.gguf [--json] or local chat FILE.gguf --executable PATH.";
+        const string usage = "Use local catalog, local list, local stage FILE.gguf, local merge FIRST_PART, local verify FILE.gguf, local inspect FILE.gguf [--json] or local chat FILE.gguf --executable PATH. " + ModelHubUsage;
         if (_args.Action is not ("inspect" or "chat") || _args.At(3) != null)
             throw new ArgumentException(usage);
         bool inspect = _args.Action == "inspect";

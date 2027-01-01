@@ -128,7 +128,7 @@ public sealed partial class ChatView
             new("split", "Show two chats side by side or keep the focused chat"),
             new("tools", "Inspect available tools or review a group change"),
             new("toolsets", "List tool groups and profile permissions"),
-            new("mcp", "Check local MCP configuration without starting a server"),
+            new("mcp", "Check MCP settings or use /mcp manage to choose tools"),
             new("reload", "Recheck saved settings, skills or MCP configuration"),
             new("export", "Export to Markdown or JSON")
         ]);

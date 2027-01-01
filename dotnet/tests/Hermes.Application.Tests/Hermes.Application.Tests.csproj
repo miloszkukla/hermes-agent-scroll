@@ -1,6 +1,7 @@
 <Project Sdk="Microsoft.NET.Sdk">
   <ItemGroup>
     <ProjectReference Include="../Hermes.LocalModels.Tests/Fixture/Hermes.LocalModels.Fixture.csproj" />
+    <ProjectReference Include="../Hermes.Mcp.Tests/Fixture/Hermes.Mcp.Fixture.csproj" />
     <Compile Include="../Hermes.LocalModels.Tests/GgufFixture.cs" Link="Fixtures/GgufFixture.cs" />
     <ProjectReference Include="../../src/Hermes.Application/Hermes.Application.csproj" />
     <Compile Include="../Hermes.Portal.Tests/PortalFixture.cs" Link="Fixtures/PortalFixture.cs" />

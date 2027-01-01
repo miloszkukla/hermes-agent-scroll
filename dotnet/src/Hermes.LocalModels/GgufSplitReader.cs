@@ -65,7 +65,7 @@ public static partial class GgufReader
                 }
             }
 
-            if (number != index || parts != count || total is < 1 or > 131072 || first != null && total != first.Total)
+            if (number != index || parts != count || total is < 1 or > MaxTensors || first != null && total != first.Total)
                 throw new InvalidDataException("The GGUF part numbers, part count or total tensor count do not match.");
             if (first == null && _architecture.Length == 0)
                 throw new InvalidDataException("The first GGUF part must contain model metadata.");
@@ -100,7 +100,7 @@ public static partial class GgufReader
     internal static SplitPlan ReadSplitPlan(Stream[] sources, CancellationToken token)
     {
         var parts = new List<Part>(sources.Length);
-        int headersLeft = MaxHeaderBytes, tensorsLeft = 131072;
+        int headersLeft = MaxHeaderBytes, tensorsLeft = MaxTensors;
         foreach (var stream in sources)
         {
             token.ThrowIfCancellationRequested();

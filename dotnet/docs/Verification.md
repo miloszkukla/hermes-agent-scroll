@@ -4,20 +4,22 @@ The source target was [Hermes Agent on main at 3adeaf6](https://github.com/milos
 
 ## Release results
 
-The clean Linux x64 build used .NET SDK 11.0.101, runtime 11.0.1 and Avalonia 12.1.6. Restore and compilation ran with warnings treated as errors. All **10,281 tests** passed in **29 test projects**, including both optional gateway checks. There were no skipped tests or build warnings. Counts come from the individual Release TRX reports. Each data-driven case counts as one test.
+The clean Linux x64 build used .NET SDK 11.0.101, runtime 11.0.1 and Avalonia 12.1.6. Restore and compilation ran with warnings treated as errors. All **11,458 tests** passed in **29 test projects**, including both optional gateway checks. There were no skipped tests or build warnings. Counts come from the individual Release TRX reports. Each data-driven case counts as one test.
+
+The first full run caught an old backup fixture using invalid run identifiers. The corrected fixture now uses the same GUID format as the client and also exercises an interrupted goal with a contract. The table includes the complete 153-case backup rerun. Both gateway scenarios also passed separately against a fresh upstream owner.
 
 | Test area | Passed | Test area | Passed | Test area | Passed |
 | --- | ---: | --- | ---: | --- | ---: |
-| A2A | 54 | Gateway | 620 | Runtime | 581 |
-| Application | 2196 | History | 94 | Server | 212 |
+| A2A | 54 | Gateway | 620 | Runtime | 649 |
+| Application | 2712 | History | 94 | Server | 212 |
 | Audio | 19 | Images | 82 | SessionServer | 174 |
-| Backup | 152 | Learning | 119 | SkillHub | 65 |
+| Backup | 153 | Learning | 119 | SkillHub | 65 |
 | Board | 25 | LocalModels | 172 | Speech | 77 |
-| Cli | 1390 | Mcp | 56 | Starmap | 31 |
-| Code | 55 | Messaging | 481 | Storage | 606 |
+| Cli | 1624 | Mcp | 215 | Starmap | 31 |
+| Code | 55 | Messaging | 481 | Storage | 732 |
 | Codex | 291 | Migration | 124 | Tools | 1116 |
 | Context | 150 | Portal | 124 | Web | 176 |
-| Desktop | 741 | Routines | 298 |  |  |
+| Desktop | 814 | Routines | 298 |  |  |
 
 ## Reproduce from source
 
@@ -183,8 +185,38 @@ XAML_MCP=1 dotnet run --project src/Hermes.Desktop -- --home /path/to/disposable
 - Started a second terminal in a different runtime directory against the same temporary profile. Each account or chat action was refused before approval while the first chat held the profile. Killed the first owner during a pending send and verified its sandbox descendants were gone before another grant. The journal and daily ledger retained one request with unknown usage, with no automatic retry.
 - Tested separate accounting for interrupted requests, confirmed token counts, stale receipt rejection, JSON transfers and backup restoration in [the storage](../tests/Hermes.Storage.Tests/CodexReceiptTests.cs) and [backup](../tests/Hermes.Backup.Tests/BackupCodexUsageTests.cs) suites. See [Codex chat](Codex.md) for limitations.
 
+### Public GGUF model library
+
+- Used the production anonymous metadata client to search for `inkling` and parse 20 results. Looked up `unsloth/Inkling-2-Mini-GGUF` and `bartowski/Llama-3.2-1B-Instruct-GGUF`. At the time of this check, 10 and 18 builds respectively passed the local filters. A separate test used HEAD requests for one pinned file from each listing. Both redirect identities and final response headers passed the production checks. No public model weights or credentials were used. This does not verify a live file transfer.
+- Exercised search, inspection, a mismatched digest, cancellation and split assembly on a real Linux virtual display. The test build replaced HTTP delivery with a synthetic handler. The app returned to **Profile copies** without launching an engine. The mode-0600 result matched the original 115,744-byte fixture byte for byte.
+- Repeated the synthetic terminal flow with redirected streams, a pasted response, a resize, a rejected save and a cancelled transfer. Verified both standalone and four-part copies with `local verify`. Rechecked the reviewed source list and separate assembly approval across terminal pages.
+- The [offline suite](ModelHubNetwork.md#offline-verification) also covers changed credential rules between requests, input spelling, duplicate paths, release membership, byte limits, occupied filenames and profile replacement. Check [split storage limits](ModelHubAssembly.md) before trying other platforms.
+
+### Per-server MCP choices
+
+A rebuilt .NET terminal on a real pseudo-terminal and the Avalonia app under X11 each used a disposable stdio server. Opening the list was offline. One inspected connection recorded initialization and two pages of `tools/list`, then closed. Neither client invoked a tool. Selecting one of two eligible names kept the original filters and a disabled second server. The saved file had Unix mode `0600`.
+
+- **Terminal** · Replacing `mcp.json` by identical bytes during connection approval blocked startup. Cancelling preserved the exact bytes. A new review persisted an empty selection and toggled a server without connecting. Eight isolated input tests with a disabled dummy server checked typeahead, foreground loss, resizing and bracketed paste across the handover to chat. A repeat of the [Model Hub](ModelHub.md) terminal exercise with synthetic HTTP responses checked the shared review screen.
+- **Application** · [Loopback MCP tests](McpPickerVerification.md) exercised non-reusable selections, independent live catalogs and reserved utility names. A side question, pending job approval, active work in another client or work starting during review prevented a policy update. Windows replacement and macOS exchange require native validation. No real configured server or external account was used.
+
+### Reviewed completion contracts
+
+- The Linux desktop against a loopback provider created a private conversation, requested a [draft](GoalDrafter.md), saved all five fields paused, and later ran one separately approved turn. The three requests arrived in order. Drafting and evaluation each received two messages and no tools. The work request exposed 31 tools. The database retained the five fields, one turn and exactly three requests in the usage totals, with 546 input tokens and 111 output tokens reported by the fixture.
+- A real Linux pseudo-terminal covered rejection before the send, rejection after a paid-request simulation, saving without starting, inspecting the contract and rejecting a run. A subsequent approved turn supplied two distinct passages to the [completion check](GoalContractJudge.md). Four requests in the full exercise accounted for 728 input tokens and 148 output tokens. The fixtures used no live provider account.
+- Storage checks cover legacy criteria, interrupted writes, stale revisions and preserving terms across restarts. A killed process left a pending [usage record](GoalDraftUsage.md). Recovery and backup checks confirmed the request did not replay. Client checks also cover indirect input, pasted controls and Unicode line separators in field labels.
+
+- After extracting the Linux package, we repeated the draft, save and run workflow in both clients. The desktop rejected a nested side question before and after creating a chat. The saved conversation contained no such question. The terminal recovered interrupted runs during tool execution and evaluation, each with a single charged turn and a new review before resuming.
+
+- In a Linux pseudo-terminal the packaged MCP client listed both pages from a disposable peer without invoking a tool. Replacing the configuration file during approval prevented a launch. The packaged model library rejected redirected input for search, repository inspection and download. Declining all three in the foreground left the profile without a model file.
+
 ## Package checks and limits
 
-This source revision was built and run on Linux x64. Self-contained packages from older revisions do not contain the new features. Windows x64 and macOS arm64 runtime behavior remains unverified. To build the current applications from source, see [build and test](../README.md#build-and-test).
+| Build | Checks |
+| --- | --- |
+| Linux x64 | Extracted both self-contained applications, exercised the CLI against an isolated streaming fixture and launched the native Avalonia desktop on X11. |
+| Windows x64 | Cross-published a ZIP and checked PE x64 launchers, runtime metadata, native libraries and documentation. No Windows execution. |
+| macOS arm64 | Cross-published a tar archive and checked the Mach-O arm64 executables, executable permissions, application bundle, property list, icon, runtime and native libraries. No macOS execution. |
+
+The binary archives contain both clients, guides and license notices. They have no developer signing certificate, installer, updater or macOS notarization. Release output was checked for debug symbols and XamlMcp. Use the SHA-256 manifest supplied with the archives to check their integrity.
 
 No live provider accounts, production gateways or real message recipients were used. Physical audio hardware, cloud credentials, external service policies and platform signing were not validated. Integration checks verify the specific workflows described here. They do not establish full compatibility with every upstream command, extension, adapter or hosted service.

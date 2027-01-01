@@ -18,6 +18,11 @@ public sealed partial class MainWindow
         if (!chat.Busy || !chat.CanSteer || chat.BrowsingInput || chat.Submitting || chat.Id is not { } id) return;
         var draft = chat.Draft;
         if (string.IsNullOrWhiteSpace(draft)) return;
+        if (IsSavedGoalControl(payload ?? draft))
+        {
+            chat.Warning = GoalContractHint;
+            return;
+        }
         if (payload == null && IsOperatorCommand(draft))
         {
             await OperatorCommandAsync(chat);

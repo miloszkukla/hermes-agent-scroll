@@ -25,6 +25,11 @@ public sealed partial class MainWindow
             throw new InvalidOperationException("Set a goal first with /goal OBJECTIVE.");
         var host = _host;
         var goal = chat.Id == null ? null : host.CurrentGoal(chat.Id);
+        if (command.Action == GoalAction.Set && goal?.Contract != null)
+        {
+            await ReviewGoalAsync(chat, goal, command, [], this);
+            return;
+        }
         if (goal != null && command.Action is GoalAction.Set or GoalAction.Clear or GoalAction.ClearCriteria)
         {
             var title = command.Action switch
@@ -33,7 +38,8 @@ public sealed partial class MainWindow
                 GoalAction.Clear => "Clear this goal?",
                 _ => "Replace this goal and its criteria?"
             };
-            if (!await ConfirmAsync(title, goal.Objective, command.Action == GoalAction.Set ? "Replace" : "Clear")) return;
+            string prior = goal.Contract == null ? goal.Objective : goal.Objective + "\n\n" + goal.Contract.Describe();
+            if (!await ConfirmAsync(title, prior, command.Action == GoalAction.Set ? "Replace" : "Clear")) return;
         }
         if (host != _host || _current != chat || chat.Busy || chat.Submitting) return;
         if (chat.Id == null)
@@ -91,6 +97,7 @@ public sealed partial class MainWindow
             progress.Form.Children.Add(Ui.Label(goal?.Objective ?? "Try again when the conversation is available."));
             foreach (var criterion in goal?.Criteria ?? [])
                 progress.Form.Children.Add(Ui.Label("•  " + criterion));
+            if (goal?.Contract != null) progress.Form.Children.Add(Ui.Label(goal.Contract.Describe()));
             if (running) progress.Form.Children.Add(Ui.Label("Pausing stops future turns. Check for actions that already took effect before resuming.", "muted"));
             if (await progress.OpenAsync(this, progress.Cancel, _lifetime.Token) && running && host == _host)
             {
@@ -100,6 +107,11 @@ public sealed partial class MainWindow
             return;
         }
 
+        var id = chat.Id;
+        var draft = chat.Draft;
+        var files = chat.Files.ToArray();
+        var model = chat.Model;
+        var workspace = chat.Workspace;
         bool replace = proposal != null && goal != null;
         var sheet = new Sheet(goal == null ? "Set a goal" : replace ? "Replace goal" : "Chat goal", "Save goal", 636, 642)
         {
@@ -111,7 +123,10 @@ public sealed partial class MainWindow
             var status = Ui.Label($"{chat.GoalStatusLine}  ·  {goal.TotalTurns} total", "signal");
             sheet.Form.Children.Add(status);
             if (replace)
-                sheet.Form.Children.Add(Ui.Label("Saving replaces the previous goal and all its criteria.\n" + goal.Objective));
+            {
+                sheet.Form.Children.Add(Ui.Label("Saving replaces the previous goal, criteria and contract.\n" + goal.Objective));
+                if (goal.Contract != null) sheet.Form.Children.Add(Ui.Label(goal.Contract.Describe()));
+            }
             else if (!string.IsNullOrEmpty(goal.Reason))
                 sheet.Form.Children.Add(Ui.Label(goal.Reason + (goal.WaitSeconds is int seconds
                     ? $" Suggested wait of {seconds}s. Resume manually." : "")));
@@ -160,13 +175,17 @@ public sealed partial class MainWindow
         sheet.Form.Children.Add(Ui.Columns(Ui.Field("Turn limit", budget),
             Ui.Label("Each turn can use tools and a separate model check. The provider may charge for both.", "muted"), "132,*"));
         sheet.Form.Children.Add(Ui.Label("Runs stay in this app. Closing it pauses the goal. Your draft and pending attachments stay separate.", "muted"));
+        var readContract = AddGoalContractFields(sheet, proposal == null ? goal?.Contract : proposal.Contract);
+        bool OriginalChat() => _current == chat && _host == host && id == chat.Id && chat.Draft == draft &&
+            chat.Files.SequenceEqual(files) && chat.Model == model && chat.Workspace == workspace && !_closing;
         if (goal != null && !replace)
         {
             var clear = Ui.Button("Clear goal…", (_, _) => Run(async () =>
             {
                 var confirm = new Sheet("Clear goal?", "Clear", 480, 275);
-                confirm.Form.Children.Add(Ui.Label("Remove this goal and its criteria? Existing messages will remain in the chat."));
-                if (!await confirm.OpenAsync(sheet, confirm.Cancel, _lifetime.Token) || !sheet.IsVisible || host != _host) return;
+                confirm.Form.Children.Add(Ui.Label("Remove this goal, its criteria and any contract? Existing messages will remain in the chat."));
+                if (goal.Contract != null) confirm.Form.Children.Add(Ui.Label(goal.Contract.Describe()));
+                if (!await confirm.OpenAsync(sheet, confirm.Cancel, _lifetime.Token) || !sheet.IsVisible || !OriginalChat()) return;
                 try
                 {
                     host.ClearGoal(goal.SessionId, goal.Revision);
@@ -180,9 +199,9 @@ public sealed partial class MainWindow
 
         bool run = false;
         SessionGoal? saved = null;
-        void Save(bool start)
+        async Task Save(bool start)
         {
-            if (_current != chat || _host != host || chat.Busy || chat.Submitting || !chat.CanPost || _closing)
+            if (!OriginalChat() || chat.Busy || chat.Submitting || !chat.CanPost)
                 throw new InvalidOperationException("The selected conversation changed.");
             string text = objective.Text?.Trim() ?? "";
             var items = entries.Select(item => item.Text?.Trim() ?? "").ToArray();
@@ -190,9 +209,10 @@ public sealed partial class MainWindow
                 throw new ArgumentException("Choose a whole number from 1 to 250.");
             int turns = (int)limit;
             host.ValidateGoal(text, items);
-            if (chat.Id == null && !PrepareLocalChat(chat, AgentHost.TitleFrom(text)))
-                throw new InvalidOperationException(DraftChangedElsewhere);
-            if (!replace && goal != null && text == goal.Objective && items.SequenceEqual(goal.Criteria) && turns == goal.MaxTurns)
+            var contract = readContract();
+            contract?.Validate();
+            if (!replace && goal != null && text == goal.Objective && items.SequenceEqual(goal.Criteria) &&
+                turns == goal.MaxTurns && contract == goal.Contract)
             {
                 if (start && goal.Status == GoalStatus.Done)
                     throw new InvalidOperationException("Edit the completed goal to start a new round.");
@@ -200,22 +220,41 @@ public sealed partial class MainWindow
                     throw new InvalidOperationException("The goal changed in another client. Reopen it before continuing.");
                 saved = goal;
             }
-            else saved = host.SaveGoal(chat.Id!, goal?.Revision ?? 0, text, items, turns, replace);
+            else if (contract != null || goal?.Contract != null)
+            {
+                bool SameEditor() => objective.Text?.Trim() == text && budget.Value == limit &&
+                    entries.Select(item => item.Text?.Trim() ?? "").SequenceEqual(items) && readContract() == contract;
+                var command = new GoalCommand(replace || goal == null ? GoalAction.Set : GoalAction.Edit, text, turns)
+                {
+                    Contract = contract
+                };
+                saved = await ReviewGoalAsync(chat, goal, command, items, sheet, SameEditor);
+                id ??= chat.Id;
+                if (saved == null)
+                    throw new InvalidOperationException("Save not confirmed. Check the chat and its goal before trying again.");
+            }
+            else
+            {
+                if (chat.Id == null && !PrepareLocalChat(chat, AgentHost.TitleFrom(text)))
+                    throw new InvalidOperationException(DraftChangedElsewhere);
+                id = chat.Id;
+                saved = host.SaveGoal(chat.Id!, goal?.Revision ?? 0, text, items, turns, replace);
+            }
             chat.Goal = saved;
             run = start;
         }
 
-        sheet.Save = () => { Save(false); return Task.CompletedTask; };
+        sheet.Save = () => Save(false);
         sheet.Accept.Classes.Remove("primary");
         sheet.Accept.Classes.Add("outline");
-        var review = Ui.Button("Review & run", (_, _) =>
+        var review = Ui.Button("Review & run", async (_, _) =>
         {
-            try { Save(true); sheet.Close(true); }
+            try { await Save(true); if (sheet.IsVisible) sheet.Close(true); }
             catch (Exception ex) { sheet.Fail(ex); }
         }, "primary");
         sheet.Actions.Children.Add(review);
         if (!await sheet.OpenAsync(this, objective, _lifetime.Token)) return;
         await RefreshAsync();
-        if (run && saved != null && host == _host) await StartGoalAsync(chat, saved);
+        if (run && saved != null && OriginalChat()) await StartGoalAsync(chat, saved);
     }
 }

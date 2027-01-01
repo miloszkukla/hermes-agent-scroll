@@ -147,7 +147,7 @@ public sealed partial class AgentHost
                 close = _disposeAfterMixture;
             }
             run.Stop.Dispose();
-            if (close) DisposeMixtureStore();
+            if (close) CloseAfterGoalReview();
         }
     }
 
@@ -170,7 +170,7 @@ public sealed partial class AgentHost
                 return;
             }
         }
-        DisposeMixtureStore();
+        CloseAfterGoalReview();
     }
 
     private void DisposeMixtureStore()

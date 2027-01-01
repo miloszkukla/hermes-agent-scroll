@@ -7,7 +7,7 @@ using Hermes.Core;
 namespace Hermes.Runtime;
 
 /// <summary>Stateless provider transport. The host owns and reuses the supplied client.</summary>
-public sealed class HttpChatProvider : IChatProvider
+public sealed partial class HttpChatProvider : IChatProvider
 {
     private static readonly TimeSpan IdleTimeout = TimeSpan.FromMinutes(5);
     private readonly HttpClient _client;
@@ -217,7 +217,7 @@ public sealed class HttpChatProvider : IChatProvider
     }
 
     private async Task<HttpResponseMessage> SendAsync(Uri url, Dictionary<string, object>? payload, CancellationToken cancellationToken,
-        Action? responseStarted = null, ProviderUsage? accounting = null)
+        Action? responseStarted = null, ProviderUsage? accounting = null, DraftUsage? draft = null)
     {
         string? tier = payload == null ? null : _options.FastWindow?.Apply(_options.Kind, payload);
         byte[]? body = payload == null ? null : JsonSerializer.SerializeToUtf8Bytes(payload);
@@ -269,6 +269,13 @@ public sealed class HttpChatProvider : IChatProvider
                 cancellationToken.ThrowIfCancellationRequested();
             }
             var pending = _client.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, cancellationToken);
+            if (draft != null)
+            {
+                // A reviewed draft owns the raw reply, including error counters.
+                // It never enters compatibility fallback or retry handling.
+                draft.Dispatched = true;
+                return await pending.ConfigureAwait(false);
+            }
             if (tier != null) accounting!.Dispatched(tier);
             var response = await pending.ConfigureAwait(false);
             if (response.IsSuccessStatusCode)
@@ -355,9 +362,9 @@ public sealed class HttpChatProvider : IChatProvider
     }
 
     // The .NET 11 SSE parser reads incrementally, but an unterminated event can fill its buffer.
-    private sealed class ResponseStream(Stream source) : Stream
+    private sealed class ResponseStream(Stream source, int limit = 64 * 1024 * 1024) : Stream
     {
-        private int _remaining = 64 * 1024 * 1024;
+        private int _remaining = limit;
 
         public override async ValueTask<int> ReadAsync(Memory<byte> buffer, CancellationToken cancellationToken = default)
         {

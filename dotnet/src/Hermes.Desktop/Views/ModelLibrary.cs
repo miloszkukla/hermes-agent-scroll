@@ -18,7 +18,7 @@ public sealed partial class MainWindow
 
         var sheet = new Sheet("Model library", null, 770, 680);
         using var lifetime = CancellationTokenSource.CreateLinkedTokenSource(token);
-        Task? verification = null;
+        Task? operation = null;
         var installed = new StackPanel { Spacing = 18 };
         var suggestions = new StackPanel { Spacing = 18 };
         var saved = new Button { Content = "Profile copies", Classes = { "outline" } };
@@ -27,23 +27,33 @@ public sealed partial class MainWindow
         var entries = new List<(Control Row, string Name, bool Catalog)>();
         var missing = Ui.Label("No matching models.", "muted");
         StagedModel? selected = null;
-        sheet.Form.Children.Add(Ui.Row(saved, compare));
+        var online = Ui.Button("Hugging Face…", (_, _) => Browse(null), "outline");
+        ToolTip.SetTip(online, "Search online or inspect a public repository after review");
+        sheet.Form.Children.Add(Ui.Row(saved, compare, online));
         sheet.Form.Children.Add(search);
         sheet.Form.Children.Add(installed);
         sheet.Form.Children.Add(suggestions);
         sheet.Form.Children.Add(missing);
-        installed.Children.Add(Ui.Label(host.Profile.Name + "  ·  " + Ui.Quantity(copies.Count, "local copy", "local copies"), "section"));
-        installed.Children.Add(Ui.Label(copies.Count == 0
-            ? "Use Copy to profile for a single GGUF or Assemble parts for a split model in the previous window."
-            : "Verify a copy to check its SHA-256. Use file returns to inspection. Each launch requires a separate review.", "muted"));
-        foreach (var item in copies)
+        void ListCopies(bool downloaded)
+        {
+            installed.Children.Clear();
+            entries.RemoveAll(entry => !entry.Catalog);
+            installed.Children.Add(Ui.Label(host.Profile.Name + "  ·  " + Ui.Quantity(copies.Count, "local copy", "local copies"), "section"));
+            if (downloaded) installed.Children.Add(Ui.Label("Saved to this profile. No model was started.", "signal"));
+            installed.Children.Add(Ui.Label(copies.Count == 0
+                ? "Use Copy to profile for a single GGUF or Assemble parts for a split model in the previous window."
+                : "Verify a copy to check its SHA-256. Use file returns to inspection. Each launch requires a separate review.", "muted"));
+            foreach (var item in copies) AddCopy(item);
+        }
+
+        void AddCopy(StagedModel item)
         {
             var labels = new StackPanel { Spacing = 5 };
             labels.Children.Add(Ui.Label(item.Model, "section"));
             labels.Children.Add(Ui.Label($"{Size(item.FileBytes)}  ·  Modified {item.LastWriteTimeUtc.LocalDateTime:g}"));
             var use = Ui.Button("Use file", (_, _) =>
             {
-                if (verification is { IsCompleted: false }) return;
+                if (operation is { IsCompleted: false }) return;
                 selected = item;
                 sheet.Close(true);
             }, "outline");
@@ -51,9 +61,9 @@ public sealed partial class MainWindow
             AutomationProperties.SetName(use, "Use file for " + item.Model);
             var verify = Ui.Button("Verify copy", async (_, _) =>
             {
-                if (verification is { IsCompleted: false } || !sheet.IsVisible || host != _host || _closing || _gateway != null) return;
-                verification = VerifyProfileCopyAsync(sheet, host, item, lifetime.Token);
-                try { await verification; }
+                if (operation is { IsCompleted: false } || !sheet.IsVisible || host != _host || _closing || _gateway != null) return;
+                operation = VerifyProfileCopyAsync(sheet, host, item, lifetime.Token);
+                try { await operation; }
                 catch (OperationCanceledException) when (lifetime.IsCancellationRequested) { }
                 catch (Exception ex) { if (sheet.IsVisible) sheet.Fail(ex); }
             }, "flat");
@@ -68,7 +78,8 @@ public sealed partial class MainWindow
             entries.Add((row, item.Model, false));
         }
 
-        ShowCatalog(suggestions, catalog, entries);
+        ListCopies(false);
+        ShowCatalog(suggestions, catalog, entries, Browse);
         saved.Click += (_, _) => Show(false);
         compare.Click += (_, _) => Show(true);
         search.TextChanged += (_, _) => Filter();
@@ -77,11 +88,43 @@ public sealed partial class MainWindow
         finally
         {
             await lifetime.CancelAsync();
-            if (verification != null)
+            if (operation != null)
             {
-                try { await verification; }
-                catch (Exception) when (!sheet.IsVisible) { /* Already handled by the verification action. */ }
+                try { await operation; }
+                catch (Exception) when (!sheet.IsVisible) { /* The owning action handles its own errors. */ }
             }
+        }
+
+        bool Current() => owner.IsVisible && sheet.IsVisible && host == _host && !_closing && !_checkingClose &&
+            _gateway == null && !lifetime.IsCancellationRequested;
+
+        async void Browse(string? repository)
+        {
+            if (operation is { IsCompleted: false } || !Current()) return;
+            if (!CanManageProfile(_current, host) || _current.Submitting)
+            {
+                sheet.Fail(new InvalidOperationException("Use an idle private chat on this device to browse public models."));
+                return;
+            }
+            sheet.Error.IsVisible = false;
+            operation = BrowseAsync(repository);
+            try { await operation; }
+            catch (Exception)
+            {
+                if (Current()) sheet.Fail(new InvalidOperationException("Reopen Model library to check this profile’s copies."));
+            }
+        }
+
+        async Task BrowseAsync(string? repository)
+        {
+            if (!await BrowseModelHubAsync(sheet, host, repository, Current, lifetime.Token) || !Current()) return;
+            copies = await host.ListStagedModelsAsync(lifetime.Token);
+            if (!Current()) return;
+            ListCopies(true);
+            search.Text = "";
+            Show(false);
+            saved.Focus();
+            saved.BringIntoView();
         }
 
         void Show(bool catalogView)
@@ -107,11 +150,11 @@ public sealed partial class MainWindow
     }
 
     private static void ShowCatalog(StackPanel panel, LocalCatalogReport catalog,
-        List<(Control Row, string Name, bool Catalog)> entries)
+        List<(Control Row, string Name, bool Catalog)> entries, Action<string?> browse)
     {
         var machine = catalog.Hardware;
         var header = new StackPanel { Spacing = 7 };
-        header.Children.Add(Ui.Label($"CPU text models  ·  {Size(machine.AvailableBytes)} available  ·  {Size(machine.BudgetBytes)} budget", "section"));
+        header.Children.Add(Ui.Label($"Offline catalog  ·  CPU text models  ·  {Size(machine.AvailableBytes)} available  ·  {Size(machine.BudgetBytes)} budget", "section"));
         var match = catalog.Models.FirstOrDefault(item => item.Recommended);
         header.Children.Add(Ui.Label(match == null
             ? "No automatic recommendation for this memory and CPU estimate."
@@ -136,7 +179,10 @@ public sealed partial class MainWindow
                 detail += $"  ·  {Size(item.RequiredBytes)} RAM at {context:N0} tokens";
             row.Children.Add(Ui.Label(detail));
             row.Children.Add(Ui.Label(item.Detail, "muted"));
-            row.Children.Add(Ui.Label(item.Standalone ? item.Repository + "  /  " + item.FileName : item.Repository, "muted"));
+            var repository = Ui.Label(item.Standalone ? item.Repository + "  /  " + item.FileName : item.Repository, "muted");
+            var lookup = Ui.Button("Find online…", (_, _) => browse(item.Repository), "flat");
+            AutomationProperties.SetName(lookup, "Find " + item.Repository + " on Hugging Face");
+            row.Children.Add(Ui.Columns(repository, lookup, "*,Auto"));
             panel.Children.Add(row);
             entries.Add((row, $"{item.Id} {item.DisplayName} {item.Quant} {item.Repository}", true));
         }

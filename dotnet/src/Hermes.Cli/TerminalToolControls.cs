@@ -5,7 +5,7 @@ namespace Hermes.Cli;
 
 public sealed partial class CliApplication
 {
-    private async Task TerminalToolControlsAsync(Conversation chat, string line, CancellationToken token)
+    private async Task<bool> TerminalToolControlsAsync(Conversation chat, string line, CancellationToken token)
     {
         var host = _host;
         var id = chat.Session?.Id;
@@ -33,7 +33,10 @@ public sealed partial class CliApplication
         }
 
         Check();
+        if (command.Kind == ToolControlKind.ManageMcp)
+            return await ManageTerminalMcpAsync(chat, token);
         var report = await host.ReviewToolControlsAsync(command, id, workspace, Review, token: token);
         output.WriteLine(Clean(report.Title + "\n" + report.Body));
+        return true;
     }
 }

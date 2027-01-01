@@ -293,6 +293,9 @@ public sealed partial class CliApplication
                     throw new InvalidOperationException(ToolControlCommand.Hint);
                 if ((chat.Live != null || chat.Rewind != null) && FileRecoveryCommand.Matches(question))
                     throw new InvalidOperationException(FileRecoveryCommand.Hint);
+                if (question != null && IsGoalInput(question) &&
+                    (chat.Live != null || chat.Rewind != null || !GoalCommand.IsContractControl(question)))
+                    throw new InvalidOperationException(GoalContractRefusal);
                 if (chat.Live != null && (chat.Rewind != null || question?.TrimStart().StartsWith('/') == true &&
                     SplitCommand(question).Command != "/live"))
                 {
@@ -547,7 +550,7 @@ public sealed partial class CliApplication
                 ShowPlan(Current().Id);
                 break;
             case "/goal": case "/subgoal":
-                await GoalAsync(chat, action, argument, token);
+                if (!await GoalAsync(chat, action, argument, token)) return false;
                 break;
             case "/loop":
                 await LoopAsync(chat, argument, token);
@@ -665,7 +668,7 @@ public sealed partial class CliApplication
                 diagnostics.WriteLine("Skill loaded for the next turn.");
                 break;
             case "/tools" or "/toolsets" or "/mcp" or "/reload" or "/reload-mcp" or "/reload-skills":
-                await TerminalToolControlsAsync(chat, command, token);
+                if (!await TerminalToolControlsAsync(chat, command, token)) return false;
                 break;
             case "/memory":
                 ShowMemory(argument.Length == 0 ? "memory" : argument);
@@ -746,7 +749,7 @@ public sealed partial class CliApplication
         /export [FILE]   /model [ID|pick|reset] [--session] [--reasoning LEVEL]   /models   /status
         /reasoning [LEVEL|status|reset] [--session]   Review effort for direct messages in this chat.
         /settings   /skills   /skill NAME   /tools   /memory [user]   /cron
-        /tools list   /tools enable|disable GROUP...   /toolsets   /mcp   /reload [mcp|skills]
+        /tools list   /tools enable|disable GROUP...   /toolsets   /mcp [list|status|manage]   /reload [mcp|skills]
         /bundles [show NAME|reload]   /BUNDLE-NAME [INSTRUCTIONS]   Review a group of skills
         /plugins    Inspect this profile's Python plugin settings without loading code
         /curator [status|run|dry-run|pause|resume|list-archived|recover]

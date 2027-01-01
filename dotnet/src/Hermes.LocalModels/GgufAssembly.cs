@@ -10,7 +10,7 @@ internal sealed class GgufAssembly
 {
     internal const int MaxParts = 32;
     private const int ChunkSize = 64 * 1024;
-    private static readonly byte[] Padding = new byte[4096];
+    private static readonly byte[] Padding = new byte[GgufReader.MaxAlignment];
     private readonly Stream[] _sources;
     private readonly long[] _lengths;
     private readonly GgufReader.SplitPlan _plan;
