@@ -134,6 +134,12 @@ internal sealed class LocalFile : IDisposable
         return new HeaderStream(_handle, Length, maxBytes);
     }
 
+    // Assembly reads tensor ranges from the already inspected handle. The header parser
+    // continues to use its separately bounded OpenHeader view.
+    internal Stream OpenData() => OpenData(_handle, Length);
+
+    internal static Stream OpenData(SafeFileHandle handle, long length) => new HeaderStream(handle, length, length);
+
     internal void Recheck(CancellationToken token = default)
     {
         ObjectDisposedException.ThrowIf(_handle.IsClosed, this);
@@ -157,11 +163,13 @@ internal sealed class LocalFile : IDisposable
         return digest;
     }
 
+    internal void RequireOwner() => LocalFiles.RequireOwner(_handle);
+
     public void Dispose() => _handle.Dispose();
 
     // Preserve the actual file length for validating tensor extents. Only the leading header
-    // can be read, and a view owns neither the shared handle nor any model-sized buffer.
-    private sealed class HeaderStream(SafeFileHandle handle, long length, int limit) : Stream
+    // can be read with OpenHeader. Neither view owns the handle or a model-sized buffer.
+    private sealed class HeaderStream(SafeFileHandle handle, long length, long limit) : Stream
     {
         private byte[] _scratch = [];
         private long _position;
@@ -196,6 +204,12 @@ internal sealed class LocalFile : IDisposable
             _scratch.AsSpan(0, read).CopyTo(buffer);
             _position += read;
             return read;
+        }
+
+        public override ValueTask<int> ReadAsync(Memory<byte> buffer, CancellationToken cancellationToken = default)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            return ValueTask.FromResult(Read(buffer.Span));
         }
 
         public override int ReadByte()

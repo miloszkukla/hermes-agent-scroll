@@ -8,7 +8,7 @@ public static partial class GgufReader
 
     private sealed partial class Parser
     {
-        private TensorLayout ReadTensors(int count)
+        private TensorLayout ReadTensors(int count, List<SplitTensor>? locations = null)
         {
             int alignment = _numbers.GetValueOrDefault("general.alignment", 32);
             if (alignment is < 8 or > 4096 || (alignment & (alignment - 1)) != 0)
@@ -41,6 +41,7 @@ public static partial class GgufReader
                 long end = checked(offset + sizeBytes);
                 if (end > length) throw new InvalidDataException("A GGUF tensor exceeds the file.");
                 ranges.Add((offset, end));
+                locations?.Add(new(_position - sizeof(ulong), offset, sizeBytes));
                 bytes = checked(bytes + sizeBytes);
                 if (name == "token_embd.weight") embedding = sizeBytes;
                 if (name.EndsWith(".lora_a", StringComparison.Ordinal) || name.EndsWith(".lora_b", StringComparison.Ordinal))

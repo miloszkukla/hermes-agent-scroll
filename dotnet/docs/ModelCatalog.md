@@ -13,6 +13,8 @@ hermes-dotnet local catalog --json
 2. To keep your own file in this profile, return to **Open a local model**. Choose **Browse…** and select a GGUF, then **Copy to profile…**. Check the destination, digest and free space before choosing **Copy file**. Close the setup window to cancel a transfer.
 3. Next time choose **Model library… → Profile copies → Use file**. Check the selection with **Inspect file**. On Linux, select an executable and [review the launch](Desktop.md#local-gguf-files) separately. You can also inspect and launch an external file in place.
 
+For a numbered set, use [Assemble parts](DesktopModelAssembly.md). **Verify copy** in **Profile copies** checks the entire selected file. These actions have [terminal equivalents](TerminalModelAssembly.md).
+
 ![Model catalog with CPU fit estimates](images/model-catalog.png)
 
 ![Copy review showing a synthetic model and digest](images/model-stage.png)
@@ -25,12 +27,12 @@ The estimate uses the native single-sequence text configuration. It counts every
 
 The catalog starts at 65,536 tokens and tries 98,304 and 131,072 if the model and memory budget allow. A model that exceeds the budget at the first step may still work at a smaller context. Use [local inspection](LocalTerminal.md) on your own file for that check. The catalog does not select a chat context or change a provider.
 
-The CPU ranking uses the [upstream recommendation rules](https://github.com/miloszkukla/hermes-agent-scroll/blob/3adeaf6889d7de273a430f43b72c1df0ed474d2e/hermes_cli/local_runtime/catalog.py). It excludes manual-only and split builds, then filters likely fits using a 20-token-per-second estimate based on 105 GB/s of memory bandwidth and the catalog’s active weight fraction. Among the remaining candidates it prefers higher editorial quality, breaking ties in favor of a smaller file. This is a ranking heuristic. No benchmark runs on your machine, and no recommendation is a valid outcome.
+The CPU ranking uses the [upstream recommendation rules](https://github.com/miloszkukla/hermes-agent-scroll/blob/3adeaf6889d7de273a430f43b72c1df0ed474d2e/hermes_cli/local_runtime/catalog.py). It estimates the full set of text weights even when the first part contains only metadata. It excludes manual-only builds, then filters likely fits using a 20-token-per-second estimate based on 105 GB/s of memory bandwidth and the catalog’s active weight fraction. Among the remaining candidates it prefers higher editorial quality, breaking ties in favor of a smaller file. This is a ranking heuristic. No benchmark runs on your machine, and no recommendation is a valid outcome.
 
 | Report field | Meaning |
 | --- | --- |
 | `state`, `requiredBytes`, `context` | Native CPU estimate at the displayed context. Actual memory use can differ. |
-| `standalone`, `fileCount` | The native path requires a single GGUF. Split builds are visible with `fitReason` set to `unsupported-split`. |
+| `standalone`, `requiresAssembly`, `fileCount` | The engine opens one text file. A split set must be assembled before launch. An estimate covers all its parts. |
 | `recommendable`, `recommended` | Eligible for ranking, and selected on this machine, respectively. |
 | `description`, `validated`, `minimumEngine` | Upstream descriptions, testing and engine requirements. These fields do not certify a file, an installed engine or native support for images. |
 | `modelBytes`, `companionBytes` | Combined weight file size, and separately the upstream projector or additional prediction head. The native text estimate excludes companions and optional draft files. |
@@ -52,7 +54,9 @@ The copy must leave at least 512 MiB of verified free space. Inspection reads at
 
 The final name is `model-<sha256>-<bytes>.gguf`. A successful import publishes the complete file with an exclusive rename. Existing destinations are never overwritten. An interrupted transfer can leave a hidden `.part` file after a crash. It is never listed as a model. Unix model directories use owner-only mode 0700 and copies use 0600. On Windows, keep the profile in a directory with a private access control list.
 
-**The filename records the digest at import.** Listing checks the managed filename, size, file identity, permissions and GGUF header. It does not rehash all weights, prove later integrity or test a launch. A same-size edit to tensor data might leave the listing unchanged. Preserve only models you trust. The listing omits source names and absolute paths. Each profile may hold up to 64 managed files, with a scan limit of 512 directory entries. The profile backup excludes this folder.
+Use [`local merge FIRST_PART`](SplitStaging.md) to assemble an existing set. Both clients validate the [GGUF layout](SplitFormat.md), calculate the proposed output hash, then request permission to write a private standalone file. A controlled [integration check](CheckModelAssembly.md) exercises the format and launch path with generated weights.
+
+**The filename records the digest at import.** Listing checks the managed filename, size, file identity, permissions and GGUF header. It does not rehash all weights, prove later integrity or test a launch. A same-size edit to tensor data might leave the listing unchanged. Use [`local verify FILE`](ModelIntegrity.md) to read the entire copy. The launch path checks its full digest before review and again before starting the engine. A valid checksum does not authenticate the publisher. Preserve only models you trust. The listing omits source names and absolute paths. Each profile may hold up to 64 managed files, with a scan limit of 512 directory entries. The profile backup excludes this folder.
 
 ## Offline verification
 
@@ -63,4 +67,6 @@ dotnet test tests/Hermes.Desktop.Tests -c Release --filter FullyQualifiedName~De
 dotnet test tests/Hermes.LocalModels.Tests -c Release --filter FullyQualifiedName~LocalModelCatalog
 dotnet test tests/Hermes.Application.Tests -c Release --filter FullyQualifiedName~ModelStage
 dotnet test tests/Hermes.Cli.Tests -c Release --filter FullyQualifiedName~ModelCatalogCommands
+dotnet test tests/Hermes.LocalModels.Tests -c Release --filter FullyQualifiedName~GgufAssembly
+dotnet test tests/Hermes.Application.Tests -c Release --filter 'FullyQualifiedName~ModelAssembly|FullyQualifiedName~ModelIntegrity'
 ```

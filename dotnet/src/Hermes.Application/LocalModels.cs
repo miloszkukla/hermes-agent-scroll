@@ -150,20 +150,31 @@ public sealed partial class AgentHost
         {
             using var linked = CancellationTokenSource.CreateLinkedTokenSource(token, _localLifetime.Token);
             var ct = linked.Token;
-            using var model = await Task.Run(() => LocalFiles.OpenModel(modelPath, ct), ct).ConfigureAwait(false);
+            using var held = await Task.Run(() => ModelIntegrity.Open(Profile, modelPath, requireStaged: false, ct), ct).ConfigureAwait(false);
+            var model = held.File;
             using var engine = await Task.Run(() => LocalFiles.OpenExecutable(executable, ct), ct).ConfigureAwait(false);
             var info = await Task.Run(() => LocalModelInspector.Inspect(model, contextLength, outputTokens, LocalCapacity.Detect(), ct), ct)
                 .ConfigureAwait(false);
             LocalModelInspector.ValidateLaunch(info);
+            await Task.Run(() => held.VerifyContent(ct), ct).ConfigureAwait(false);
             var request = LocalModelInspector.Review(engine, info);
+            if (held.Digest != null)
+                request = request with { Details = request.Details + "\n\nVerified model SHA-256   " + held.Digest };
+            held.Recheck(ct);
+            Pause.EnsureRunning();
             if (!await approval(request, ct).ConfigureAwait(false)) return null;
             ct.ThrowIfCancellationRequested();
             Pause.EnsureRunning();
+            if (held.Digest != null)
+            {
+                await Task.Run(() => held.VerifyContent(ct), ct).ConfigureAwait(false);
+                Pause.EnsureRunning();
+            }
 
             void Verify(CancellationToken cancellation)
             {
                 engine.Recheck(cancellation);
-                model.Recheck(cancellation);
+                held.Recheck(cancellation);
             }
             var live = LocalCapacity.Detect();
             var fit = LocalCapacity.Estimate(info.Header, live, info.ContextLength);

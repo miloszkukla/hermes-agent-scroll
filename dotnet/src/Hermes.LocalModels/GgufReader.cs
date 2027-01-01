@@ -21,6 +21,11 @@ public static partial class GgufReader
     [GeneratedRegex(@"(?:^|[-_.])mmproj(?:[-_.]|$)", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant | RegexOptions.NonBacktracking)]
     private static partial Regex ProjectorName();
 
+    private static bool MtpName(string leaf) =>
+        leaf.Length > 3 && leaf.StartsWith("mtp", StringComparison.OrdinalIgnoreCase) && leaf[3] is '-' or '_' or '.';
+
+    internal static bool IsCompanionName(string leaf) => ProjectorName().IsMatch(leaf) || MtpName(leaf);
+
     /// <summary>
     /// Read from offset zero. The stream must report the complete file length even when its readable view
     /// is limited to the header. The caller retains ownership and the original position is restored.
@@ -62,12 +67,12 @@ public static partial class GgufReader
     }
 
     private static InvalidDataException SplitFile() =>
-        new("Split GGUF models are unsupported. Choose a complete, single-file model.");
+        new("A split GGUF part cannot be used directly. Merge the full set first or choose a single-file model.");
 
-    private sealed partial class Parser(Stream stream, long length, CancellationToken token)
+    private sealed partial class Parser(Stream stream, long length, CancellationToken token, int headerLimit = MaxHeaderBytes)
     {
         private readonly byte[] _scratch = new byte[16384];
-        private readonly long _limit = Math.Min(MaxHeaderBytes, length);
+        private readonly long _limit = Math.Min(headerLimit, length);
         private int _position;
         private int _elementsLeft = 4 * 1024 * 1024;
         private int _shapeElementsLeft = 65536;

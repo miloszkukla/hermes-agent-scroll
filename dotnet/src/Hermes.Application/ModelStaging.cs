@@ -34,7 +34,7 @@ public sealed partial class AgentHost
     }
 }
 
-internal sealed class ModelStore(string home, Func<string, string> redact, Action authorize, Func<string, long?>? free = null)
+internal sealed partial class ModelStore(string home, Func<string, string> redact, Action authorize, Func<string, long?>? free = null)
 {
     internal const long ReserveBytes = 512L << 20;
     private const long CheckInterval = 16L << 20;
@@ -51,6 +51,7 @@ internal sealed class ModelStore(string home, Func<string, string> redact, Actio
             try
             {
                 using var file = LocalFiles.OpenModel(path, token);
+                file.RequireOwner();
                 if (size != file.Length || !Private(file.Identity)) continue;
                 var info = Inspect(file, null, null, hardware, token);
                 if (info.Header.Role != GgufRole.Model || redact(info.Model) != info.Model) continue;
@@ -90,7 +91,7 @@ internal sealed class ModelStore(string home, Func<string, string> redact, Actio
             Size   {Size(source.Length)} ({source.Length:N0} bytes)
             Free disk space   {Size(space)}   •   keep {Size(ReserveBytes)} free
             Local model ID   {info.Model}
-            CPU estimate   {info.Fit.State} at {info.ContextLength:N0} tokens
+            CPU estimate   {FitLabel(info.Fit.State)} at {info.ContextLength:N0} tokens
             Estimated RAM   {Size(info.Fit.RequiredBytes)}   •   budget   {Size(info.Fit.BudgetBytes)}
 
             The original file stays in place. Hermes copies only this GGUF and never replaces an existing file.
@@ -104,8 +105,15 @@ internal sealed class ModelStore(string home, Func<string, string> redact, Actio
         source.Recheck(token);
         folder.CheckVacant(target, token);
         Available(source.Length);
-        return folder.Publish(target, info.Model, source, digest, PeriodicCheck(copying: true),
-            PeriodicCheck(copying: false), BeforeMove, token);
+        return await folder.PublishAsync(target, info.Model, source.Length, digest, Copy,
+            PeriodicCheck(copying: false), BeforeMove, token).ConfigureAwait(false);
+
+        Task Copy(Stream output)
+        {
+            if (source.ReadDigest(token, output, PeriodicCheck(copying: true)) != digest)
+                throw new IOException("The staged weights do not match the reviewed model.");
+            return Task.CompletedTask;
+        }
 
         void Check()
         {
@@ -153,6 +161,14 @@ internal sealed class ModelStore(string home, Func<string, string> redact, Actio
         if (value.Length > 4096 || value.Any(char.IsControl) || WorkspaceReferences.HasHiddenControls(value) || redact(value) != value)
             throw new ArgumentException("Choose a model file and profile path that can be reviewed without redaction.");
     }
+
+    private static string FitLabel(LocalFitState state) => state switch
+    {
+        LocalFitState.LikelyFits => "Likely fits",
+        LocalFitState.TooLarge => "Exceeds the memory budget",
+        LocalFitState.UnsupportedContext => "Unsupported context",
+        _ => "Unknown fit"
+    };
 
     private static long? FreeSpace(string path)
     {

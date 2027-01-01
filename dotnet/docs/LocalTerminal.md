@@ -2,7 +2,7 @@
 
 Use the [Hermes terminal client](CLI.md) with a GGUF model you already have. For chat, also select a trusted native `llama-server` executable from llama.cpp. Hermes does not download the model or install an engine.
 
-Use [`local catalog`](ModelCatalog.md) to compare seven builds offline. Use `local stage FILE.gguf` for a reviewed copy into this profile or `local list` to find existing copies. Staging is optional.
+Use [`local catalog`](ModelCatalog.md) to compare seven builds offline. Use `local stage FILE.gguf` for a reviewed copy into this profile or `local list` to find existing copies. Staging a standalone model is optional. [Assemble a complete set](TerminalModelAssembly.md) with `local merge FIRST_PART` before launch. The output is a single GGUF. Use `local verify FILE` for a separate [integrity check](ModelIntegrity.md) of any managed copy.
 
 ## Inspect without launching
 

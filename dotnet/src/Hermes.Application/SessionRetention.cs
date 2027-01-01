@@ -274,10 +274,10 @@ public sealed partial class SessionRetention
                 string? identity = null;
                 if (choice == RetentionChoice.On || choice == RetentionChoice.Later && current.Enabled)
                 {
-                    using var owners = RetentionOwners.Open(Profile.Home, [], exclusive: false, token);
-                    if (current.Enabled) owners.RequireKnown(prior!.Owners);
-                    identity = owners.Identity;
-                    owners.Check();
+                    identity = RetentionOwners.Preview(Profile.Home, current.Enabled ? prior!.Owners : null, () =>
+                    {
+                        if (Binding() != binding || Store.ReadRetentionPolicy() != raw) throw new InvalidDataException();
+                    }, token);
                 }
                 string details = choice switch
                 {

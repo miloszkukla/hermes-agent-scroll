@@ -9,6 +9,7 @@ public sealed record LocalCatalogItem(string Id, string DisplayName, string Desc
     string? FitReason, bool Recommendable)
 {
     public bool Standalone => FileCount == 1;
+    public bool RequiresAssembly => FileCount > 1;
 }
 
 public sealed record LocalCatalogReport(LocalHardware Hardware, IReadOnlyList<LocalCatalogItem> Models,
@@ -55,17 +56,17 @@ public static class LocalModelCatalog
         long bytes = files.EnumerateArray().Sum(file => file.GetProperty("size_bytes").GetInt64());
         string filename = Path.GetFileName(files[0].GetProperty("path").GetString()!);
         int training = Number("n_ctx_train");
-        bool standalone = files.GetArrayLength() == 1;
-        var fit = LocalCapacity.CatalogFit(hardware, standalone, bytes, training, Number("n_vocab"),
+        var fit = LocalCapacity.CatalogFit(hardware, bytes, training, Number("n_vocab"),
             Number("full_layers"), Number("swa_layers"), Number("swa_window"), Number("recurrent_layers"),
             Number("per_layer_f16"), entry.TryGetProperty("architecture", out var arch) ? arch.GetString() : null,
             Number("window_compute_bytes"), Number("runtime_overhead_bytes"));
+        string detail = files.GetArrayLength() == 1 ? fit.Detail :
+            $"Assemble all {files.GetArrayLength()} parts first. RAM estimates include the complete set. " + fit.Detail;
         var item = new LocalCatalogItem(Text("id"), Text("display_name"), Text("description"), Text("repo"),
             variant.GetProperty("quant").GetString()!, filename, files.GetArrayLength(), bytes, Extra("mmproj") + Extra("mtp_head"),
             training, entry.TryGetProperty("min_engine", out var engine) ? engine.GetString() : null,
             variant.TryGetProperty("validated", out var tested) && tested.GetBoolean(), fit.State, fit.Context,
-            fit.RequiredBytes, fit.Detail, false, fit.Reason, standalone &&
-            (!entry.TryGetProperty("recommend", out var eligible) || eligible.GetBoolean()));
+            fit.RequiredBytes, detail, false, fit.Reason, !entry.TryGetProperty("recommend", out var eligible) || eligible.GetBoolean());
         return new(item, Number("quality"), entry.TryGetProperty("decode_fraction", out var fraction) ? fraction.GetDouble() : 1);
     }
 }
@@ -76,12 +77,10 @@ public static partial class LocalCapacity
 
     // Price one sequence using the native CPU execution policy. The catalog describes some GPU-only options
     // and companions as well. This host loads all text weights, with f16 KV and no MTP or projector.
-    internal static CatalogEstimate CatalogFit(LocalHardware hardware, bool standalone, long weights, int trained,
+    internal static CatalogEstimate CatalogFit(LocalHardware hardware, long weights, int trained,
         int vocabulary, int full, int sliding, int window, int recurrent, int layerBytes, string? architecture,
         int measuredCompute, int measuredOverhead)
     {
-        if (!standalone)
-            return new(LocalFitState.Unknown, null, null, "Split build. This host requires one standalone GGUF.", "unsupported-split");
         if (trained < MinimumContext || vocabulary <= 0 || full + sliding + recurrent <= 0 || layerBytes <= 0)
             return new(LocalFitState.Unknown, null, null, "The catalog lacks a supported text layout.", "unknown-layout");
         const int floor = 64 * 1024, target = 144 * 1024;

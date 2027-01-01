@@ -29,6 +29,12 @@ public static class LocalModelInspector
         using var stream = model.OpenHeader();
         var header = GgufReader.Read(stream, Path.GetFileName(model.Path), token);
         model.Recheck(token);
+        return Describe(model.Path, header, hardware, contextLength, outputTokens);
+    }
+
+    internal static LocalModelInfo Describe(string modelPath, GgufHeader header, LocalHardware hardware,
+        int? contextLength = null, int? outputTokens = null)
+    {
         int context = contextLength ?? 8192;
         var fit = LocalCapacity.Estimate(header, hardware, context);
         if (contextLength == null && (header.ContextLength < context || fit.SuggestedContext is > 0 and < 8192))
@@ -44,7 +50,7 @@ public static class LocalModelInspector
         var metadata = FormattableString.Invariant($"{header.Architecture}\n{header.Name}\n{header.FileBytes}\n{header.TensorCount}");
         var suffix = Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(metadata)))[..10];
         string alias = architecture.Length > 0 ? $"gguf-{architecture}-{suffix}" : $"gguf-{suffix}";
-        return new(model.Path, alias, header, hardware, fit, context, output);
+        return new(modelPath, alias, header, hardware, fit, context, output);
     }
 
     public static string Size(long? bytes) => bytes == null ? "Unknown" :

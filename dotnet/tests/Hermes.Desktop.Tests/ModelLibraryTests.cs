@@ -29,7 +29,7 @@ public sealed partial class WindowTests
             var catalog = LocalModelCatalog.Read();
             var split = catalog.Models.First(item => !item.Standalone);
             Assert.True(VisibleLabel(library, "CPU text models"));
-            Assert.True(VisibleLabel(library, "Split files unsupported"));
+            Assert.True(VisibleLabel(library, "Assemble first"));
             Assert.True(VisibleLabel(library, "does not download"));
             Assert.DoesNotContain(library.GetVisualDescendants().OfType<Button>(), b => b.Content as string == "Use file");
             Frame(library, "model-catalog");
@@ -38,6 +38,8 @@ public sealed partial class WindowTests
             await UntilAsync(() => VisibleLabel(library, "No matching models"), "The empty filter result was missing.");
             filter.Text = split.Id;
             await UntilAsync(() => VisibleLabel(library, split.DisplayName), "The matching model was missing.");
+            Assert.True(VisibleLabel(library, "Assemble first"));
+            Frame(library, "model-assembly-catalog");
             Click(ButtonNamed(library, "Profile copies"));
             Assert.True(VisibleLabel(library, "0 local copies"));
             Click(library.Cancel);

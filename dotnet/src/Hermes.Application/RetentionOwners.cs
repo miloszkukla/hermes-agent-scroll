@@ -53,6 +53,47 @@ internal sealed class RetentionOwners : IDisposable
 
     private RetentionOwners(string home) => _files = new(home);
 
+    private sealed class RoutineSidecarsChanged : IOException;
+
+    // The routine poller can close its last connection while a fresh preview opens
+    // routines.db. Retry only this sidecar race, before a decision exists. Never
+    // carry over connections, protected IDs or authority from the previous pass.
+    internal static string Preview(string home, string? known, Action revalidate, CancellationToken token)
+    {
+        token.ThrowIfCancellationRequested();
+        var elapsed = Stopwatch.StartNew();
+        var baseline = LedgerIdentity(home);
+        for (int attempt = 0; ; attempt++)
+        {
+            try
+            {
+                using var owners = Open(home, [], exclusive: false, token);
+                if (known != null) owners.RequireKnown(known);
+                if (baseline != owners.Identity) throw new InvalidDataException();
+                owners.Check();
+                return baseline;
+            }
+            catch (RoutineSidecarsChanged) when (attempt < 2 && elapsed.ElapsedMilliseconds < 250)
+            {
+                if (token.WaitHandle.WaitOne(10)) token.ThrowIfCancellationRequested();
+                revalidate();
+                token.ThrowIfCancellationRequested();
+                if (elapsed.ElapsedMilliseconds >= 250 || LedgerIdentity(home) != baseline) throw;
+            }
+        }
+    }
+
+    private static string LedgerIdentity(string home)
+    {
+        using var snapshot = new RetentionOwners(home);
+        foreach (var source in Sources)
+        {
+            string path = snapshot._files.Resolve(source.Name);
+            snapshot._paths.Add(path, snapshot.Stamp(path));
+        }
+        return snapshot.Identity;
+    }
+
     internal static RetentionOwners Open(string home, IReadOnlyList<RetentionCandidate> candidates, bool exclusive,
         CancellationToken token, DateTimeOffset cutoff = default)
     {
@@ -119,8 +160,12 @@ internal sealed class RetentionOwners : IDisposable
             foreach (var pair in before) _paths.Add(pair.Key, null);
             return;
         }
-        if (before[path + "-journal"] != null || before[path + "-shm"] != null && before[path + "-wal"] == null)
+        if (before[path + "-journal"] != null) throw new InvalidDataException();
+        if (before[path + "-shm"] != null && before[path + "-wal"] == null)
+        {
+            if (!exclusive && source.Name == "routines.db") throw new RoutineSidecarsChanged();
             throw new InvalidDataException();
+        }
         var db = new SqliteConnection(new SqliteConnectionStringBuilder
         {
             DataSource = path, Pooling = false, Cache = SqliteCacheMode.Private, DefaultTimeout = 1,
@@ -148,7 +193,11 @@ internal sealed class RetentionOwners : IDisposable
         {
             var current = Stamp(pair.Key);
             if (pair.Value is { } prior && (current?.Number != prior.Number || current?.Device != prior.Device))
+            {
+                if (!exclusive && source.Name == "routines.db" && (pair.Key == path + "-wal" || pair.Key == path + "-shm"))
+                    throw new RoutineSidecarsChanged();
                 throw new InvalidDataException();
+            }
             _paths.Add(pair.Key, current);
         }
 

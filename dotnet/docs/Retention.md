@@ -8,6 +8,8 @@ Automatic deletion starts **off** for each native profile. You can inspect the p
 | Off | Keep your chats and stop low-disk reminders. This cannot recover a previous deletion. |
 | Later | Snooze low-disk reminders for seven days. An enabled deletion policy stays enabled. |
 
+The routines database can briefly change its SQLite sidecar files as the desktop starts. Hermes can retry that initial preview twice if the profile and all principal database files still match. Any rollback journal or replaced database blocks the preview. Neither saving a decision nor deleting chats uses this retry.
+
 Read the full review before confirming. The review applies once, to this profile and the exact choice you inspected. An older review cannot overwrite another client's decision. Opening status, declining a review and saving a choice never delete any chats.
 
 **There is no undo.** Deletion includes the conversation, stored messages, inline attachments, route and usage records. It leaves external workspace files and backups alone. Make a separate backup before relying on automatic deletion. An exported backup does not transfer permission to delete chats.

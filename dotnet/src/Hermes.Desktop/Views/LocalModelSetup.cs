@@ -105,7 +105,7 @@ public sealed partial class MainWindow
     private async Task<LocalModelSession?> SelectLocalModelAsync(AgentHost host)
     {
         bool supported = LocalServerSupport.IsSupported;
-        var sheet = new Sheet("Open a local model", supported ? "Review launch" : null, 690, 696);
+        var sheet = new Sheet("Open a local model", supported ? "Review launch" : null, 760, 696);
         using var lifetime = CancellationTokenSource.CreateLinkedTokenSource(_lifetime.Token);
         var ct = lifetime.Token;
         var model = Ui.Input(null, "Absolute path to a GGUF file");
@@ -130,6 +130,7 @@ public sealed partial class MainWindow
         copy.IsEnabled = false;
         actions.Children.Add(ModelButton("Inspect file", InspectAsync));
         actions.Children.Add(copy);
+        actions.Children.Add(ModelButton("Assemble parts…", AssembleAsync));
         actions.Children.Add(ModelButton("Model library…", LibraryAsync));
         Button ModelButton(string name, Func<Task> run)
         {
@@ -282,6 +283,19 @@ public sealed partial class MainWindow
             try { selected = await ChooseStagedModelAsync(sheet, host, ct); }
             finally { Ready(); }
             if (selected != null && Current()) SelectCopy(selected);
+        }
+
+        async Task AssembleAsync()
+        {
+            string? path = model.Text;
+            SetBusy("Preparing split model assembly…");
+            StagedModel? staged;
+            try { staged = await AssemblePartsAsync(sheet, host, path, () => Current() && model.Text == path, ct); }
+            finally { Ready(); }
+            if (!Current()) return;
+            if (staged == null) status.Text = "Selection unchanged. Completed copies appear in Model library.";
+            else if (model.Text == path) SelectCopy(staged);
+            else status.Text = "The copy is in your model library. Your new selection is unchanged.";
         }
 
         async Task CopyAsync()

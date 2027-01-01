@@ -18,12 +18,21 @@ public sealed class ModelCatalogCommandsTests
         Assert.Empty(result.Error);
         var items = result.Json.GetProperty("models").EnumerateArray().ToArray();
         Assert.Equal(7, items.Length);
-        Assert.Equal(3, items.Count(item => item.GetProperty("fitReason").GetString() == "unsupported-split"));
+        Assert.Equal(3, items.Count(item => item.GetProperty("requiresAssembly").GetBoolean()));
+        foreach (var item in items)
+        {
+            bool split = item.GetProperty("fileCount").GetInt32() > 1;
+            Assert.Equal(split, item.GetProperty("requiresAssembly").GetBoolean());
+            Assert.Equal(!split, item.GetProperty("standalone").GetBoolean());
+            Assert.NotEqual("unsupported-split", item.GetProperty("fitReason").GetString());
+        }
         Assert.InRange(items.Count(item => item.GetProperty("recommended").GetBoolean()), 0, 1);
         Assert.False(Directory.Exists(root));
         var text = await fixture.Ok("local", "catalog");
         Assert.Contains("CPU text only", text.Out);
-        Assert.Contains("Unsupported split build", text.Out);
+        Assert.Equal(3, text.Out.Split("parts, assemble first").Length - 1);
+        Assert.DoesNotContain("Unsupported split build", text.Out);
+        Assert.Contains("local merge FIRST_PART", text.Out);
         Assert.Contains("No model is downloaded", text.Out);
         Assert.Empty(fixture.Requests);
     }

@@ -39,7 +39,7 @@ public static partial class GgufReader
                 return GgufRole.Projector;
             // A standalone inspection has no sibling directory to disambiguate mtp-* filenames.
             if (_type is "mtp" or "mtp_head" || _architecture.EndsWith("_mtp", StringComparison.Ordinal) ||
-                leaf.StartsWith("mtp", StringComparison.OrdinalIgnoreCase) && leaf[3] is '-' or '_' or '.')
+                MtpName(leaf))
                 return GgufRole.MtpHead;
             return GgufRole.Model;
         }

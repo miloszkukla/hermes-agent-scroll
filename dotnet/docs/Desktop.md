@@ -53,6 +53,8 @@ Type `/local` in a chat on this device or choose **Settings → Model → Open a
 
 Choose [**Model library…**](ModelCatalog.md#in-the-desktop-app) to compare seven builds against your machine’s memory or reopen a profile copy. Use **Copy to profile…** to review and save a file for later. Copying does not start a server.
 
+For a numbered set, select [**Assemble parts…**](DesktopModelAssembly.md) and choose the first file. Scroll through the paths and hashes before approving the new profile copy. In **Model library… → Profile copies**, **Verify copy** checks the entire file. A launch checks that digest again before approval.
+
 ![Desktop inspection of a synthetic GGUF model](images/gguf-inspection.png)
 
 On Linux, choose a trusted `llama-server` executable and select **Review launch**. Check the paths, executable digest, token limits and memory estimate. **Launch once** runs the selected program with your user permissions. A successful authenticated test generation opens a separate chat. A cancel or a failed check leaves your draft in its original conversation.

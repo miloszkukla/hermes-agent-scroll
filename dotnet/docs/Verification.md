@@ -4,19 +4,19 @@ The source target was [Hermes Agent on main at 3adeaf6](https://github.com/milos
 
 ## Release results
 
-The clean Linux x64 build used .NET SDK 11.0.101, runtime 11.0.1 and Avalonia 12.1.6. Restore and compilation ran with warnings treated as errors. All **9,678 tests** passed in **28 test projects**, including both optional gateway checks. There were no skipped tests or build warnings. Counts come from the individual Release TRX reports. Each data-driven case counts as one test.
+The clean Linux x64 build used .NET SDK 11.0.101, runtime 11.0.1 and Avalonia 12.1.6. Restore and compilation ran with warnings treated as errors. All **9,840 tests** passed in **28 test projects**, including both optional gateway checks. There were no skipped tests or build warnings. Counts come from the individual Release TRX reports. Each data-driven case counts as one test.
 
 | Test area | Passed | Test area | Passed | Test area | Passed |
 | --- | ---: | --- | ---: | --- | ---: |
 | A2A | 54 | History | 94 | Server | 212 |
-| Application | 2073 | Images | 82 | SessionServer | 174 |
+| Application | 2161 | Images | 82 | SessionServer | 174 |
 | Audio | 19 | Learning | 119 | SkillHub | 65 |
-| Backup | 142 | LocalModels | 148 | Speech | 77 |
+| Backup | 142 | LocalModels | 172 | Speech | 77 |
 | Board | 25 | Mcp | 56 | Starmap | 31 |
-| Cli | 1294 | Messaging | 481 | Storage | 569 |
+| Cli | 1332 | Messaging | 481 | Storage | 569 |
 | Code | 55 | Migration | 124 | Tools | 1116 |
 | Context | 150 | Portal | 124 | Web | 176 |
-| Desktop | 719 | Routines | 298 |  |  |
+| Desktop | 731 | Routines | 298 |  |  |
 | Gateway | 620 | Runtime | 581 |  |  |
 
 ## Reproduce from source
@@ -166,6 +166,14 @@ XAML_MCP=1 dotnet run --project src/Hermes.Desktop -- --home /path/to/disposable
 - **Chat markings** — Checked reactions on identical text in different panes, a competing update, message removal and restart. Checked project color inheritance, competing selections, clearing and restoration. Compared ordinary prompts and backups to make sure they omit these local annotations.
 - **Finding a model** — Filtered a 1,201-entry test catalog. Checked an offline manual ID, hidden and starred entries, restored visibility, modified routes, stale settings and narrow windows. Selecting an ID still required a separate model review.
 - **Command reference** — Compared the pinned registry with private, connected and local-model help. Six attended terminal lookups on a disposable profile exercised topics, aliases and migration hints. Checked filter changes, active chats, shortcut collisions and draft preservation in Avalonia.
+
+### Offline GGUF assembly and integrity
+
+- **Reference comparison** — Used the [assembly check](CheckModelAssembly.md) with the pinned Linux CPU tools from llama.cpp b12969. The script generated a 115,744-byte model. Four ordinary parts and five parts with a metadata-only first file produced the same standalone bytes. The independent reader compared all 23 retained metadata entries, 12 tensor descriptors and their payloads. Both fresh launches returned `OK`, stopped, then refused a one-byte tensor change before showing launch approval.
+- **Running desktop** — Assembled the five-part set in a Linux desktop window, checked mode 0600 and compared the whole result to the original. A one-byte change failed both **Verify copy** and **Review launch**. Restoring it enabled a separate review. The live CPU server answered `Hello` with `OK`. The ordinary provider received no traffic. The server process exited with the app.
+- **Terminal and storage** — Used an attended PTY with disposable profiles. Redirected streams, stale input, pasted challenges, `--yes` and changed sources did not approve assembly. Ctrl+C returned 130. A same-name file in the working directory could not redirect verification. Tests also cover overlapping publishers, stale file and folder identities, malformed parts, shutdown during review and the 32-part limit. Windows and macOS ownership code was compiled only.
+
+- **Retention review at startup** — Reproduced a non-exclusive SQLite preview race in disposable profiles. Repeated the desktop interaction 320 times after the correction. Checked that refusal still applies to a changed principal file, rollback journal, stale decision and cancellation. The exclusive save and maintenance checks remain separate.
 
 ## Package checks and limits
 

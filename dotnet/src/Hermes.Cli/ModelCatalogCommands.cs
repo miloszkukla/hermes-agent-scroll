@@ -61,11 +61,12 @@ public sealed partial class CliApplication
         {
             string fit = item.Context is { } context
                 ? $"{item.State}   {context:N0} tokens   {Size(item.RequiredBytes)} RAM"
-                : "Unsupported split build";
+                : "CPU fit unknown";
+            string parts = item.RequiresAssembly ? $"   •   {item.FileCount} parts, assemble first" : "";
             string engine = item.MinimumEngine == null ? "" : $"   •   upstream engine {item.MinimumEngine}+";
-            lines.Add($"{item.DisplayName}   {item.Quant}   {Size(item.ModelBytes)}   •   {fit}{engine}");
+            lines.Add($"{item.DisplayName}   {item.Quant}   {Size(item.ModelBytes)}{parts}   •   {fit}{engine}");
         }
-        lines.Add("Advisory estimates only. Inspect an existing standalone GGUF before launch. No model is downloaded.");
+        lines.Add("Estimates cover all parts. Use local merge FIRST_PART to review assembly. No model is downloaded or started.");
         return Print(catalog, string.Join('\n', lines));
     }
 }

@@ -17,6 +17,39 @@ public static class GgufFixture
     internal sealed record Tensor(string Name, uint Type, ulong[] Dimensions, ulong Offset = 0);
     internal sealed record Custom(uint Type, Action<BinaryWriter> Write);
 
+    private static (string Key, object Value)[] SplitMetadata =>
+    [
+        ("general.architecture", "llama"), ("general.name", "Synthetic split"),
+        ("llama.context_length", 4096), ("llama.block_count", 4), ("llama.embedding_length", 512),
+        ("llama.attention.head_count", 8), ("llama.attention.head_count_kv", 2)
+    ];
+
+    /// <summary>Two synthetic weight shards with an optional extra metadata-only part at the front.</summary>
+    public static byte[][] Split(bool metadataOnlyFirst = false)
+    {
+        ushort count = metadataOnlyFirst ? (ushort)3 : (ushort)2;
+        var result = new byte[count][];
+        for (ushort part = 0; part < count; part++)
+        {
+            int tensor = part - (metadataOnlyFirst ? 1 : 0);
+            (string, object)[] metadata = part == 0 ? SplitMetadata : [];
+            result[part] = Build([..metadata, ("split.no", part), ("split.tensors.count", 2), ("split.count", count)],
+                tensor < 0 ? [] : [new(tensor == 0 ? "token_embd.weight" : "output.weight", 0, [16])],
+                dataBytes: tensor < 0 ? 0 : 64);
+            if (tensor >= 0) result[part].AsSpan(^64).Fill((byte)(tensor + 1));
+        }
+        return result;
+    }
+
+    public static byte[] Combined()
+    {
+        byte[] result = Build(SplitMetadata, [new("token_embd.weight", 0, [16]), new("output.weight", 0, [16], 64)],
+            dataBytes: 128);
+        result.AsSpan(^128..^64).Fill(1);
+        result.AsSpan(^64).Fill(2);
+        return result;
+    }
+
     internal static byte[] Build((string Key, object Value)[] metadata, Tensor[]? tensors = null,
         int version = 3, int alignment = 32, int dataBytes = 64)
     {

@@ -20,7 +20,7 @@ Linux needs a graphical session for Avalonia, X11 or XWayland and the usual syst
 2. Select **Chat only** for a conversation without agent tools, or select **Project** and a permission mode to work with files. Review each proposed operation. A local shell command can use your user account’s filesystem and network privileges.
 3. Enter a message and press **Enter**. Try **Ctrl+K** for actions or type `/` to discover commands. For previous work, choose **Import a profile** or **Connect to Hermes**.
 
-Already have a GGUF file? Type `/local` to [compare builds, keep a private copy](docs/ModelCatalog.md) or [inspect its size and memory requirements](docs/Desktop.md#local-gguf-files). On Linux you can also review a trusted `llama-server` executable and launch a private text chat. The [terminal instructions](docs/LocalTerminal.md) cover the same workflow.
+Already have GGUF files? Type `/local` to [compare builds, keep a private copy](docs/ModelCatalog.md), [assemble a split set](docs/DesktopModelAssembly.md) or [inspect size and memory requirements](docs/Desktop.md#local-gguf-files). On Linux you can also review a trusted `llama-server` executable and launch a private text chat. The [terminal instructions](docs/LocalTerminal.md) cover the same workflow.
 
 For terminal use, replace `MODEL_ID` with an installed model. The commands below assume a Linux package and an existing Ollama server.
 

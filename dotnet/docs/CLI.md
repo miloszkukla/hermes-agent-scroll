@@ -10,7 +10,7 @@ dotnet publish src/Hermes.Cli -c Release -o ./publish/cli
 
 Examples below use `hermes-dotnet`. Substitute the published path, `hermes-dotnet.exe` on Windows, or `dotnet run --project src/Hermes.Cli --`. For scripts, use the published command so SDK build messages stay out of JSON output.
 
-[`local catalog`, `local list` and `local stage`](ModelCatalog.md) compare published builds, list profile copies and import an existing file offline. Use [`local inspect` and `local chat`](LocalTerminal.md) for a GGUF file and a trusted local `llama-server` executable. This separate text-only chat leaves file references literal and disables provider fallback.
+[`local catalog`, `local list` and `local stage`](ModelCatalog.md) compare published builds, list profile copies and import an existing file offline. [`local merge FIRST_PART` and `local verify FILE`](TerminalModelAssembly.md) assemble numbered sets and verify profile copies. Use [`local inspect` and `local chat`](LocalTerminal.md) for a GGUF file and a trusted local `llama-server` executable. This separate text-only chat leaves file references literal and disables provider fallback.
 
 ## Open Hermes Desktop
 

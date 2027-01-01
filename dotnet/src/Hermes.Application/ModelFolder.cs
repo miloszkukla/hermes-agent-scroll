@@ -7,7 +7,7 @@ using static Hermes.Tools.FileAccessPolicy;
 namespace Hermes.Application;
 
 /// <summary>Pin one profile's storage chain through approval, copying and exclusive publication.</summary>
-internal sealed class ModelFolder : IDisposable
+internal sealed partial class ModelFolder : IDisposable
 {
     private sealed record Pin(string Path, FileStamp Stamp, SafeFileHandle Handle);
     private readonly List<Pin> _pins = [];
@@ -64,13 +64,30 @@ internal sealed class ModelFolder : IDisposable
         {
             if (Exists(_folder)) throw new IOException(Changed);
         }
-        else if (!OperatingSystem.IsWindows() && (File.GetUnixFileMode(Current.Handle) & (UnixFileMode)0xfff) !=
-                 (UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute))
-            throw new UnauthorizedAccessException("Use an owner-only models directory with permission 0700.");
+        else
+        {
+            LocalFiles.RequireOwner(Current.Handle, Current.Path);
+            if (!OperatingSystem.IsWindows() && (File.GetUnixFileMode(Current.Handle) & (UnixFileMode)0xfff) !=
+                (UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute))
+                throw new UnauthorizedAccessException("Use an owner-only models directory with permission 0700.");
+        }
     }
 
     internal string Target(string digest, long bytes) =>
         Path.Join(_folder, FormattableString.Invariant($"model-{digest}-{bytes}.gguf"));
+
+    internal static bool TryManagedName(string name, out string digest, out long size)
+    {
+        digest = "";
+        size = 0;
+        if (name.Length is < 77 or > 89 || !name.StartsWith("model-", StringComparison.Ordinal) ||
+            name[70] != '-' || !name.EndsWith(".gguf", StringComparison.Ordinal) ||
+            !name[6..70].All(char.IsAsciiHexDigitLower) || name[71] == '0' ||
+            !long.TryParse(name.AsSpan(71..^5), NumberStyles.None, CultureInfo.InvariantCulture, out size) ||
+            size is <= 0 or > GgufReader.MaxFileBytes) return false;
+        digest = name[6..70];
+        return true;
+    }
 
     internal IReadOnlyList<(string Path, long Size)> Candidates(CancellationToken token)
     {
@@ -84,11 +101,7 @@ internal sealed class ModelFolder : IDisposable
                 token.ThrowIfCancellationRequested();
                 if (++scanned > 512) throw new IOException("Too many entries in the profile’s models directory.");
                 string name = Path.GetFileName(path);
-                if (name.Length is < 77 or > 89 || !name.StartsWith("model-", StringComparison.Ordinal) ||
-                    name[70] != '-' || !name.EndsWith(".gguf", StringComparison.Ordinal) ||
-                    !name[6..70].All(char.IsAsciiHexDigitLower) ||
-                    !long.TryParse(name.AsSpan(71..^5), NumberStyles.None, CultureInfo.InvariantCulture, out long size) ||
-                    size is <= 0 or > GgufReader.MaxFileBytes || path != Target(name[6..70], size))
+                if (!TryManagedName(name, out string digest, out long size) || path != Target(digest, size))
                     continue;
                 if (rows.Count >= ModelLimit) throw new IOException("There are more than 64 managed GGUF files.");
                 rows.Add((path, size));
@@ -105,8 +118,9 @@ internal sealed class ModelFolder : IDisposable
         if (Exists(target)) throw new IOException("Refusing to overwrite an existing model.");
     }
 
-    internal StagedModel Publish(string target, string model, LocalFile source, string digest,
-        Action<long> copying, Action<long> verifying, Action authorize, CancellationToken token)
+    internal async Task<StagedModel> PublishAsync(string target, string model, long length, string digest,
+        Func<Stream, Task> write, Action<long> verifying, Action authorize, CancellationToken token,
+        Action<Stream>? inspect = null)
     {
         Verify();
         if (Current.Path != _folder)
@@ -126,20 +140,27 @@ internal sealed class ModelFolder : IDisposable
         {
             Verify();
             CheckPlanHandle(output.SafeFileHandle, Stamp(path));
-            if (source.ReadDigest(token, output, copying) != digest)
-                throw new IOException("The staged weights do not match the reviewed model.");
+            LocalFiles.RequireOwner(output.SafeFileHandle);
+            await write(output).ConfigureAwait(false);
+            token.ThrowIfCancellationRequested();
             output.Flush(flushToDisk: true);
             var expected = LocalFiles.Inspect(output.SafeFileHandle);
-            if (expected.Length != source.Length || !ModelStore.Private(expected)) throw new IOException(Changed);
+            if (expected.Length != length || !ModelStore.Private(expected)) throw new IOException(Changed);
             Verify();
             // The Unix handle was opened write-only. Read back through a separately checked, non-following handle.
             using var read = OperatingSystem.IsWindows() ? null : LocalFiles.Acquire(path, executable: false);
             var handle = read ?? output.SafeFileHandle;
             if (LocalFiles.Inspect(handle) != expected ||
-                LocalFiles.Digest(handle, source.Length, token, check: verifying) != digest)
+                LocalFiles.Digest(handle, length, token, check: verifying) != digest)
                 throw new IOException("The private copy failed its integrity check.");
+            if (inspect != null)
+            {
+                using var contents = LocalFile.OpenData(handle, length);
+                inspect(contents);
+            }
             CheckVacant(target, token);
             authorize();
+            LocalFiles.RequireOwner(output.SafeFileHandle);
             Verify();
             CheckPlanHandle(output.SafeFileHandle, Stamp(path));
             if (LocalFiles.Inspect(output.SafeFileHandle) != expected) throw new IOException(Changed);
@@ -150,7 +171,7 @@ internal sealed class ModelFolder : IDisposable
             published = true;
             Verify();
             CheckPlanHandle(output.SafeFileHandle, Stamp(target));
-            return new(model, target, source.Length, expected.LastWriteTimeUtc);
+            return new(model, target, length, expected.LastWriteTimeUtc);
         }
         finally
         {

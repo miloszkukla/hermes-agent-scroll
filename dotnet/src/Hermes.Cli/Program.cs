@@ -325,6 +325,8 @@ public sealed partial class CliApplication(
         model [ID|pick] | models | doctor            Choose, discover or inspect the current route
         local catalog [--json]                  Compare the offline GGUF catalog and native CPU fits
         local stage FILE.gguf                   Review and copy an existing standalone model
+        local merge FIRST_PART                  Review all local GGUF parts and assemble a private copy
+        local verify FILE.gguf [--json]         Check one staged profile copy against its SHA-256
         local list [--json]                     List staged files in this private profile
         local inspect FILE.gguf [--json]         Inspect GGUF metadata and estimated CPU memory
         local chat FILE.gguf --executable PATH   Approve a private chat with a trusted llama-server
