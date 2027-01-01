@@ -24,7 +24,7 @@ public sealed partial class MainWindow
     {
         var line = command.AsSpan().TrimStart();
         return Matches(line, "/browser") || Matches(line, "/pause") || Matches(line, "/stop") ||
-            Matches(line, "/help") || Matches(line, "/profile") || Matches(line, "/context") ||
+            CommandHelp.IsHelp(line) || Matches(line, "/profile") || Matches(line, "/context") ||
             Matches(line, "/ctx") || Matches(line, "/usage") || Matches(line, "/status") ||
             Matches(line, "/agents") || Matches(line, "/tasks") || Matches(line, "/debug") ||
             Matches(line, "/version") || Matches(line, "/new") || Matches(line, "/resume");

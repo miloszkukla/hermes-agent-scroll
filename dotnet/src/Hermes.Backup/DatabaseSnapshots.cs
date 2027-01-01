@@ -172,12 +172,12 @@ public static partial class ProfileBackup
         static Dictionary<string, string> Schema(SqliteTransaction tx)
         {
             using var command = Query(tx, """
-                SELECT name, sql FROM sqlite_schema WHERE sql IS NOT NULL AND name NOT GLOB 'sqlite_*' LIMIT 128
+                SELECT name, sql FROM sqlite_schema WHERE sql IS NOT NULL AND name NOT GLOB 'sqlite_*' LIMIT 193
                 """);
             using var rows = command.ExecuteReader();
             var objects = new Dictionary<string, string>(StringComparer.Ordinal);
             while (rows.Read())
-                if (objects.Count >= 127 || !objects.TryAdd(rows.GetString(0), rows.GetString(1)))
+                if (objects.Count >= 192 || !objects.TryAdd(rows.GetString(0), rows.GetString(1)))
                     throw new InvalidDataException("Unexpected database schema.");
             return objects;
         }
@@ -198,6 +198,9 @@ public static partial class ProfileBackup
             if (restoring && actual.ContainsKey("file_recovery") &&
                 Number(source, "SELECT EXISTS(SELECT 1 FROM file_recovery)") != 0)
                 throw new InvalidDataException("A portable database cannot contain retained file versions.");
+            if (restoring && actual.ContainsKey("reply_quotes") &&
+                Number(source, "SELECT EXISTS(SELECT 1 FROM reply_quotes)") != 0)
+                throw new InvalidDataException("A portable database cannot contain private reply excerpts.");
             if (TransferTables.Any(actual.ContainsKey) && !TransferTables.All(actual.ContainsKey))
                 throw new InvalidDataException("The selected conversation database has an incomplete messaging transfer schema.");
             if (restoring)

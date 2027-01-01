@@ -10,7 +10,8 @@
   <Window.Resources>
     <DataTemplate x:Key="ChatRow" x:DataType="vm:ChatRow">
       <Grid ColumnDefinitions="*,32" Margin="0,1">
-        <Button Classes="row" Classes.selected="{Binding Active}" Click="OpenRow" ToolTip.Tip="{Binding Title}">
+        <Button Classes="row" Classes.selected="{Binding Active}" Click="OpenRow" ToolTip.Tip="{Binding Tooltip}"
+                AutomationProperties.Name="{Binding AccessibleName}">
           <Grid ColumnDefinitions="12,*,Auto" RowDefinitions="Auto,Auto,Auto,Auto" ColumnSpacing="6">
             <Ellipse Fill="{DynamicResource Dim}" Width="5" Height="5" HorizontalAlignment="Left"
                      VerticalAlignment="Center" IsVisible="{Binding !Running}"/>
@@ -30,6 +31,9 @@
                        Text="{Binding Snippet}" IsVisible="{Binding HasSnippet}" TextTrimming="CharacterEllipsis"/>
           </Grid>
         </Button>
+        <Border Width="5" Height="16" Margin="2,0,0,0" CornerRadius="2" IsHitTestVisible="False"
+                HorizontalAlignment="Left" VerticalAlignment="Center" BorderBrush="{DynamicResource Dim}"
+                BorderThickness="0.5" Background="{Binding ColorBrush}" IsVisible="{Binding HasColor}"/>
         <Button Classes="compact" Grid.Column="1" Click="RowMenu" AutomationProperties.Name="Chat actions" ToolTip.Tip="Chat actions">
           <ic:SymbolIcon Symbol="MoreHorizontal" FontSize="16"/>
         </Button>
@@ -57,6 +61,7 @@
           </Button>
         </Grid>
         <StackPanel Grid.Column="2" Orientation="Horizontal" Spacing="4" VerticalAlignment="Center">
+          <ContentControl x:Name="RequestCenter" IsVisible="False" VerticalAlignment="Center"/>
           <Button Classes="compact" x:Name="DiskReminder" Click="ReviewRetention" IsVisible="False"
                   AutomationProperties.Name="Low disk space. Review chat retention" ToolTip.Tip="Review chat retention">
             <TextBlock Text="Low disk space"/>

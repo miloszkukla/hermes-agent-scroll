@@ -1,6 +1,6 @@
 # Favorite models in the desktop app
 
-Open the **model selector** in an idle private chat, or enter `/model`. Choose **Favorites** next to the model ID. The picker starts with the IDs you starred on this provider, followed by the ID in the form and the profile default. Each ID appears once.
+Open the **model selector** in an idle private chat, or enter `/model`. Choose **Favorites** next to the model ID. The picker puts the IDs you starred on this provider first. It also shows the ID in the form, the profile default and your saved manual IDs. Use [model filters](ModelVisibility.md) to choose which catalog entries appear. Each ID appears once.
 
 ![Filtering starred models in a private chat](images/favorites-list.png)
 

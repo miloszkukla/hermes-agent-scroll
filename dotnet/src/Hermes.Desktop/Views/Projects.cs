@@ -1,9 +1,11 @@
 using Avalonia;
+using Avalonia.Automation;
 using Avalonia.Controls;
 using Avalonia.Interactivity;
 using Avalonia.Layout;
 using Avalonia.Media;
 using Avalonia.Platform.Storage;
+using Hermes.Desktop.ViewModels;
 using Hermes.Storage;
 
 namespace Hermes.Desktop.Views;
@@ -30,6 +32,7 @@ public sealed partial class MainWindow
         string? browse = null;
         string? folder = null;
         IReadOnlyList<ProjectInfo> projects = [];
+        IReadOnlyDictionary<string, ColorReview> colors = new Dictionary<string, ColorReview>();
         clear.Click += (_, _) => { try { ChangeDefault(null); } catch (Exception ex) { sheet.Fail(ex); } };
         newProject.Click += async (_, _) => { try { await EditInfoAsync(null); } catch (Exception ex) { sheet.Fail(ex); } };
         back.Click += (_, _) => RenderLibrary();
@@ -61,11 +64,22 @@ public sealed partial class MainWindow
         void Refresh()
         {
             projects = store.ListProjects(true);
+            colors = store.ProjectColors();
             var path = host.Settings.Workspace;
             defaultFolder.Text = path == null ? "New chats start without a project." : "Default folder   ·   " + path;
             clear.IsVisible = path != null;
             if (selected != null && projects.FirstOrDefault(p => p.Id == selected) is { } project) RenderDetail(project);
             else RenderLibrary();
+        }
+
+        Control ProjectName(ProjectInfo project)
+        {
+            var name = Ui.Label(project.Name, "section");
+            if (colors.GetValueOrDefault(project.Id)?.Choice is not { } color) return name;
+            var tint = new ChatTint(color, true);
+            ToolTip.SetTip(name, tint.Description);
+            AutomationProperties.SetName(name, project.Name + " · " + tint.Description);
+            return Ui.Columns(ColorMark(tint), name, "Auto,*");
         }
 
         void RenderLibrary()
@@ -84,7 +98,7 @@ public sealed partial class MainWindow
                 var info = new StackPanel { Spacing = 5 };
                 info.Children.Add(Ui.Label((project.Archived ? "ARCHIVED   ·   " : "") +
                     $"{count} {(count == 1 ? "FOLDER" : "FOLDERS")}   ·   {project.Slug}", "signal"));
-                info.Children.Add(Ui.Label(project.Name, "section"));
+                info.Children.Add(ProjectName(project));
                 if (project.Description.Length != 0)
                     info.Children.Add(new TextBlock
                     {
@@ -109,7 +123,7 @@ public sealed partial class MainWindow
             body.Children.Clear();
             var info = new StackPanel { Spacing = 4 };
             info.Children.Add(Ui.Label((project.Archived ? "ARCHIVED   ·   " : "") + project.Slug, "signal"));
-            info.Children.Add(Ui.Label(project.Name, "section"));
+            info.Children.Add(ProjectName(project));
             if (project.Description.Length != 0) info.Children.Add(Ui.Label(project.Description, "muted"));
             var rename = ActionAsync("Rename", () => EditInfoAsync(project));
             var archive = ActionButton(project.Archived ? "Restore project" : "Archive project", () =>
@@ -121,7 +135,14 @@ public sealed partial class MainWindow
             body.Children.Add(Ui.Columns(info, Ui.Row(rename, archive), "*,Auto"));
             var heading = Ui.Label("Folders", "section");
             heading.VerticalAlignment = VerticalAlignment.Center;
-            body.Children.Add(Ui.Columns(heading, ActionAsync("Add folder", () => EditFolderAsync(project), "primary"), "*,Auto"));
+            var color = ActionAsync("Project color", async () =>
+            {
+                if (!store.ProjectColors().TryGetValue(project.Id, out var review) ||
+                    review.CreatedAt != project.CreatedAt || review.Archived != project.Archived)
+                    throw new InvalidOperationException("The project changed. Reopen Projects.");
+                if (await EditColorAsync(sheet, host, review, project.Name)) Refresh();
+            });
+            body.Children.Add(Ui.Columns(heading, Ui.Row(color, ActionAsync("Add folder", () => EditFolderAsync(project), "primary")), "*,Auto"));
             if (project.Folders.Count == 0) body.Children.Add(Ui.Label("Add a folder to start a chat here.", "muted"));
             foreach (var member in project.Folders)
             {

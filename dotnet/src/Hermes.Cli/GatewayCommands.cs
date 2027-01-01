@@ -306,6 +306,7 @@ public sealed partial class CliApplication
                     output.WriteLine(WorkerCommand.Usage);
                     output.WriteLine(SideUsage);
                     output.WriteLine(TerminalCatalog.Help);
+                    output.WriteLine("Use /help 1 to page through connected commands without contacting the owner.");
                     text = null;
                     continue;
                 }

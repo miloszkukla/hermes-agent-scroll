@@ -75,7 +75,7 @@ public sealed partial class MainWindow
         else
         {
             var host = _host;
-            if (!_open.TryGetValue(id, out var chat) || !chat.Busy && !chat.Submitting && !chat.DraftConflict)
+            if (!_open.TryGetValue(id, out var chat) || !chat.Busy && !chat.Submitting && !chat.DraftConflict && !chat.HasReplyTarget)
             {
                 var old = chat;
                 var snapshot = await Task.Run(() => host.Store.HistoryPage(id, token: _lifetime.Token) ??
@@ -104,14 +104,16 @@ public sealed partial class MainWindow
             Select(chat);
             Remember(id);
         }
-        // Keep in-flight conversations and pending attachments alive while inactive. Reopen
+        // Keep in-flight conversations, pending quotes and attachments alive while inactive. Reopen
         // regular local histories from SQLite so CLI changes are visible after navigation.
         foreach (var pair in _open.ToArray())
-            if (pair.Key != id && pair.Value != OtherPane?.DataContext && !pair.Value.Remote && !pair.Value.Busy && !pair.Value.Submitting && !pair.Value.DraftConflict && pair.Value.Files.Count == 0)
+            if (pair.Key != id && pair.Value != OtherPane?.DataContext && !pair.Value.Remote && !pair.Value.Busy && !pair.Value.Submitting &&
+                !pair.Value.DraftConflict && !pair.Value.HasReplyTarget && pair.Value.Files.Count == 0)
             {
                 pair.Value.Browser = null;
                 _open.Remove(pair.Key);
             }
+        await LoadRepliesAsync(_current);
         await RefreshAsync();
     }
 
@@ -122,6 +124,11 @@ public sealed partial class MainWindow
     {
         var chat = _current;
         if (chat.BrowsingInput) return;
+        if (chat.ReplyTarget is { } reply)
+        {
+            await SendReplyAsync(chat, reply, payload == null && direct && expandReferences);
+            return;
+        }
         if ((payload != null || !direct || !expandReferences) && FileRecoveryCommand.Matches(payload ?? chat.Draft))
         {
             chat.Warning = FileRecoveryCommand.Hint;
@@ -181,6 +188,11 @@ public sealed partial class MainWindow
         }
         if (chat.RoomId is { } roomId)
         {
+            if (payload == null && CommandHelp.Retired(text))
+            {
+                await GuideCommandAsync(chat, text, fromDraft: true);
+                return;
+            }
             await SendGroupAsync(_rooms[roomId], text);
             return;
         }
@@ -282,16 +294,18 @@ public sealed partial class MainWindow
         QueueClaim? queued, Preferences? settings, CancellationToken token, SessionGoal? goal = null, int? additionalTurns = null,
         SessionLoop? loop = null, ReviewedWorkspaceInput? workspaceInput = null, LiveReplyShare? share = null,
         FastSelection? fast = null, BrowserConnection? browser = null, ReasoningSelection? reasoning = null,
-        RecalledInput? recall = null)
+        RecalledInput? recall = null, ReplySelection? reply = null)
     {
         var host = _host;
         var id = chat.Id!;
         var local = chat.LocalModel;
-        using var steering = local == null && goal == null && loop == null && browser == null && recall == null ? new TurnSteering() : null;
+        using var steering = local == null && goal == null && loop == null && browser == null && recall == null && reply == null ? new TurnSteering() : null;
         chat.Steering = steering;
         var busy = steering != null && share == null && BusyMode(chat) is not BusyInputMode.Default and var mode
             ? new BusyInputTurn(steering, mode) : null;
         chat.BusyInput = busy;
+        using var physical = CancellationTokenSource.CreateLinkedTokenSource(token);
+        var owner = new RequestOwner(host, chat, id, chat.Turn, physical.Token, ForegroundOnly: browser != null);
         Task<T> Prompt<T>(Func<Task<T>> prompt) => busy == null ? prompt() : busy.PromptAsync(prompt);
         chat.Activity = loop != null ? "Review loop…" : goal == null ? "Thinking…" : "Review goal…";
         chat.ShowLatest();
@@ -349,9 +363,11 @@ public sealed partial class MainWindow
                     if (chat.Progress.WouldShow(message.ToolName, previousTool)) hidden++;
                     previousTool = message.ToolName;
                 }
+                var attaching = reply != null && message.Role == "user" && !accepted;
                 if (message.Role == "user" && !accepted)
                 {
                     accepted = true;
+                    if (reply != null && chat.ReplyTarget == reply) chat.ReplyTarget = null;
                     chat.ClearInputHistory(submitted: true);
                     chat.CanSteer = steering != null;
                     if (queued != null && chat.QueuePermit is { } permit && permit.Ids.FirstOrDefault() == queued.InputId)
@@ -378,6 +394,9 @@ public sealed partial class MainWindow
                 // A committed assistant message contains every delta received so far.
                 textBuffer.Clear();
                 chat.Commit(message);
+                if (attaching && reply != null && message.Sequence > 0 &&
+                    chat.Items.LastOrDefault() is { } current && current.Source == message)
+                    current.ShowReply(new ReplyQuote(reply.SourceSequence, reply.Author, reply.Excerpt));
             }
             if (textBuffer.Length != 0) chat.Stream(textBuffer.ToString());
             ViewFor(chat)?.Follow();
@@ -397,17 +416,18 @@ public sealed partial class MainWindow
         try
         {
             var callbacks = new TurnCallbacks(pending.Enqueue, pending.Enqueue,
-                (request, token) => Prompt(() => ApproveAsync(chat, request, token)),
-                (question, token) => Prompt(() => AskAsync(chat, question, token)), pending.Enqueue,
+                (request, token) => Prompt(() => ApproveAsync(chat, request, token, owner)),
+                (question, token) => Prompt(() => AskAsync(chat, question, token, owner)), pending.Enqueue,
                 message => Dispatcher.UIThread.Post(() => chat.Warning = message), steering, Personality: PersonalityFor(chat))
             {
                 WorkspaceInput = workspaceInput,
                 RecalledInput = recall,
+                Reply = reply,
                 LiveReply = share,
                 Fast = fast,
                 Browser = browser, Reasoning = reasoning,
                 ReviewSnapshot = browser == null ? null : (request, ct) => Prompt(() => ReviewBrowserAsync(chat, host, browser, request, ct)),
-                OfferFallbacks = browser == null && reasoning == null && workspaceInput == null && (input == null || !AttachedContext.IsExpanded(input.Content)),
+                OfferFallbacks = reply == null && browser == null && reasoning == null && workspaceInput == null && (input == null || !AttachedContext.IsExpanded(input.Content)),
                 Desktop = (request, ct) => Prompt(() => OnDispatcherAsync(() => ApplyDesktopRequestAsync(chat, request, ct), ct))
             };
             if (local != null)
@@ -437,6 +457,7 @@ public sealed partial class MainWindow
         }
         finally
         {
+            physical.Cancel();
             timer.Stop();
             chat.Steering = null;
             try { Flush(); }
@@ -507,7 +528,11 @@ public sealed partial class MainWindow
         }
         else if (local is { } row)
         {
-            if (!row.ApiManaged) AddReadActions(actions, control, id);
+            if (!row.ApiManaged)
+            {
+                AddReadActions(actions, control, id);
+                AddColorAction(actions, row);
+            }
             if (Bounds.Width >= SplitMinimum && id != _current.Id)
                 actions.Add(("Open beside this chat", () => Run(() => SplitAsync(id))));
             actions.Add((row.Pinned ? "Unpin" : "Pin", () => Run(async () =>

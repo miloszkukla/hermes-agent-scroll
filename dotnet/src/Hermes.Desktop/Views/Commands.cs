@@ -76,6 +76,7 @@ public sealed partial class MainWindow
         (_toolProgress.Focus ? "Leave focus view" : "Enter focus view", () => ChangeProgressAsync(_current, "focus")),
         ("Model and reasoning for this chat", () => SessionModelAsync(_current)),
         (PrimaryPane.ShowTimestamps ? "Hide message times" : "Show message times", () => DisplayAsync(_current, true)),
+        ("Quick reactions", () => QuickReactionsAsync(this)),
         (UsageButton.IsVisible ? "Hide usage and context" : "Show usage and context", () => DisplayAsync(_current, false)),
         ("Save transcript", () => SaveTranscriptAsync(_current)),
         ("Close current tab", CloseCurrentTabAsync),
@@ -156,7 +157,8 @@ public sealed partial class MainWindow
         ("Reading settings", () => ReadingSettingsAsync()),
         ("Local diagnostics", ShowDiagnosticsAsync),
         ("About Hermes", ShowVersionAsync),
-        ("Keyboard shortcuts", HelpAsync)
+        ("Browse slash commands", () => BrowseGuideAsync(_current)),
+        ("Keyboard shortcuts", () => BrowseGuideAsync(_current, DesktopGuide.Keyboard))
     ];
 
     private void Palette(object? sender, RoutedEventArgs e) => Run(() => CommandCenterAsync());
@@ -212,6 +214,11 @@ public sealed partial class MainWindow
 
     private async Task<bool> SlashAsync(ChatViewModel chat, string text)
     {
+        if (CommandHelp.IsHelp(text) || CommandHelp.Migration(text, GuideSurface(chat)) != null)
+        {
+            await GuideCommandAsync(chat, text, fromDraft: false);
+            return true;
+        }
         if (ModelControl(text))
         {
             await SessionModelAsync(chat, chat.Draft.Trim() == text ? chat.Draft : null);
@@ -260,7 +267,6 @@ public sealed partial class MainWindow
         {
             case "/clear": await FreshAsync(); break;
             case "/local": await ManageLocalModelAsync(); break;
-            case "/help": await HelpAsync(); break;
             case "/status": case "/usage": await SessionReportAsync(command == "/status"); break;
             case "/context": case "/ctx":
                 bool expanded = value?.Trim().ToLowerInvariant() switch
@@ -392,88 +398,6 @@ public sealed partial class MainWindow
     }
 
     private void Usage(object? sender, RoutedEventArgs e) => Run(UsageAsync);
-
-    private Task HelpAsync() => ShowTextAsync("Commands and shortcuts", """
-        Alt+N or Ctrl+N    New chat
-        Ctrl+Tab           Next chat tab
-        Ctrl+Shift+Tab     Previous chat tab
-        Ctrl+W             Close tab
-        Ctrl+Shift+T       Reopen a closed private tab outside editors
-        Ctrl+Z             Undo the last archive outside editors
-        Ctrl+Shift+S       Split chats or keep focused chat
-        Ctrl+G             Steer an active turn
-        Ctrl+K             Command center
-        Ctrl+E             Compose a prompt
-        Ctrl+B             Toggle conversation list
-        Ctrl++ / Ctrl+-    Increase or decrease chat text size
-        Ctrl+0             Reset chat text scale to 110%
-        Ctrl+Shift+F       Search history
-        Ctrl+Shift+H       Recall earlier chats
-        Ctrl+F             Find in this chat
-        Ctrl+O             Choose project
-        Ctrl+Shift+V       Attach clipboard image
-        /copy [NUMBER]     Copy an assistant response from the private chat
-        /paste             Attach the clipboard image without sending
-        /plugins           Inspect installed plugin manifests on this device
-        /platforms         List messaging platforms or pause or resume a retry
-        /billing [plan]    View your signed-in Nous balance or plan
-        /verbose [off|new|all|verbose]   Set tool progress or cycle without arguments
-        /verbose focus [on|off|status]   Hide tool lines and remember the previous level
-        /image PATH        Attach a workspace image without sending. Quote paths with spaces.
-        Ctrl+,             Preferences
-        Ctrl+L             Focus composer
-        Up / Down          Browse sent text in an empty private composer
-        Alt+Up             Browse over an unsent draft
-        Shift+Enter        New line
-        Ctrl+Enter         Send
-        Esc                Return to draft, close panel or stop
-        Esc Esc            Choose an earlier prompt
-
-        On macOS, use Command in place of Ctrl.
-
-        /new [NAME]  /model  /local  /title [NAME]  /status  /tools  /projects  /skin
-        /tools list  /tools enable|disable GROUP...  /toolsets  /mcp  /reload [mcp|skills]
-        /resume [NAME | ID | N]  /resume search TEXT  /branch [--here] [NAME]
-        /prompt [TEXT] or /compose [TEXT]  ·  edit or send a multiline prompt
-        /save [md | html | json] [FILENAME] [redact]  ·  review a transcript
-        /skills  /hub [query]  /memory  /cron  /inbox  /kanban  /messaging  /settings
-        /memory or /skills with pending, approval on|off, diff ID, approve ID or reject ID
-        /learn [focus]  /journey  /soul  /checkpoints  /file-history  /rollback [ID]  /activity
-        /retained  ·  compare, copy or forget file versions you chose to keep
-        /context [all] or /ctx [all]  /compress [--preview] [--keep N | focus]  /insights [days]  /usage  /api  /webhooks
-        /retry  /undo [N]  /rewind [N | fork N]  /split  /personality
-        /goal [OBJECTIVE]  /goal resume [N]  /subgoal add TEXT
-        /agents or /tasks  ·  inspect, steer or stop a subagent
-        /btw QUESTION  ·  ask separately about this conversation
-        /bg TASK  ·  start independent work after review
-        /bg  ·  see tasks, review results or stop a background job
-        /review [FOCUS]  ·  request an independent review of recent work
-        /plan [TASK]  ·  prepare a read-only project plan, then review the Markdown
-        /init [NOTES]  ·  review project guidance before updating AGENTS.md
-        /q or /queue  ·  list follow-ups, add TEXT, edit N TEXT, rm N, move A B, clear
-        /q hold or /q drain  ·  hold or review the saved queue
-        /discard [admission ID]  ·  review a lost turn on its original connected owner
-        /live [share|watch|status|stop]  ·  view one private reply on this device
-        /sethome  /handoff [telegram]  ·  offer a private continuation note
-        /s or /steer TEXT  ·  add guidance to the current turn
-        /stop  ·  interrupt the current turn
-        /diff [working|staged|all|session] [--stat] [path]  ·  compare local changes
-        /worktree [list|audit ID|new NAME|prune --dry-run]  ·  inspect local checkouts or create a detached checkout
-        /pause [REASON]  /pause status  /pause off  ·  local agent
-        /loop [INTERVAL] TASK [--times N] [--until CONDITION]
-        /moa [question]  /bundles  /curator  /recall [query]  /images  /sources  /export [json]  /backup  /restore  /autoprune  /help
-        /palette [filter]  /version or /v  /debug (local summary only)
-        /busy [status|queue|steer|interrupt|default]  ·  choose what Enter does during a private reply
-        /fast [normal|fast|auto|cold|ultrafast|status]  ·  review processing speed for private turns
-        /browser [connect|status|disconnect]  ·  remember public pages across direct text turns
-        /model ID [--session] [--reasoning LEVEL]  ·  /model reset
-        /reasoning [LEVEL|reset|status] [--session]  ·  effort for private direct messages
-        /timestamps or /ts [on|off|status]  /statusbar or /sb [on|off|status] (usage and context)
-
-        Start with a skill name, such as /code-review,
-        followed by your task. Connected chats forward
-        most commands to their Hermes gateway.
-        """);
 
     private async Task ShowTextAsync(string title, string value)
     {

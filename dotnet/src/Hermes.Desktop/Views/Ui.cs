@@ -176,10 +176,10 @@ internal sealed class Sheet : Window
         Error.IsVisible = true;
     }
 
-    internal async Task<bool> OpenAsync(Window owner, Control? focus = null, CancellationToken token = default)
+    internal async Task<bool> OpenAsync(Window owner, Control? focus = null, CancellationToken token = default, Window? heightReference = null)
     {
         token.ThrowIfCancellationRequested();
-        MaxHeight = Math.Max(300, owner.Bounds.Height - 36);
+        MaxHeight = Math.Max(300, (heightReference ?? owner).Bounds.Height - 36);
         MaxWidth = Math.Max(380, owner.Bounds.Width - 36);
         if (focus != null) Opened += (_, _) => focus.Focus();
         using var reg = token.Register(() => Dispatcher.UIThread.Post(() => { if (IsVisible) Close(false); }));

@@ -13,6 +13,11 @@ public sealed record ChatRow(string Id, string Title, DateTimeOffset Updated, bo
     bool Running, string? Snippet = null, bool ApiManaged = false, bool Unread = false)
 {
     internal long? UnreadSequence { get; init; }
+    internal ChatTint? Tint { get; init; }
+    public bool HasColor => Tint != null;
+    public Avalonia.Media.IBrush? ColorBrush => Tint?.Ink;
+    public string Tooltip => Tint == null ? Title : $"{Title} · {Tint.Description}";
+    public string AccessibleName => $"{Tooltip} · {Activity} · {Age}";
     public string Age { get; } = ApiManaged ? "API" : Unread && !Running ? "NEW" : FormatAge(Updated, Running);
 
     private static string FormatAge(DateTimeOffset updated, bool running)
@@ -377,6 +382,7 @@ public sealed partial class ChatViewModel : ObservableObject
             Preview = preview, CanLoadFull = preview && !Remote && message.Sequence > 0,
             Author = author, CanEdit = !preview && !Remote && HasComposer && !RunsLocalModel && message.Role == "user" && message.Sequence > 0 && !StandingGoalPrompt.IsAutomatic(message.Content),
             CanBranch = !preview && !IsGroup && message.Sequence > 0,
+            CanReply = !preview && !Remote && !IsGroup && HasComposer && !RunsLocalModel && AgentHost.CanQuote(message),
             HasGeneratedImage = !preview && !Remote && message is { Role: "tool", ToolName: "image_generate", IsError: false }
         };
 }

@@ -149,6 +149,7 @@ public sealed partial class GatewayClient
                 .ConfigureAwait(false)
             : null;
         var snapshot = GatewayJson.Snapshot(result, messages, submissionIds, interrupted);
+        CheckRequestIds(connection, snapshot.Id, snapshot.Prompts);
         // A replayed update can precede a resume whose stored plan is still catching up.
         // A replacement owner with a different epoch establishes its own baseline.
         _sessions.TryGetValue(snapshot.Id, out var previous);

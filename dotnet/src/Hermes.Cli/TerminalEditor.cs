@@ -272,7 +272,7 @@ internal sealed class TerminalEditor(TextWriter terminal, IReadOnlyList<string> 
         string command = text[..length].ToString().ToLowerInvariant();
         return command is "/btw" or "/plan" or "/init" or "/prompt" or "/compose" or "/save" or "/palette" or "/help" or "/?" ||
             BackgroundCommand.IsCommand(command) || CliApplication.DisplayCommand(command) ||
-            CliApplication.IsSessionCommand(command) || CliApplication.IsWriteControl(line);
+            CliApplication.IsSessionCommand(command) || CliApplication.IsWriteControl(line) || CommandHelp.Retired(line);
     }
 
     private void Draw(Frame? previous, Frame current, bool submit)

@@ -10,7 +10,8 @@ public sealed partial class CliApplication
         input.Modifiers.HasFlag(ConsoleModifiers.Control);
 
     private static bool IdleCommand(string command) => command is "/palette" or "/redraw" or "/help" or "/?" or
-        "/version" or "/v" or "/debug" or "/moa" or "/worktree" or "/discard" || DisplayCommand(command);
+        "/version" or "/v" or "/debug" or "/moa" or "/worktree" or "/discard" || DisplayCommand(command) ||
+        CommandHelp.Retired(command);
 
     private IReadOnlyList<TerminalCommand> PaletteEntries(TerminalSurface surface)
     {
@@ -40,7 +41,8 @@ public sealed partial class CliApplication
 
         void Add(string name, string category, string description)
         {
-            if (!TerminalText.ValidId(name) || TerminalText.Visible(_host.RedactCredentials(name), secrets, 128) != name ||
+            if (!TerminalText.ValidId(name) || CommandHelp.Retired("/" + name) ||
+                TerminalText.Visible(_host.RedactCredentials(name), secrets, 128) != name ||
                 !names.Add("/" + name))
                 return;
             rows.Add(new("/" + name, category, TerminalText.Visible(_host.RedactCredentials(description), secrets, 200)));
@@ -71,10 +73,21 @@ public sealed partial class CliApplication
         }
 
         bool palette = command == "/palette";
-        if (!palette && (command is not ("/help" or "/?") || argument.Length == 0)) return false;
-        if (argument.Length > TerminalPalette.Limit || argument.Any(char.IsControl) || !TerminalText.ValidNote(argument))
+        var target = surface switch
         {
-            diagnostics.WriteLine("Enter a single search phrase of up to 128 characters.");
+            TerminalSurface.Private => HelpSurface.PrivateTerminal,
+            TerminalSurface.Connected => HelpSurface.ConnectedTerminal,
+            _ => HelpSurface.LocalTerminal
+        };
+        if (CommandHelp.Migration(command, target) is { } migration)
+        {
+            diagnostics.WriteLine(migration);
+            return true;
+        }
+        if (!palette && (command is not ("/help" or "/?") || argument.Length == 0)) return false;
+        if (!CommandHelp.Valid(argument) || !TerminalText.ValidNote(argument))
+        {
+            diagnostics.WriteLine(CommandHelp.InvalidQuery);
             return true;
         }
 
@@ -84,15 +97,28 @@ public sealed partial class CliApplication
             return true;
         }
         var entries = PaletteEntries(surface);
-        bool skills = !palette && argument.ToLowerInvariant() is "skills" or "skill";
+        bool skills = !palette && CommandHelp.Skills(argument);
         IEnumerable<TerminalCommand> matches = palette ? TerminalPalette.Search(entries, argument) :
             skills ? entries.Where(row => row.Category == "Skills") :
-            entries.Where(row => row.Help.Contains(argument, StringComparison.OrdinalIgnoreCase));
+            entries.Where(row => CommandHelp.Matches(row.Name, row.Category, row.Help, argument));
 
         if (palette) diagnostics.WriteLine("The picker needs an interactive editor. Type one of these commands manually.");
+        if (!palette && target == HelpSurface.ConnectedTerminal && argument.All(char.IsAsciiDigit))
+        {
+            const int size = 12;
+            int pages = (entries.Count + size - 1) / size;
+            if (!int.TryParse(argument, out int page) || page < 1 || page > pages)
+            {
+                diagnostics.WriteLine($"Choose a help page from 1 to {pages}.");
+                return true;
+            }
+            output.WriteLine($"Connected commands   ·   Page {page} of {pages}");
+            matches = entries.Skip((page - 1) * size).Take(size);
+        }
         var groups = matches.GroupBy(row => row.Category).ToArray();
-        if (groups.Length == 0)
-            output.WriteLine(skills ? "No skill shortcuts are available here." : "No matching commands. Try /help.");
+        var hint = palette || skills ? null : CommandHelp.Alternative(argument, target, groups.Length > 0);
+        if (hint != null) output.WriteLine(hint);
+        else if (groups.Length == 0) output.WriteLine(skills ? CommandHelp.NoSkills : CommandHelp.NoResults);
         foreach (var group in groups)
         {
             output.WriteLine(group.Key);

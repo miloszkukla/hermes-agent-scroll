@@ -48,6 +48,14 @@
               <Border IsVisible="{Binding IsUser}" HorizontalAlignment="Right" Background="{DynamicResource Surface}"
                       Padding="14,10" Margin="40,0,0,0" CornerRadius="10,10,3,10">
                 <StackPanel Spacing="4">
+                  <Button Classes="compact" Click="VisitReply" IsVisible="{Binding HasReply}" HorizontalContentAlignment="Stretch"
+                          AutomationProperties.Name="Go to quoted message" ToolTip.Tip="{Binding ReplyText}">
+                    <Grid ColumnDefinitions="3,*" ColumnSpacing="8">
+                      <Border Background="{DynamicResource Success}" CornerRadius="2"/>
+                      <TextBlock Grid.Column="1" Classes="muted" MaxWidth="520" MaxLines="2" TextWrapping="Wrap"
+                                 TextTrimming="CharacterEllipsis" Text="{Binding ReplyText}"/>
+                    </Grid>
+                  </Button>
                   <TextBlock Classes="muted" IsVisible="{Binding Interrupted}" TextWrapping="Wrap"
                              Text="Interrupted execution · External changes may have occurred. This input was not replayed."/>
                   <Button Classes="outline" IsVisible="{Binding HasAttachments}" Click="PreviewFile" ToolTip.Tip="Preview attachments">
@@ -101,6 +109,10 @@
                   <Button Classes="compact" Click="CopyMessage" ToolTip.Tip="Copy response" AutomationProperties.Name="Copy response">
                     <ic:SymbolIcon Symbol="Copy" FontSize="15"/>
                   </Button>
+                  <Button Classes="compact" Click="ChooseReply" IsVisible="{Binding CanReply}"
+                          ToolTip.Tip="Reply to this response" AutomationProperties.Name="Reply to this response">
+                    <ic:SymbolIcon Symbol="ArrowReply" FontSize="15"/>
+                  </Button>
                   <Button Classes="compact" Click="Speak" ToolTip.Tip="Listen or save audio" AutomationProperties.Name="Listen or save audio">
                     <ic:SymbolIcon Symbol="Speaker2" FontSize="15"/>
                   </Button>
@@ -109,8 +121,14 @@
                   </Button>
                   <TextBlock Text="{Binding Time}" Classes="signal" VerticalAlignment="Center"
                              IsVisible="{Binding $parent[views:ChatView].ShowTimestamps}"/>
+                  <Button Classes="compact" Classes.selected="{Binding HasReaction}" Click="React" IsVisible="{Binding ShowReaction}" IsEnabled="{Binding CanReact}"
+                          AutomationProperties.Name="{Binding ReactionLabel}" ToolTip.Tip="{Binding ReactionLabel}"
+                          Content="{Binding ReactionIcon}" FontSize="16" Width="32" Padding="0" HorizontalContentAlignment="Center"/>
                 </StackPanel>
                 <StackPanel HorizontalAlignment="Right" Orientation="Horizontal" Spacing="4" IsVisible="{Binding IsUser}">
+                  <Button Classes="compact" Classes.selected="{Binding HasReaction}" Click="React" IsVisible="{Binding ShowReaction}" IsEnabled="{Binding CanReact}"
+                          AutomationProperties.Name="{Binding ReactionLabel}" ToolTip.Tip="{Binding ReactionLabel}"
+                          Content="{Binding ReactionIcon}" FontSize="16" Width="32" Padding="0" HorizontalContentAlignment="Center"/>
                   <TextBlock Text="{Binding Time}" Classes="signal" VerticalAlignment="Center"
                              IsVisible="{Binding $parent[views:ChatView].ShowTimestamps}"/>
                   <Button Classes="compact" Click="Edit" IsVisible="{Binding CanEdit}" ToolTip.Tip="Edit in a new branch" AutomationProperties.Name="Edit in a new branch">
@@ -118,6 +136,10 @@
                   </Button>
                   <Button Classes="compact" Click="CopyMessage" ToolTip.Tip="Copy message" AutomationProperties.Name="Copy message">
                     <ic:SymbolIcon Symbol="Copy" FontSize="15"/>
+                  </Button>
+                  <Button Classes="compact" Click="ChooseReply" IsVisible="{Binding CanReply}"
+                          ToolTip.Tip="Reply to this message" AutomationProperties.Name="Reply to this message">
+                    <ic:SymbolIcon Symbol="ArrowReply" FontSize="15"/>
                   </Button>
                 </StackPanel>
               </Grid>
@@ -297,6 +319,18 @@
             </ItemsControl>
             <TextBlock x:Name="BusyHint" Classes="muted" Margin="6,0" IsVisible="False"
                        TextWrapping="Wrap" AutomationProperties.Name="Busy input mode"/>
+            <Grid ColumnDefinitions="3,*,Auto" ColumnSpacing="8" IsVisible="{Binding HasReplyTarget}" Margin="6,0">
+              <Border Background="{DynamicResource Success}" CornerRadius="2"/>
+              <StackPanel Grid.Column="1" Spacing="2">
+                <TextBlock Classes="section" Text="{Binding ReplyHeading}"/>
+                <TextBlock x:Name="ReplyPreview" Classes="muted" Text="{Binding ReplyExcerpt}" ToolTip.Tip="{Binding ReplyExcerpt}"
+                           MaxLines="2" TextTrimming="CharacterEllipsis" TextWrapping="Wrap"/>
+              </StackPanel>
+              <Button Grid.Column="2" x:Name="CancelReplyButton" Classes="icon" Click="CancelReply" IsEnabled="{Binding !Busy}"
+                      ToolTip.Tip="Remove quote" AutomationProperties.Name="Remove quote">
+                <ic:SymbolIcon Symbol="Dismiss" FontSize="16"/>
+              </Button>
+            </Grid>
             <Grid ColumnDefinitions="*,Auto" IsVisible="{Binding BrowsingInput}" Margin="6,0">
               <TextBlock Classes="muted" VerticalAlignment="Center" TextWrapping="Wrap" Margin="0,0,8,0"
                          Text="Input history  ·  Send text only. Your draft and files stay here."/>

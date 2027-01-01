@@ -40,6 +40,7 @@ public sealed record TurnCallbacks(
     internal object? WorkerScope { get; init; }
     internal Action<DelegatedWorker>? WorkerChanged { get; init; }
     public bool OfferFallbacks { get; init; }
+    public ReplySelection? Reply { get; init; }
     public ReviewedWorkspaceInput? WorkspaceInput { get; init; }
     public LiveReplyShare? LiveReply { get; init; }
     public FastSelection? Fast { get; init; }
@@ -267,7 +268,7 @@ public sealed partial class AgentHost : IDisposable
         Provider(requestedModel, out settings, out secrets, out _);
 
     private IChatProvider Provider(string? requestedModel, out Preferences settings, out string[] secrets,
-        out ProviderOptions options, SessionInfo? session = null)
+        out ProviderOptions options, SessionInfo? session = null, ReplySelection? quote = null)
     {
         lock (_settingsLock)
         {
@@ -279,8 +280,9 @@ public sealed partial class AgentHost : IDisposable
             options = settings.Provider(_temporaryKey, model);
             secrets = KnownSecrets(settings, options.ApiKey);
             _apiPin?.CheckSecrets(secrets);
-            var client = ClientFor(options);
-            return client == _client ? _createProvider(options) : new HttpChatProvider(client, options);
+            var wire = quote == null ? options : ReplyProviderForTurn(quote, options);
+            var client = ClientFor(wire);
+            return client == _client ? _createProvider(wire) : new HttpChatProvider(client, wire);
         }
     }
 
@@ -400,6 +402,8 @@ public sealed partial class AgentHost : IDisposable
         Preferences? expectedSettings = null,
         QueueClaim? queued = null)
     {
+        if (callbacks?.Reply != null && (callbacks.LiveReply != null || callbacks.Browser != null))
+            throw ReplyChanged();
         if (callbacks?.RecalledInput != null && (callbacks.LiveReply != null || callbacks.Browser != null))
             throw new InvalidOperationException("Send recalled text alone in its private chat.");
         if (callbacks?.Browser is { } browser)
@@ -481,6 +485,15 @@ public sealed partial class AgentHost : IDisposable
             throw new InvalidOperationException("Connect the reader only to a direct, attended private turn.");
         if (callbacks?.LiveReply != null)
             throw new InvalidOperationException("Share only a direct, attended private text message.");
+        var quote = callbacks?.Reply;
+        if (quote != null)
+        {
+            if (live != null || browser != null || expectedProvider != null) throw ReplyChanged();
+            ValidateReply(sessionId, text, callbacks!, attachments, unattended, accessOverride, workspaceOnly,
+                modelOverride, expectedWorkspace, queued);
+            CheckReply(quote);
+            callbacks = callbacks! with { Reply = null, OfferFallbacks = false };
+        }
         var recall = callbacks?.RecalledInput;
         if (recall != null)
         {
@@ -531,7 +544,7 @@ public sealed partial class AgentHost : IDisposable
         }
         var stored = session;
         if (modelOverride != null) session = session with { Model = modelOverride };
-        var provider = Provider(session.Model, out var settings, out var secrets, out var primary, session);
+        var provider = Provider(session.Model, out var settings, out var secrets, out var primary, session, quote);
         if (browser != null && !browser.SameRoute(primary)) throw ReaderChanged();
         if (reasoning != null) CheckReasoningTurn(reasoning, primary, beforeCommit: true);
         if (fast != null && primary != fast.Selection.Review.Provider) throw FastChanged();
@@ -546,6 +559,8 @@ public sealed partial class AgentHost : IDisposable
             throw new InvalidOperationException("The selected provider changed. Review the goal before continuing.");
         if (expectedSettings != null && settings with { LastSession = expectedSettings.LastSession } != expectedSettings)
             throw new InvalidOperationException("The selected agent configuration changed. Review it before starting a new turn.");
+        if (quote != null)
+            settings = settings with { DisabledToolsets = settings.DisabledToolsets | Toolset.Delegation | Toolset.A2A | Toolset.History };
         if (!settings.Vision && attachments?.Any(a => a.MediaType.StartsWith("image/")) == true)
             throw new InvalidOperationException("Enable image input for a vision-capable model in Settings.");
 
@@ -594,13 +609,14 @@ public sealed partial class AgentHost : IDisposable
         if (fast != null) CheckFastTurn(fast.Selection, fast.Boundary, beforeCommit: true);
         if (browser != null) await web.EnsureReaderAsync(cancellationToken).ConfigureAwait(false);
         if (reasoning != null) CheckReasoningTurn(reasoning, primary, beforeCommit: true);
-        var committed = bundleInput == null
+        var committed = quote != null ? AppendReply(quote, primary, pending, prompt?.Enrollment, initialTitle) : bundleInput == null
             ? Store.AppendBatch(sessionId, pending, queued, prompt?.Enrollment, initialTitle,
                 expectedLive: live?.Boundary ?? fast?.Boundary ?? browser?.Boundary ?? reasoning?.Boundary,
                 expectedInput: recall?.Source)
             : AppendBundle(bundleInput, stored, primary, text, tools.Definitions, pending, prompt?.Enrollment,
                 initialTitle, cancellationToken);
         if (browser != null) browser.Boundary = browser.Boundary! with { LastSequence = committed[^1].Sequence };
+        if (quote != null) quote.ActiveSequence = committed[^1].Sequence;
         if (bundleInput != null)
             await Bundles.RecordUseAsync(bundleInput.Bundle!.Invocation, CancellationToken.None).ConfigureAwait(false);
         using var preview = live == null ? null : new LiveReplyPublication(live.Share, live.Masks, committed[^1].Sequence);
@@ -610,7 +626,7 @@ public sealed partial class AgentHost : IDisposable
         var transcript = ContextCompressor.Resume(replay);
         transcript = Personalities.Apply(transcript, personality);
         var compressor = new ContextCompressor(settings.ContextWindow, settings.OutputTokens,
-            ContextCompressor.EstimateTools(tools.Definitions),
+            ContextCompressor.EstimateTools(tools.Definitions) + ContextCompressor.EstimateText(quote?.Prefix ?? ""),
             (prompt, ct) => provider.SummarizeAsync(prompt, Usage, ct)) { KnownSecrets = secrets };
 
         compressor.Compacted += result => Store.Compact(sessionId, result.ThroughSequence, result.Summary!, result.AfterSequence);
@@ -634,6 +650,7 @@ public sealed partial class AgentHost : IDisposable
         {
             var saved = Store.Append(sessionId, row);
             if (browser != null) browser.Boundary = browser.Boundary! with { LastSequence = saved.Sequence };
+            if (quote != null) quote.ActiveSequence = saved.Sequence;
             preview?.Reset(saved.Sequence);
             return Task.FromResult(saved);
         }
@@ -647,6 +664,14 @@ public sealed partial class AgentHost : IDisposable
         }
 
         var delta = callbacks.Delta ?? (_ => { });
+        async Task<IReadOnlyList<ChatMessage>> SelectReplyAsync(IReadOnlyList<ChatMessage> rows, CancellationToken token)
+        {
+            CheckReply(quote!, primary, committed: true);
+            var selected = await compressor.SelectAsync(rows, token).ConfigureAwait(false);
+            CheckReply(quote!, primary, committed: true);
+            return quote!.Project(selected, committed[^1]);
+        }
+
         var generation = fast == null ? fallbacks ?? provider : _createProvider(primary with
         {
             FastWindow = fast.Window,
@@ -671,13 +696,14 @@ public sealed partial class AgentHost : IDisposable
                 }
             });
         var answer = await new AgentLoop(generation).RunAsync(transcript, tools.Definitions, tools.ExecuteAsync, Publish,
-            preview?.Observe(delta) ?? delta, browser != null ? SelectForReader : reasoning != null ? SelectReviewedAsync : compressor.SelectAsync,
+            preview?.Observe(delta) ?? delta, quote != null ? SelectReplyAsync :
+                browser != null ? SelectForReader : reasoning != null ? SelectReviewedAsync : compressor.SelectAsync,
             usage => RecordUsage(usage, fallbacks?.ActiveModel ?? primary.Model),
             settings.MaxIterations, cancellationToken,
             Commit, callbacks.Steering)
             .ConfigureAwait(false);
         preview?.Dispose();
-        if (browser == null && settings.AutoReview && settings.Allows(Toolset.Memory | Toolset.Skills) && approve != null &&
+        if (browser == null && quote == null && settings.AutoReview && settings.Allows(Toolset.Memory | Toolset.Skills) && approve != null &&
             !cancellationToken.IsCancellationRequested)
         {
             try

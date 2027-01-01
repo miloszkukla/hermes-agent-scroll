@@ -36,6 +36,7 @@ public sealed partial class MainWindow
         var previous = _current;
         previous.PropertyChanged -= DraftChanged;
         _rightSelected = pane != PrimaryPane;
+        LeaveReview(previous);
         EndLiveView();
         _current = next;
         _current.PropertyChanged += DraftChanged;

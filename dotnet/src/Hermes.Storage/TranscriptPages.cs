@@ -53,7 +53,11 @@ public sealed partial class SessionStore
                 WHERE s.profile=$profile AND m.session_id=$id AND m.visible=1 AND m.id=$sequence
                 """, ("profile", Profile), ("id", id), ("sequence", sequence));
             using var row = select.ExecuteReader();
-            return row.Read() ? ReadStoredMessage(row).Message : null;
+            if (!row.Read()) return null;
+            var message = ReadStoredMessage(row).Message;
+            row.Close();
+            TrackReactionRows(tx, id, [message]);
+            return message;
         });
     }
 
@@ -136,6 +140,7 @@ public sealed partial class SessionStore
                 }
             }
 
+            if (!range.Preview && !session.ApiManaged) TrackReactionRows(tx, id, messages);
             var arguments = LeadingArguments(tx, id, messages, maxBytes, ref bytes);
             using var sides = Command(tx, $"""
                 SELECT EXISTS(SELECT 1 FROM messages m WHERE m.session_id=$id AND m.visible=1 AND m.id<$first{roles}),

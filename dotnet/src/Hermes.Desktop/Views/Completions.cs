@@ -2,6 +2,7 @@ using Avalonia.Controls;
 using Avalonia.Input;
 using Avalonia.Media;
 using Hermes.Application;
+using Hermes.Desktop.ViewModels;
 
 namespace Hermes.Desktop.Views;
 
@@ -14,7 +15,10 @@ public sealed partial class ChatView
     private CancellationTokenSource? _referenceSearch;
     private bool _moved;
 
-    private IReadOnlyList<Choice> Options()
+    internal static IEnumerable<(string Name, string Description)> BuiltInHelp(ChatViewModel chat) =>
+        BuiltInOptions(chat).Select(option => (option.Name, option.Description));
+
+    private static List<Choice> BuiltInOptions(ChatViewModel chat)
     {
         List<Choice> result =
         [
@@ -48,9 +52,9 @@ public sealed partial class ChatView
             new("sources", "Read web results saved in this chat"),
             new("help", "Commands and keyboard shortcuts")
         ];
-        if (_chat!.Remote)
+        if (chat.Remote)
         {
-            if (_chat.NeedsRecovery) result.Add(new("discard", "Review an interrupted request with its connected owner"));
+            if (chat.NeedsRecovery) result.Add(new("discard", "Review an interrupted request with its connected owner"));
             result.Add(new("retry", "Review the last prompt before rewinding and resending"));
             result.Add(new("activity", "Follow the connected chat’s plan"));
             result.Add(new("controls", "Review goals, loops and heartbeats on the gateway"));
@@ -62,10 +66,10 @@ public sealed partial class ChatView
         result.Add(new("save", "Save a reviewed Markdown, HTML or JSON transcript"));
         result.Add(new("diff", "Review working, staged or session changes"));
         result.Add(new("pause", "Pause new work for this agent, or use /pause status or /pause off"));
-        if (_chat.RunsLocalModel)
+        if (chat.RunsLocalModel)
             return result.Where(choice => choice.Name is "new" or "resume" or "local" or "help" or "status" or "usage" or "context" or "pause" or "prompt" or "save").ToList();
         result.Add(new("browser", "Keep a public page open across private chat turns"));
-        if (_chat.HasBrowser)
+        if (chat.HasBrowser)
             return result.Where(choice => MainWindow.ReaderControl("/" + choice.Name)).ToList();
         result.AddRange([
             new("verbose", "Cycle tool progress or use /verbose focus to hide tool lines"),
@@ -126,17 +130,24 @@ public sealed partial class ChatView
             new("reload", "Recheck saved settings, skills or MCP configuration"),
             new("export", "Export to Markdown or JSON")
         ]);
-        if (Owner.Host.Settings.Allows(Toolset.Skills))
+        return result;
+    }
+
+    private IReadOnlyList<Choice> Options()
+    {
+        var chat = _chat!;
+        var result = BuiltInOptions(chat);
+        if (!chat.Remote && !chat.RunsLocalModel && !chat.HasBrowser && Owner.Host.Settings.Allows(Toolset.Skills))
         {
             try
             {
                 foreach (var guide in Owner.Host.Library.Skills.List())
-                    if (!result.Any(option => option.Name == guide.Name))
+                    if (!CommandHelp.Retired("/" + guide.Name) && !result.Any(option => option.Name == guide.Name))
                         result.Add(new(guide.Name, guide.Description));
             }
             catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidDataException)
             {
-                _chat.Warning = Ui.Error(ex);
+                chat.Warning = Ui.Error(ex);
             }
         }
         return result;
@@ -145,7 +156,7 @@ public sealed partial class ChatView
     private void UpdateCompletions()
     {
         DismissCompletions();
-        if (_chat is not { IsGroup: false, HasComposer: true, Busy: false, Submitting: false, BrowsingInput: false } ||
+        if (_chat is not { IsGroup: false, HasComposer: true, Busy: false, Submitting: false, BrowsingInput: false, HasReplyTarget: false } ||
             !Composer.IsFocused || TopLevel.GetTopLevel(this) is not MainWindow) return;
         var text = _chat.Draft;
         if (text.Length is 0 or > 100 || text[0] != '/' || text.Any(char.IsWhiteSpace))

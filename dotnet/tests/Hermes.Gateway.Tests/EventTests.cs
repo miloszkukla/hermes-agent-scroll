@@ -212,12 +212,16 @@ public sealed class EventTests
         var snapshot = await peer.MountAsync(client, prompts:
             [new { prompt_id = "initial", execution_generation = 1, kind = "approval", choices = new[] { "once", "deny" }, command = "old" }]);
         var old = Assert.Single(snapshot.Prompts);
+        Assert.True(client.IsPromptCurrent(old));
+        Assert.False(client.IsPromptCurrent(old with { }));
         await peer.EventAsync(new
         {
             type = "approval.request", session_id = "chat", execution_generation = 2, seq = 1, replay_epoch = "epoch",
             payload = new { prompt_id = "current", execution_generation = 2, kind = "approval", choices = new[] { "once", "deny" }, command = "inspect" }
         });
         var current = (await NextAsync(queue)).Prompt!;
+        Assert.False(client.IsPromptCurrent(old));
+        Assert.True(client.IsPromptCurrent(current));
         await Assert.ThrowsAsync<InvalidOperationException>(() => client.RespondAsync(old, "once", Token));
         await Assert.ThrowsAsync<ArgumentException>(() => client.RespondAsync(current, "always", Token));
         var accept = client.RespondAsync(current, "once", Token);
@@ -228,7 +232,69 @@ public sealed class EventTests
         Assert.False(response.Params.TryGetProperty("answer", out _));
         await peer.ResultAsync(response, new { status = "resolved", prompt_id = "current" });
         await accept;
+        Assert.False(client.IsPromptCurrent(current));
         await Assert.ThrowsAsync<InvalidOperationException>(() => client.RespondAsync(current, "once", Token));
+    }
+
+    [Fact]
+    public async Task ANewTurnOnTheWireInvalidatesAQuestionWhileProjectionIsBlocked()
+    {
+        await using var server = await TestGateway.StartAsync();
+        await using var client = new GatewayClient();
+        var peer = await server.ConnectAsync(client);
+        var original = Assert.Single((await peer.MountAsync(client, prompts:
+            [new { prompt_id = "ask", execution_generation = 1, kind = "approval", choices = new[] { "once", "deny" }, command = "inspect" }])).Prompts);
+        var entered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        using var release = new ManualResetEventSlim();
+        client.Received += ev =>
+        {
+            if (ev.Type != "message.delta") return;
+            entered.TrySetResult();
+            release.Wait(TimeSpan.FromSeconds(15), Token);
+        };
+        try
+        {
+            await peer.EventAsync(Delta(1, "Previous turn"));
+            await entered.Task.WaitAsync(TimeSpan.FromSeconds(10), Token);
+            var barrier = client.RequestAsync("session.info", new { session_id = "chat" }, Token);
+            var request = await peer.RequestAsync("session.info");
+            await peer.EventAsync(new { type = "message.start", session_id = "chat", replay_epoch = "epoch", seq = 2,
+                execution_generation = 2, payload = new { text = "New turn" } });
+            await peer.ResultAsync(request, new { session_id = "chat" });
+            await barrier;
+            Assert.False(client.IsPromptCurrent(original));
+            await Assert.ThrowsAsync<InvalidOperationException>(() => client.RespondAsync(original, "once", Token));
+        }
+        finally { release.Set(); }
+    }
+
+    [Fact]
+    public async Task AReviewDoesNotSurviveRemountOrPermitARetryWhileWaitingForItsReply()
+    {
+        await using var server = await TestGateway.StartAsync();
+        await using var client = new GatewayClient();
+        var peer = await server.ConnectAsync(client);
+        object[] prompts = [new { prompt_id = "same", execution_generation = 1, kind = "approval",
+            choices = new[] { "once", "deny" }, command = "inspect" }];
+        var first = Assert.Single((await peer.MountAsync(client, prompts: prompts)).Prompts);
+        var remount = client.ResumeAsync("chat", Token);
+        var resume = await peer.RequestAsync("session.resume");
+        Assert.False(client.IsPromptCurrent(first));
+        await Assert.ThrowsAsync<InvalidOperationException>(() => client.RespondAsync(first, "once", Token));
+        await peer.ReplySnapshotAsync(resume, prompts: prompts);
+        var second = Assert.Single((await remount).Prompts);
+        Assert.True(client.IsPromptCurrent(second));
+        Assert.False(client.IsPromptCurrent(first));
+        using var stop = CancellationTokenSource.CreateLinkedTokenSource(Token);
+        var response = client.RespondAsync(second, "deny", stop.Token);
+        var sent = await peer.RequestAsync("approval.respond");
+        Assert.Equal("deny", sent.Params.GetProperty("choice").GetString());
+        Assert.False(client.IsPromptCurrent(second));
+        await Assert.ThrowsAsync<InvalidOperationException>(() => client.RespondAsync(second, "once", Token));
+        stop.Cancel();
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => response);
+        await Assert.ThrowsAsync<InvalidOperationException>(() => client.RespondAsync(second, "deny", Token));
+        await peer.MountAsync(client);
     }
 
     [Fact]
@@ -251,6 +317,46 @@ public sealed class EventTests
         Assert.Equal("[2]", response.Params.GetProperty("include").GetRawText());
         await peer.ResultAsync(response, new { status = "resolved", prompt_id = "schedule" });
         await allowOne;
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task ServerResponseIdsMustBeUniqueAcrossLiveSessions(bool restored)
+    {
+        await using var server = await TestGateway.StartAsync();
+        await using var client = new GatewayClient();
+        var peer = await server.ConnectAsync(client);
+        var closed = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        client.Disconnected += _ => closed.TrySetResult();
+        var incoming = Listen(client);
+        object RequestFor(string session) => new
+        {
+            jsonrpc = "2.0", method = "approval", id = "shared-id",
+            @params = new { session_id = session, command = "inspect", choices = new[] { "once", "deny" } }
+        };
+        var original = Assert.Single((await peer.MountAsync(client, requests: [RequestFor("chat")])).Prompts);
+        var second = client.ResumeAsync("another", Token);
+        await peer.ResultAsync(await peer.RequestAsync("session.resume"), new
+        {
+            session_id = "another", subscription_id = "other", replay_epoch = "epoch", execution_generation = 1,
+            revision = 2, last_sequence = 0, info = new { profile_id = "default" }, messages = Array.Empty<object>(),
+            open_requests = restored ? new[] { RequestFor("another") } : Array.Empty<object>()
+        });
+        if (restored)
+        {
+            var refusal = await Assert.ThrowsAsync<InvalidDataException>(() => second);
+            Assert.Contains("reused across conversations", refusal.Message);
+        }
+        else
+        {
+            await second;
+            await peer.SendAsync(RequestFor("another"));
+        }
+        await closed.Task.WaitAsync(TimeSpan.FromSeconds(10), Token);
+        Assert.False(client.IsPromptCurrent(original));
+        Assert.False(incoming.TryRead(out _));
+        Assert.False(client.IsConnected);
     }
 
     [Fact]
@@ -281,6 +387,7 @@ public sealed class EventTests
         var second = (await NextAsync(queue)).Prompt!;
         await peer.EventAsync(new { type = "request.cancel", session_id = "chat", payload = new { id = "srq-2" } });
         Assert.Equal("request.cancel", (await NextAsync(queue)).Type);
+        Assert.False(client.IsPromptCurrent(second));
         await Assert.ThrowsAsync<InvalidOperationException>(() => client.RespondAsync(second, "once", Token));
         await peer.SendAsync(new { jsonrpc = "2.0", method = "device.exec", id = "srq-3", @params = new { session_id = "chat" } });
         var refusal = await peer.ReadFrameAsync();

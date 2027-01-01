@@ -12,7 +12,7 @@ internal sealed record TerminalCommand(string Name, string Category, string Desc
 // still checks what the operator can do when the staged command is submitted.
 internal static class TerminalCatalog
 {
-    internal const string Help = "/help [TEXT] filters commands. /palette [TEXT] or Ctrl+P finds a command. /redraw or Ctrl+L repaints the prompt.\n" +
+    internal const string Help = "/help [TEXT] or /? [TEXT] searches this reference. /palette [TEXT] or Ctrl+P finds a command. /redraw or Ctrl+L repaints the prompt.\n" +
         "/version or /v shows the local version. /debug prints a local summary without uploading it.\n" +
         "/timestamps or /ts [on|off|status]   /statusbar or /sb [on|off|status|indicator|battery]   /skin [NAME]";
 
@@ -45,6 +45,8 @@ internal static class TerminalCatalog
         group = "Conversation";
         if (surface == TerminalSurface.Local)
             Add("queue q", "Send a question while the model is idle.", "TEXT");
+        else if (surface == TerminalSurface.Connected)
+            Add("queue q", "Review the connected queue. Changes depend on owner support.", "[list | add TEXT | edit N TEXT | rm N | move A B | clear | drain]");
         else
             Add("queue q", "List, edit, move, remove or send queued messages.", "[list | add TEXT | edit N TEXT | rm N | move A B | clear | hold | drain]");
         Add("stop", "Interrupt the current turn.");
@@ -60,13 +62,13 @@ internal static class TerminalCatalog
         Add("resume continue", "Browse, search or open another conversation.", "[ID | TITLE | N | all | full | search TEXT]");
         Add("title rename", "Show or change the chat title.");
         Add("branch fork", "Branch the conversation into a separate chat.", "[--here] [NAME]");
-        Add("prompt compose", "Review text from an external editor before sending.");
+        Add("prompt compose", "Review text from an external editor before sending.", "[TEXT]");
         Add("context ctx", "Inspect context usage and token estimates.", "[all]");
         Add("activity", "Show the current task list.");
         Add("agents tasks", "List workers and inspect their progress.", "[watch | status | tail ID | steer ID TEXT | stop ID]");
         Add("btw", "Ask a side question outside the transcript.", "QUESTION | --cancel");
         Add("bg background", "Review a background task or inspect a job.", "TEXT | --list | --show ID | --stop ID");
-        Add("review", "Review the conversation in the background.");
+        Add("review", "Review the conversation in the background.", "[FOCUS]");
 
         if (surface == TerminalSurface.Connected)
         {
@@ -93,7 +95,7 @@ internal static class TerminalCatalog
         Add("search", "Find saved conversations by text.");
         Add("recall", "Find related history or review a saved exchange.");
         Add("save", "Preview a transcript export as JSON, Markdown or HTML.", "<json|md|html> [FILE] [redact]");
-        Add("export", "Export conversation history.");
+        Add("export", "Export conversation history.", "[FILE]");
         Add("compact compress", "Preview or summarize older messages.", "[--preview] [here N | --keep N | FOCUS]");
         Add("usage", "Inspect recorded tokens and estimated cost for this chat.");
         Add("insights", "Review activity over time.");
@@ -108,20 +110,20 @@ internal static class TerminalCatalog
         Add("projects", "List local projects.");
         Add("project", "Select a project and optional directory.");
         Add("workspace cd", "Show or change the workspace directory.");
-        Add("worktree", "Inspect or manage Git worktrees.");
-        Add("plan", "Preview a project plan for a task.");
-        Add("init", "Review a proposed AGENTS.md for this project.");
+        Add("worktree", "Inspect Git checkouts or create one locked detached worktree. Pruning is a dry run.", "[list | audit ID | new NAME | prune --dry-run]");
+        Add("plan", "Preview a project plan for a task.", "[TASK]");
+        Add("init", "Review a proposed AGENTS.md for this project.", "[NOTES]");
         Add("diff", "Inspect Git or session changes.", "[working|staged|all|session] [--stat] [PATH]");
-        Add("file-history", "List versions saved during this chat.");
-        Add("save-version", "Save an earlier file version at a new path.");
-        Add("retain-version", "Review keeping a live version across restarts.");
+        Add("file-history", "List file edits in the live chat.", "[PATH]");
+        Add("save-version", "Save an earlier live file version at a new path.", "ID PATH --as NEW_PATH");
+        Add("retain-version", "Review keeping an earlier plaintext copy across restarts.", "CHECKPOINT_ID PATH");
         Add("retained", "List retained versions in this private chat.");
-        Add("compare-retained", "Compare a retained version with the current file.");
-        Add("save-retained", "Review creating a new file from a retained version.");
-        Add("forget-retained", "Review removing a retained version from this profile.");
+        Add("compare-retained", "Compare a retained version with the current file.", "ID");
+        Add("save-retained", "Review creating a new file from a retained version.", "ID --as NEW_PATH");
+        Add("forget-retained", "Review removing a retained version from this profile.", "ID");
         Add("checkpoints", "List file restore points.");
-        Add("checkpoint-diff", "Compare files at a checkpoint.");
-        Add("rollback", "Review a checkpoint before restoring files.");
+        Add("checkpoint-diff", "Compare files at a live checkpoint.", "[--before | --after] ID PATH");
+        Add("rollback", "Review a live file edit before restoring it. Shell commands are excluded.", "[ID]");
 
         group = "Profile";
         Add("model", "Inspect, choose or reset the chat model.", "[ID|pick|reset] [--session] [--reasoning LEVEL]");
@@ -133,6 +135,8 @@ internal static class TerminalCatalog
         Add("toolsets", "List tool groups and profile permissions.");
         Add("mcp", "Inspect MCP settings without contacting servers.");
         Add("reload", "Recheck the local skill index or MCP settings.", "[mcp | skills]");
+        Add("reload-mcp", "Alias for /reload mcp. Inspect settings offline.");
+        Add("reload-skills", "Alias for /reload skills. Inspect the skill index.");
         Add("skills", "Inspect skills and pending skill writes.");
         Add("skill", "Stage a named skill for the next message.");
         Add("bundles", "Inspect or reload skill bundles.");
@@ -144,8 +148,9 @@ internal static class TerminalCatalog
         Add("journey", "Inspect learned skills and optional memories.");
 
         group = "Automation";
-        Add("goal subgoal", "Review a goal or add success criteria.");
-        Add("loop", "Review a repeating goal.");
+        Add("goal", "Review a goal or add success criteria.", "[OBJECTIVE | help | resume N]");
+        Add("subgoal", "Review a success criterion for the current goal.", "add TEXT");
+        Add("loop", "Review a bounded repeating task.", "[INTERVAL] TASK [--times N] [--until CONDITION]");
         Add("cron routines", "List scheduled routines.");
         Add("blueprint bp", "Review a scheduled routine template.");
         Add("suggestions suggest", "Inspect or review automation suggestions.");

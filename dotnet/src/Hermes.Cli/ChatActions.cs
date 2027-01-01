@@ -140,7 +140,8 @@ public sealed partial class CliApplication
     {
         if (!_host.Settings.Allows(Toolset.Skills))
             return [];
-        var commands = _host.Library.Skills.List().ToDictionary(s => "/" + s.Name, s => s.Name, StringComparer.OrdinalIgnoreCase);
+        var commands = _host.Library.Skills.List().Where(s => !CommandHelp.Retired("/" + s.Name))
+            .ToDictionary(s => "/" + s.Name, s => s.Name, StringComparer.OrdinalIgnoreCase);
         foreach (var name in commands.Values.ToArray())
         {
             commands.TryAdd("/" + name.Replace('_', '-'), name);

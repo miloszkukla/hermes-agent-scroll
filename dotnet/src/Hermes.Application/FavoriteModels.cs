@@ -22,7 +22,7 @@ public sealed partial class AgentHost
     }
 
     /// <summary>A local presentation preference. A saved ID can never supply an endpoint or authorize a model change.</summary>
-    internal sealed class FavoriteModels
+    internal sealed partial class FavoriteModels
     {
         private const string FileName = "favorite-models.json";
         private const int MaxEntries = 256, MaxBytes = 160 * 1024;

@@ -274,8 +274,8 @@ internal sealed class GatewayConnection : IAsyncDisposable
         }
     }
 
-    public Task ReplyAsync(string id, object result, CancellationToken cancellationToken) =>
-        SendAsync(new { jsonrpc = "2.0", id, result }, cancellationToken);
+    public Task ReplyAsync(string id, object result, CancellationToken cancellationToken, Action? beforeSend = null) =>
+        SendAsync(new { jsonrpc = "2.0", id, result }, cancellationToken, beforeSend);
 
     public Task DeclineAsync(JsonElement id) =>
         SendAsync(new { jsonrpc = "2.0", id, error = new { code = -32601, message = "unknown_method" } }, _stop.Token);

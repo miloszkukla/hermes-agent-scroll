@@ -13,7 +13,7 @@ public sealed partial class MainWindow
     internal bool CanBrowseInput(ChatViewModel chat) =>
         chat == _current && !_closing && !_checkingClose && _gateway == null && _live?.Chat != chat &&
         chat.HasComposer && chat.CanPost && !chat.Remote && !chat.IsGroup && !chat.RunsLocalModel &&
-        !chat.HasBrowser && !chat.Busy && !chat.BusyDraft && !chat.Submitting && !chat.WorkingElsewhere &&
+        !chat.HasBrowser && !chat.HasReplyTarget && !chat.Busy && !chat.BusyDraft && !chat.Submitting && !chat.WorkingElsewhere &&
         !chat.DraftConflict && !SideDraft(chat.Draft) && chat.LocalQueue.Count == 0 && chat.QueuePermit == null &&
         chat.SavingInput is not { IsCompleted: false } && chat.Id is { } id && !_host.ChatInUse(id) &&
         _questions.CurrentCount != 0 && !OwnedWindows.Any(w => w.IsVisible);

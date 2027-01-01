@@ -204,6 +204,11 @@ public sealed partial class MainWindow
                 try { await ReadingSettingsAsync(sheet, look); }
                 catch (Exception ex) { sheet.Fail(ex); }
             }, "outline")));
+            if (_gateway == null) form.Add(Ui.Button("Quick reactions", async (_, _) =>
+            {
+                try { await QuickReactionsAsync(sheet); }
+                catch (Exception ex) { sheet.Fail(ex); }
+            }, "outline"));
             form.Add(Ui.Field("Tool access", access, "Ask requires permission for changes and shell commands. ReadOnly allows project reads. Chat sends no tools."));
             form.Add(project);
             form.Add(enter);
@@ -314,6 +319,7 @@ public sealed partial class MainWindow
         var name = Ui.Input(choice?.SuggestedModel ?? chat.Model, "Model ID");
         var defaults = new CheckBox { Content = "Set as the default for new chats" };
         var noModel = Ui.Label("The model applies to this conversation on the configured provider.", "muted");
+        Func<CancellationToken, Task>? discover = null;
         var fetch = Ui.Button("Load models", async (s, _) =>
         {
             var button = (Button)s!;
@@ -322,6 +328,11 @@ public sealed partial class MainWindow
             {
                 using var timeout = CancellationTokenSource.CreateLinkedTokenSource(_lifetime.Token);
                 timeout.CancelAfter(TimeSpan.FromSeconds(15));
+                if (discover != null && defaults.IsChecked != true)
+                {
+                    await discover(timeout.Token);
+                    return;
+                }
                 var ids = await _host.ModelsAsync(_host.Settings, token: timeout.Token);
                 if (!sheet.IsVisible) return;
                 if (ids.Count == 0) throw new InvalidOperationException("The provider returned no models.");
@@ -345,7 +356,7 @@ public sealed partial class MainWindow
         {
             favorite = pick;
             sheet.Close(false);
-        });
+        }, out discover);
         if (favorites != null)
             defaults.IsCheckedChanged += (_, _) => favorites.IsEnabled = defaults.IsChecked != true;
         sheet.Form.Children.Add(Ui.Field("Model ID", Ui.Columns(name, favorites == null ? fetch : Ui.Row(favorites, fetch), "*,Auto")));
@@ -417,11 +428,13 @@ public sealed partial class MainWindow
         finally { _questions.Release(); }
     }
 
-    private Task<bool> ApproveAsync(ChatViewModel chat, ApprovalRequest request, CancellationToken token) =>
-        OnDispatcherAsync(() =>
+    private Task<bool> ApproveAsync(ChatViewModel chat, ApprovalRequest request, CancellationToken token, RequestOwner? owner = null)
+    {
+        bool project = request.ToolName is "inspect_project" or "save_instructions" or "save_plan";
+        bool strict = project || Toolsets.Group(request.ToolName) == Toolset.Desktop;
+        return RequestAsync(owner, "approval", strict, ct =>
         {
-            bool project = request.ToolName is "inspect_project" or "save_instructions" or "save_plan";
-            if ((project || chat.HasBrowser || Toolsets.Group(request.ToolName) == Toolset.Desktop) && (chat != _current || _closing || _settingsOpen))
+            if ((strict || chat.HasBrowser) && (chat != _current || _closing || _settingsOpen))
                 return Task.FromResult(false);
             var sheet = request.ToolName switch
             {
@@ -438,11 +451,12 @@ public sealed partial class MainWindow
             {
                 FontFamily = Ui.Font("MonoFont"), Text = request.Details, TextWrapping = TextWrapping.Wrap, FontSize = 13
             });
-            return sheet.OpenAsync(this, sheet.Cancel, token);
-        }, token);
+            return sheet.OpenAsync(this, sheet.Cancel, ct);
+        }, token, false);
+    }
 
-    private Task<string?> AskAsync(ChatViewModel chat, Question question, CancellationToken token) =>
-        OnDispatcherAsync(async () =>
+    private Task<string?> AskAsync(ChatViewModel chat, Question question, CancellationToken token, RequestOwner? owner = null) =>
+        RequestAsync<string?>(owner, "question", false, async ct =>
         {
             var sheet = new Sheet("Hermes asks", "Submit", 560, 480);
             sheet.Cancel.Content = "Skip";
@@ -461,9 +475,9 @@ public sealed partial class MainWindow
             }
             var input = Ui.Input(null, "Your answer", 3);
             sheet.Form.Children.Add(input);
-            if (!await sheet.OpenAsync(this, input, token)) return null;
+            if (!await sheet.OpenAsync(this, input, ct)) return null;
             var answers = question.Choices.Where((_, i) => choices[i].IsChecked == true).ToList();
             if (!string.IsNullOrWhiteSpace(input.Text)) answers.Add(input.Text.Trim());
             return answers.Count == 0 ? null : string.Join("\n", answers);
-        }, token);
+        }, token, null);
 }

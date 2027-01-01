@@ -12,7 +12,6 @@ namespace Hermes.Desktop.Views;
 
 public sealed partial class MainWindow
 {
-    private readonly Dictionary<string, CancellationTokenSource> _openQuestions = [];
     private sealed record Submission(string Id, string Draft, ChatAttachment[] Files);
     private readonly Dictionary<string, Submission> _submissions = [];
     private readonly Dictionary<ChatViewModel, string> _creationIds = [];
@@ -172,7 +171,7 @@ public sealed partial class MainWindow
                 chat.CanSteer = false;
                 chat.CanPost = false;
             }
-            foreach (var question in _openQuestions.Values) question.Cancel();
+            RetireRequests();
             _remoteCards?.Children.Clear();
             _current.Warning = "Disconnected. Reconnect from the gateway menu to check the last turn.";
             RefreshHeader();
@@ -200,6 +199,7 @@ public sealed partial class MainWindow
         _historyEdits.Clear();
         ResetTabRecovery();
         _tabs.Clear();
+        _chatTints.Clear();
         _updatedTabs.Clear();
         _unreadReports = 0;
         InboxUnread.IsVisible = false;
@@ -211,8 +211,8 @@ public sealed partial class MainWindow
         _corrections.Clear();
         _observedInputs.Clear();
         _creationIds.Clear();
-        foreach (var question in _openQuestions.Values) question.Cancel();
-        _openQuestions.Clear();
+        RetireRequests(all: true);
+        RequestCenter.Content = null;
         _fresh = null;
         _current.PropertyChanged -= DraftChanged;
         _current = new();
@@ -291,8 +291,9 @@ public sealed partial class MainWindow
                 Acknowledge(chat, unknown);
             else chat.Warning = "Review the transcript before retrying. The previous submission was not acknowledged.";
         }
+        RetireRequests();
         foreach (var prompt in snapshot.Prompts)
-            Run(() => RemotePromptAsync(_gateway!, chat, prompt));
+            Run(() => RemotePromptAsync(_gateway!, chat, prompt, restored: true));
         if (chat == _current && _remoteCards != null) Run(() => LoadRemoteControlsAsync(chat));
         return chat;
     }
@@ -405,13 +406,8 @@ public sealed partial class MainWindow
             RefreshActiveGroup();
             return;
         }
-        if (item.Type is "request.cancel" or "approval.settled" or "clarify.settled")
-        {
-            var field = item.Type == "request.cancel" ? "id" : "prompt_id";
-            if (item.Payload.TryGetProperty(field, out var key) && key.GetString() is { } stopped)
-                _openQuestions.GetValueOrDefault(stopped)?.Cancel();
-            return;
-        }
+        if (_pendingRequests.Count != 0) RetireRequests();
+        if (item.Type is "request.cancel" or "approval.settled" or "clarify.settled") return;
         if (item.Type == "sessions.changed")
         {
             _queryTimer.Stop();
@@ -472,6 +468,7 @@ public sealed partial class MainWindow
                 chat.Commit(new("tool", item.Text, ToolName: item.Payload.TryGetProperty("name", out var name) ? name.GetString() : null));
                 break;
             case "message.complete":
+                RetireRequests(ended: chat);
                 chat.Activity = "Updating history…";
                 if (item.Text.Length > 0) chat.Commit(new("assistant", item.Text));
                 if (item.Payload.TryGetProperty("status", out var status) && status.GetString() is "error" or "interrupted")
@@ -485,6 +482,7 @@ public sealed partial class MainWindow
                 break;
             case "error":
             case "session.unavailable":
+                RetireRequests(ended: chat);
                 chat.Warning = item.Text;
                 chat.Busy = false;
                 break;
@@ -496,19 +494,21 @@ public sealed partial class MainWindow
         }
     }
 
-    private async Task RemotePromptAsync(GatewayClient client, ChatViewModel chat, GatewayPrompt prompt)
+    private async Task RemotePromptAsync(GatewayClient client, ChatViewModel chat, GatewayPrompt prompt, bool restored = false)
     {
-        using var stop = CancellationTokenSource.CreateLinkedTokenSource(_lifetime.Token);
-        if (!_openQuestions.TryAdd(prompt.Id, stop)) return;
+        var owner = new RequestOwner(_host, chat, prompt.SessionId, Gateway: client, Prompt: prompt) { RequireReview = restored };
+        if (!RequestCurrent(owner)) return;
+        var token = _lifetime.Token;
         try
         {
             if (prompt.Kind == "approval")
             {
                 var allow = prompt.Choices.Contains("once") && await ApproveAsync(chat,
-                    new("Gateway", "Allow this request once?", prompt.Text), stop.Token);
+                    new("Gateway", "Allow this request once?", prompt.Text), token, owner);
+                if (!RequestCurrent(owner)) return;
                 if (allow && prompt.Payload.TryGetProperty("jobs", out var jobs) && jobs.ValueKind == JsonValueKind.Array && jobs.GetArrayLength() > 0)
-                    await client.RespondApprovalAsync(prompt, "once", jobs.EnumerateArray().Select(j => j.GetProperty("index").GetInt32()).ToArray(), stop.Token);
-                else await client.RespondAsync(prompt, allow ? "once" : "deny", stop.Token);
+                    await client.RespondApprovalAsync(prompt, "once", jobs.EnumerateArray().Select(j => j.GetProperty("index").GetInt32()).ToArray(), token);
+                else await client.RespondAsync(prompt, allow ? "once" : "deny", token);
             }
             else if (prompt.IsServerRequest && prompt.Payload.TryGetProperty("questions", out var questions))
             {
@@ -519,17 +519,19 @@ public sealed partial class MainWindow
                         ? choices.EnumerateArray().Select(c => c.GetString() ?? "").ToArray() : [];
                     var question = new Question(q.GetProperty("question").GetString() ?? "", options,
                         q.TryGetProperty("multi_select", out var multi) && multi.ValueKind == JsonValueKind.True);
-                    answers[q.GetProperty("qid").GetString()!] = await AskAsync(chat, question, stop.Token);
+                    answers[q.GetProperty("qid").GetString()!] = await AskAsync(chat, question, token, owner);
                 }
-                await client.RespondQuestionsAsync(prompt, answers, stop.Token);
+                if (!RequestCurrent(owner)) return;
+                await client.RespondQuestionsAsync(prompt, answers, token);
             }
             else
             {
-                var answer = await AskAsync(chat, new(prompt.Text, prompt.Choices, false), stop.Token);
-                await client.RespondAsync(prompt, answer ?? "", stop.Token);
+                var answer = await AskAsync(chat, new(prompt.Text, prompt.Choices, false), token, owner);
+                if (!RequestCurrent(owner)) return;
+                await client.RespondAsync(prompt, answer ?? "", token);
             }
         }
-        finally { _openQuestions.Remove(prompt.Id); }
+        catch (InvalidOperationException) when (!RequestCurrent(owner)) { }
     }
 
     private async Task GatewayCommandAsync(string command)

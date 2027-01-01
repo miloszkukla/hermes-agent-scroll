@@ -62,7 +62,7 @@ public sealed partial class MainWindow
 
     internal async Task QueueLocalDraftAsync(ChatViewModel chat, string? payload = null)
     {
-        if (chat.Remote || chat.Id == null || !chat.HasComposer || chat.BrowsingInput || chat.Submitting || _current != chat ||
+        if (chat.Remote || chat.Id == null || !chat.HasComposer || chat.BrowsingInput || chat.HasReplyTarget || chat.Submitting || _current != chat ||
             _closing || _checkingClose || !chat.CanSteer && chat.LocalQueue.Count == 0) return;
         if (payload == null && chat.Draft.TrimStart().StartsWith('/'))
             throw new InvalidOperationException("Queue a message. Run slash commands separately.");
@@ -201,8 +201,9 @@ public sealed partial class MainWindow
     private async Task RunLocalTurnsAsync(ChatViewModel chat, ChatMessage? initial = null, string? draft = null,
         SessionGoal? goal = null, int? additionalTurns = null, SessionLoop? loop = null, ReviewedWorkspaceInput? workspaceInput = null,
         LiveReplyShare? share = null, FastSelection? fast = null, BrowserConnection? browser = null, ReasoningSelection? reasoning = null,
-        RecalledInput? recall = null)
+        RecalledInput? recall = null, ReplySelection? reply = null)
     {
+        if (chat.ReplyTarget != reply) throw new InvalidOperationException(ReplyHint);
         if (chat.Browser != browser) throw new InvalidOperationException(ReaderOnly);
         var host = _host;
         var id = chat.Id!;
@@ -232,7 +233,8 @@ public sealed partial class MainWindow
                 return;
             }
             var success = initial == null || await SendLocalTurnAsync(chat, initial, draft, null, null, cts.Token,
-                workspaceInput: workspaceInput, share: share, fast: fast, browser: browser, reasoning: reasoning, recall: recall);
+                workspaceInput: workspaceInput, share: share, fast: fast, browser: browser, reasoning: reasoning, recall: recall, reply: reply);
+            if (reply != null) return;
             if (browser != null)
             {
                 if (!success) chat.Browser = null;

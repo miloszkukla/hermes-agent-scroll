@@ -241,12 +241,14 @@ public sealed partial class SessionStore : IDisposable
             using var projects = Command(tx, ProjectSchema);
             projects.ExecuteNonQuery();
             PromptSchema(tx);
+            ReplySchema(tx);
             GoalSchema(tx);
             LoopSchema(tx);
             WorkerSchema(tx);
             SideJobSchema(tx);
             TitleSchema(tx);
             TransferSchema(tx);
+            ChatColorSchema(tx);
             LibrarySchema(tx);
             RecoverySchema(tx);
             LifetimeSchema(tx, upgrade);
@@ -261,6 +263,7 @@ public sealed partial class SessionStore : IDisposable
             MixtureSchema(tx);
             ServiceTierSchema(tx);
             UnreadSchema(tx);
+            ReactionSchema(tx);
         });
         CollectLifetimes(scan: true);
     }

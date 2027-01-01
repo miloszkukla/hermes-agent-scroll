@@ -124,6 +124,7 @@ public sealed partial class MainWindow
                 if (chat.Busy) { chat.Warning = "History changed. Reopen this chat after the current turn."; return; }
                 chat.LoadWindow(local);
                 view.Follow(true);
+                await LoadRepliesAsync(chat);
                 return;
             }
             if (chat.ReadingHistory || chat.PageLimitReached)
@@ -132,6 +133,7 @@ public sealed partial class MainWindow
                 view.ShowHistoryItem(later ? chat.DisplayedItems.FirstOrDefault() : chat.DisplayedItems.LastOrDefault());
             }
             else await view.InsertHistoryAsync(chat, () => chat.PrependWindow(local));
+            await LoadRepliesAsync(chat);
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
         {
@@ -162,6 +164,8 @@ public sealed partial class MainWindow
                     token.IsCancellationRequested || chat.Removed) return;
                 if (page == null) { chat.Warning = "That message is no longer available."; return; }
                 chat.ReadWindow(page);
+                await LoadRepliesAsync(chat);
+                if (host != _host || chat.Id != id || view != ViewFor(chat) || token.IsCancellationRequested || chat.Removed) return;
                 row = chat.DisplayedItems.FirstOrDefault(item => item.Source.Sequence == sequence);
             }
             finally { chat.LoadingHistory = false; }
@@ -181,6 +185,7 @@ public sealed partial class MainWindow
             if (_host != host || chat.Id != id || chat.Removed || ViewFor(chat) == null) return;
             if (full == null) { chat.Warning = "That message is no longer available."; return; }
             chat.ReplacePreview(item, full);
+            await LoadRepliesAsync(chat);
         }
         finally { chat.LoadingHistory = false; }
     }

@@ -21,6 +21,16 @@ Use the model selector or [`/model`](ModelOptions.md) to change one chat. Try `/
 
 To keep frequently used model IDs at hand, open `/model` and choose [Favorites](FavoriteModels.md). Stars stay with this profile and provider. Selecting a favorite fills the form. Review the destination and possible cost changes before applying it.
 
+Use [model filters](ModelVisibility.md) in the same window to hide an ID or keep a manual entry offline. Search includes hidden models. These choices do not switch the model in a chat.
+
+## Reply to a message
+
+In an idle private chat, choose the arrow beside Copy. Select a passage, check the exact excerpt and choose **Use quote**. Write your question and send it as plain text. The [quote](ReplyContext.md) accompanies just that turn. Click a saved quote header to reopen the message.
+
+![A reply with a short quotation from an earlier message](images/quote-response.png)
+
+To annotate a message privately, enable [Quick reactions](Reactions.md) in **Settings → Behavior**. Choose a reaction with the smile button. Selecting it twice removes it. Reactions stay in the local database and never accompany a model request.
+
 ## Copy a reply or paste an image
 
 In an idle private chat on this device, use `/copy` to copy the latest available assistant reply. Type `/copy 2` for the second assistant response, including earlier conversation pages. [Numbering and filtering](ResponseSelection.md) apply even when a tool call or an interrupted reply left an empty row. A single reply can contain up to 1 MiB of text. Review sensitive answers before copying because other applications may keep clipboard history.
@@ -85,6 +95,8 @@ Open **Background tasks** with `/bg` or `/bg --list`. Choose **View result**, **
 An original Hermes gateway may run commands, edit files, save another chat and show the result to other viewers. **Stop waiting** leaves that owner in control. A native owner requires `--allow-background` and an approved workspace. Its answer goes only to the requesting connection. Connected lists are temporary. See [private and gateway controls](TerminalBackground.md) for mode differences.
 
 ## Find commands and check the local version
+
+Use `/help` or `/?` for [command help](CommandHelp.md). Try `/help /q` to find the queue controls. Press **Ctrl+K** and choose **Browse slash commands** to search without disturbing a draft. The guide contains no actions that can run a command.
 
 Press **Ctrl+K** or type `/palette`. Add a few letters to filter action titles, such as `/palette About`. Choose **About Hermes** or type `/v` for the application and runtime versions.
 
@@ -310,6 +322,10 @@ Enter `/save` to choose a format and a new filename. Use `/save html "release no
 The preview includes saved user and assistant text. Review it for private information even with extra credential scanning enabled. The JSON transcript leaves out system instructions, private reasoning, tool contents, attachments and unsent drafts. For a full private copy use **Export JSON backup** from the chat menu. Connected chats cannot save through the private profile.
 
 ## Conversations, tabs and drafts
+
+Choose **Chat actions → Chat color** for a saved private chat. A chat with no color of its own follows the most specific matching [project color](ChatColors.md). These marks are independent of **NEW** and **Review**.
+
+When a background chat asks for permission or clarification, choose **Review** on its tab. **Needs input** in the header goes to the oldest [waiting request](PendingRequests.md), even if you closed that tab. Check the chat name and the exact operation. Switching to the chat grants no permission.
 
 **NEW** marks a private chat with a [completed reply you haven’t viewed](Unread.md). Read the latest reply in the foreground or choose **Mark read** in Chat actions. **Mark all private chats read…** includes chats outside the current filter and preserves replies that arrive during review.
 

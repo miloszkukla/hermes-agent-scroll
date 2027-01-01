@@ -53,7 +53,11 @@ public sealed partial class MainWindow
     {
         var key = new TabId(id, room);
         var closed = id == null ? _fresh : _open.GetValueOrDefault(id);
-        if (closed != null && TabId.Of(closed) == key) closed.Browser = null;
+        if (closed != null && TabId.Of(closed) == key)
+        {
+            closed.Browser = null;
+            closed.ReplyTarget = null;
+        }
         if (OtherPane?.DataContext is ChatViewModel other)
         {
             if (key == TabId.Of(_current))
@@ -76,12 +80,16 @@ public sealed partial class MainWindow
         var selected = TabId.Of(_current);
         _updatedTabs.Remove(selected);
         UpdateTray();
+        var waiting = _pendingRequests.Where(item => item.Parked && RequestCurrent(item.Owner)).ToArray();
+        RequestCenter.IsVisible = waiting.Length > 0;
+        RequestCenter.Content = waiting.Length == 0 ? null : ReviewBadge(waiting[0], waiting.Length);
         foreach (var key in _tabs)
         {
             bool active = key == selected;
+            var pending = waiting.FirstOrDefault(item => item.Owner.Id == key.Session);
             var title = _tabNames.GetValueOrDefault(key, "New chat");
             var tab = new Border { CornerRadius = new(7), HorizontalAlignment = HorizontalAlignment.Center };
-            if (active) tab.Bind(Border.BackgroundProperty, new DynamicResourceExtension("Stage"));
+            if (active || pending != null) tab.Bind(Border.BackgroundProperty, new DynamicResourceExtension("Stage"));
             var select = Ui.Button("", (s, e) =>
             {
                 if (active) ChatMenu(s, e);
@@ -91,6 +99,12 @@ public sealed partial class MainWindow
             var label = new TextBlock { Text = title, MaxWidth = active ? 250 : 146, TextTrimming = TextTrimming.CharacterEllipsis };
             var content = Ui.Row(label);
             content.VerticalAlignment = VerticalAlignment.Center;
+            var tint = _gateway == null && key.Session is { } id ? _chatTints.GetValueOrDefault(id) : null;
+            if (tint != null)
+            {
+                label.MaxWidth -= 13;
+                content.Children.Insert(0, ColorMark(tint));
+            }
             bool updated = _updatedTabs.Contains(key);
             if (updated)
             {
@@ -101,8 +115,10 @@ public sealed partial class MainWindow
             if (active) content.Children.Add(new SymbolIcon { Symbol = Symbol.ChevronDown, FontSize = 13 });
             select.Content = content;
             var description = updated ? title + " · New activity" : title;
-            AutomationProperties.SetName(select, active ? "Chat actions for " + title : "Switch to " + description);
+            if (tint != null) description += " · " + tint.Description;
+            AutomationProperties.SetName(select, (active ? "Chat actions for " : "Switch to ") + description);
             ToolTip.SetTip(select, description);
+            Control face = pending == null ? select : Ui.Row(select, ReviewBadge(pending));
             if (_tabs.Count > 1)
             {
                 var close = Ui.Button("", (_, _) => Run(() => CloseTabAsync(key)), "compact");
@@ -110,11 +126,11 @@ public sealed partial class MainWindow
                 close.Padding = new Thickness(4);
                 ToolTip.SetTip(close, "Close tab");
                 AutomationProperties.SetName(close, "Close " + title);
-                var strip = Ui.Row(select, close);
+                var strip = Ui.Row(face, close);
                 strip.Spacing = 0;
                 tab.Child = strip;
             }
-            else tab.Child = select;
+            else tab.Child = face;
             tab.PointerPressed += (_, e) =>
             {
                 if (e.GetCurrentPoint(tab).Properties.IsMiddleButtonPressed)

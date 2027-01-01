@@ -86,8 +86,12 @@ public sealed partial class MainWindow
                     if (_current == chat) RefreshHeader();
                     else RecordTab(chat);
                 }
+                if (view.Messages.Count > 0 || view.Reset) await LoadRepliesAsync(chat);
             }
             if (refresh && !_closing && host == _host && _gateway == null) await RefreshAsync();
+            foreach (var pane in new[] { PrimaryPane, _rightPane })
+                if (pane != null && !_closing && host == _host && _gateway == null)
+                    await pane.ObserveReactionsAsync(host.Store, marker, _lifetime.Token);
         }
         catch (ObjectDisposedException) when (_closing || host != _host) { }
         finally { _observing = false; }
@@ -124,6 +128,7 @@ public sealed partial class MainWindow
     private static void MarkRemoved(ChatViewModel chat)
     {
         chat.Removed = true;
+        chat.ReplyTarget = null;
         chat.Goal = null;
         chat.Loop = null;
         chat.Archived = false;

@@ -8,6 +8,7 @@ public sealed partial class MainWindow
     private const string NavigationHint = "Use this command directly in an idle chat. Nothing was queued or sent.";
 
     private static bool NavigationCommand(ReadOnlySpan<char> line) =>
+        GuideControl(line) ||
         Matches(line, "/version") || Matches(line, "/v") || Matches(line, "/debug") || Matches(line, "/palette") ||
         Matches(line, "/verbose") || Matches(line, "/focus") ||
         Matches(line, "/ts") || Matches(line, "/timestamps") || Matches(line, "/sb") || Matches(line, "/statusbar");
@@ -22,6 +23,11 @@ public sealed partial class MainWindow
         if (chat.Busy || chat.Submitting || chat.DraftConflict)
         {
             chat.Warning = NavigationHint;
+            return;
+        }
+        if (GuideControl(text) && !Matches(text, "/focus"))
+        {
+            await GuideCommandAsync(chat, text, fromDraft: true);
             return;
         }
         var parts = text.Split((char[]?)null, 2, StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);

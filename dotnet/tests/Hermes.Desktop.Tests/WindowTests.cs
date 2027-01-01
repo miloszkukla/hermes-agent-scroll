@@ -57,11 +57,14 @@ public sealed partial class WindowTests
         public TaskCompletionSource SideCancelled { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
         public int SideCount { get; private set; }
         public ToolCall? NextAction { get; set; }
+        public Func<IReadOnlyList<ChatMessage>, CancellationToken, Task>? ObserveInput { get; set; }
+        public Dictionary<string, ToolCall> DelayedActions { get; } = [];
 
         public async Task<ChatMessage> CompleteAsync(IReadOnlyList<ChatMessage> messages,
             IReadOnlyList<ToolDefinition> tools, Action<string> onText, Action<TokenUsage>? onUsage = null,
             CancellationToken cancellationToken = default)
         {
+            if (ObserveInput != null) await ObserveInput(messages, cancellationToken);
             if (FailNextRequest)
             {
                 FailNextRequest = false;
@@ -136,6 +139,7 @@ public sealed partial class WindowTests
                 var finish = FinishFollowing != null && messages.Count(row => row.Role == "user") > 1 ? FinishFollowing : Finish;
                 if (IgnoreCancellation) await finish.Task;
                 else await finish.Task.WaitAsync(cancellationToken);
+                if (DelayedActions.TryGetValue(messages[^1].Content, out var action)) return new("assistant", "", [action]);
                 return new("assistant", "Finished");
             }
             onText(Reply[..4]);

@@ -77,8 +77,14 @@ public sealed partial class SessionStore
 
     internal IReadOnlyList<ChatMessage> AppendBatch(string id, IReadOnlyList<ChatMessage> messages, QueueClaim? queued,
         PromptPolicy? policy, string? initialTitle = null, SessionInfo? expectedSession = null,
-        SessionRoute? expectedRoute = null, LiveBoundary? expectedLive = null, InputSource? expectedInput = null) => Write(tx =>
+        SessionRoute? expectedRoute = null, LiveBoundary? expectedLive = null, InputSource? expectedInput = null,
+        ReplyWrite? quote = null) => Write(tx =>
     {
+        if (quote != null)
+        {
+            if (expectedInput != null || expectedSession != null || expectedLive != null) throw ChangedQuote();
+            expectedLive = quote.Source.Chat;
+        }
         if (expectedInput != null)
         {
             CheckInputSource(tx, id, expectedInput);
@@ -101,8 +107,10 @@ public sealed partial class SessionStore
         var result = new ChatMessage[messages.Count];
         for (int i = 0; i < messages.Count; i++)
             result[i] = InsertMessage(tx, id, new StoredMessage(messages[i]));
+        if (quote != null) SaveQuote(tx, id, quote, result[^1]);
         if (Array.FindLast(result, CompletedReply) is { } reply)
             RecordCompletion(tx, id, reply);
+        TrackReactionRows(tx, id, result);
         if (policy != null)
         {
             if (result is not [{ Role: "system" }, { Role: "user" }])

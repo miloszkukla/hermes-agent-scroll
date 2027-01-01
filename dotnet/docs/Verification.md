@@ -4,20 +4,20 @@ The source target was [Hermes Agent on main at 3adeaf6](https://github.com/milos
 
 ## Release results
 
-The clean Linux x64 build used .NET SDK 11.0.101, runtime 11.0.1 and Avalonia 12.1.6. Restore and compilation ran with warnings treated as errors. All **9,528 tests** passed in **28 test projects**, including both optional gateway checks. There were no skipped tests or build warnings. Counts come from the individual Release TRX reports. Each data-driven case counts as one test.
+The clean Linux x64 build used .NET SDK 11.0.101, runtime 11.0.1 and Avalonia 12.1.6. Restore and compilation ran with warnings treated as errors. All **9,678 tests** passed in **28 test projects**, including both optional gateway checks. There were no skipped tests or build warnings. Counts come from the individual Release TRX reports. Each data-driven case counts as one test.
 
 | Test area | Passed | Test area | Passed | Test area | Passed |
 | --- | ---: | --- | ---: | --- | ---: |
 | A2A | 54 | History | 94 | Server | 212 |
-| Application | 2015 | Images | 82 | SessionServer | 174 |
+| Application | 2073 | Images | 82 | SessionServer | 174 |
 | Audio | 19 | Learning | 119 | SkillHub | 65 |
-| Backup | 138 | LocalModels | 148 | Speech | 77 |
+| Backup | 142 | LocalModels | 148 | Speech | 77 |
 | Board | 25 | Mcp | 56 | Starmap | 31 |
-| Cli | 1290 | Messaging | 481 | Storage | 558 |
+| Cli | 1294 | Messaging | 481 | Storage | 569 |
 | Code | 55 | Migration | 124 | Tools | 1116 |
 | Context | 150 | Portal | 124 | Web | 176 |
-| Desktop | 650 | Routines | 298 |  |  |
-| Gateway | 616 | Runtime | 581 |  |  |
+| Desktop | 719 | Routines | 298 |  |  |
+| Gateway | 620 | Runtime | 581 |  |  |
 
 ## Reproduce from source
 
@@ -158,6 +158,14 @@ XAML_MCP=1 dotnet run --project src/Hermes.Desktop -- --home /path/to/disposable
 - **Model favorites** — Filtered an offline list and starred and removed exact model IDs. An explicit catalog load used a loopback fixture. The test switched routes, replaced a profile, exercised pointer and keyboard shortcuts and canceled the charge review without changing the active model.
 
 - **Reader cancellation timing** — Forced page revocation to complete before the outer cancellation callback at both the navigation and publication prompts. The active turn reported cancellation and neither path shared a captured page. All 35 browser-connection cases passed four times in the focused check.
+
+### Working in more than one chat
+
+- **Quoting an earlier reply** — In the running Linux desktop, selected three words with the keyboard and clicked the action with the mouse. Inspected the next two requests to a loopback streaming provider. The first quoted only the selection. The second had no reply note. The database held the original user text. A separate regression exercises a pointer click and a focus change followed by Enter.
+- **Pending questions** — One background tab requested a file write while a new chat had an unsent draft. Closed the waiting tab, continued typing and reopened the request from **Needs input**. Denying the write left the file absent. The provider received the denial and no part of the unrelated draft. Automated checks also cover connection loss and stale request IDs.
+- **Chat markings** — Checked reactions on identical text in different panes, a competing update, message removal and restart. Checked project color inheritance, competing selections, clearing and restoration. Compared ordinary prompts and backups to make sure they omit these local annotations.
+- **Finding a model** — Filtered a 1,201-entry test catalog. Checked an offline manual ID, hidden and starred entries, restored visibility, modified routes, stale settings and narrow windows. Selecting an ID still required a separate model review.
+- **Command reference** — Compared the pinned registry with private, connected and local-model help. Six attended terminal lookups on a disposable profile exercised topics, aliases and migration hints. Checked filter changes, active chats, shortcut collisions and draft preservation in Avalonia.
 
 ## Package checks and limits
 

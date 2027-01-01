@@ -77,7 +77,7 @@ public sealed partial class MainWindow
                 {
                     favorite = pick;
                     target.Text = pick.Model;
-                });
+                }, out _);
                 sheet.Form.Children.Add(Ui.Field("Model ID", favorites == null ? target : Ui.Columns(target, favorites, "*,Auto")));
                 sheet.Form.Children.Add(Ui.Field("Reasoning for direct messages", effort));
                 sheet.Form.Children.Add(Ui.Label("Availability depends on the provider and model. More reasoning can increase the cost.", "muted"));

@@ -81,7 +81,7 @@ For a private `chat` session with a selected workspace, type `Review @file:READM
 | `/live share`, `/live watch`, `/live status`, `/live stop` | [Share one private reply](TerminalLive.md) with a read-only viewer on the same device. Enter the invitation only in the masked field. |
 | `/sethome`, `/handoff` | [Approve or revoke a Telegram destination](Transfers.md), then review a continuation note. A pull discloses the note. |
 | `/ts`, `/timestamps`, `/sb`, `/statusbar` | [Message times and status](TerminalDisplay.md), including the busy indicator and battery. |
-| `/palette [TEXT]`, `/help [TEXT]`, `/redraw` | [Search for a command](TerminalPalette.md), filter help or redraw the current prompt with Ctrl+L. A picker selection stages a command for editing. |
+| `/palette [TEXT]`, `/help [TEXT]`, `/? [TEXT]`, `/redraw` | [Search for a command](TerminalPalette.md), [look up an option or alias](CommandHelp.md) or redraw the current prompt with Ctrl+L. A picker selection stages a command for editing. |
 | `/version`, `/v`, `/debug` | [Local version and diagnostic summary](Diagnostics.md). Connected chats omit settings. Nothing is uploaded. |
 | `/worktree [list\|audit [ID]\|new NAME\|prune --dry-run]` | [Inspect a local checkout or approve a new one](TerminalWorktrees.md). Creation keeps the current project selected. |
 | `/pause [REASON]`, `/pause status`, `/pause off` | Hold, inspect or resume new work on the local profile. |

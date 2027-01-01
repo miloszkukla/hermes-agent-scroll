@@ -16,11 +16,12 @@ namespace Hermes.Desktop.Views;
 public sealed partial class MainWindow
 {
     private sealed record FavoritePick(AgentHost.FavoriteModels Source, string Model);
-    private sealed record ModelRow(string Id, bool Favorite);
+    private sealed record ModelRow(string Id, bool Favorite, bool Hidden, bool Manual, bool Current);
 
     private Button? FavoriteButton(Sheet owner, ChatViewModel chat, TextBox model, bool review,
-        Action<FavoritePick> select)
+        Action<FavoritePick> select, out Func<CancellationToken, Task>? discover)
     {
+        discover = null;
         var host = _host;
         var id = chat.Id;
         var previous = chat.Model;
@@ -31,21 +32,31 @@ public sealed partial class MainWindow
             chat.Model == previous && !chat.DraftConflict && !chat.ApiManaged && !chat.HasBrowser &&
             !chat.WorkingElsewhere && chat.LocalQueue.Count == 0 && !chat.Removed;
         if (!Current() || host.OpenFavoriteModels() is not { } source) return null;
+        discover = async timeout =>
+        {
+            EnsureCurrent();
+            var ids = await source.DiscoverAsync(timeout);
+            if (ids.Count == 0) throw new InvalidOperationException("The provider returned no models.");
+            if (owner.IsVisible && !token.IsCancellationRequested) await BrowseAsync(ids);
+        };
         return Ui.Button("Favorites", async (_, _) =>
         {
-            try
-            {
-                EnsureCurrent();
-                var candidates = source.Candidates([model.Text?.Trim() ?? "", host.Settings.Model]);
-                var picked = await BrowseModelsAsync(owner, source, candidates, review, EnsureCurrent, token);
-                if (picked == null) return;
-                EnsureCurrent();
-                source.CheckSelection(picked);
-                select(new FavoritePick(source, picked));
-            }
+            try { await BrowseAsync(null); }
             catch (OperationCanceledException) when (token.IsCancellationRequested) { }
             catch (Exception ex) { if (owner.IsVisible) owner.Fail(ex); }
         }, "outline");
+
+        async Task BrowseAsync(IReadOnlyList<string>? catalog)
+        {
+            EnsureCurrent();
+            var active = id == null ? previous ?? host.Settings.Model : host.ReviewProvider(id).SuggestedModel;
+            var candidates = source.Candidates([model.Text?.Trim() ?? "", active, host.Settings.Model]);
+            var picked = await BrowseModelsAsync(owner, source, candidates, review, EnsureCurrent, token, active, catalog);
+            if (picked == null) return;
+            EnsureCurrent();
+            source.CheckSelection(picked);
+            select(new FavoritePick(source, picked));
+        }
 
         void EnsureCurrent()
         {
@@ -53,20 +64,36 @@ public sealed partial class MainWindow
         }
     }
 
-    private static async Task<string?> BrowseModelsAsync(Sheet owner, AgentHost.FavoriteModels source,
-        string[] candidates, bool review, Action ensureCurrent, CancellationToken token)
+    private async Task<string?> BrowseModelsAsync(Sheet owner, AgentHost.FavoriteModels source,
+        string[] candidates, bool review, Action ensureCurrent, CancellationToken token, string active,
+        IReadOnlyList<string>? catalog)
     {
         using var lifetime = CancellationTokenSource.CreateLinkedTokenSource(token);
-        var sheet = new Sheet("Favorite models", review ? "Review for this chat" : "Select", 620, 560);
+        var title = catalog == null ? "Favorite models" : "Choose model";
+        var sheet = new Sheet(title, review ? "Review for this chat" : "Select", 620, 624);
         sheet.Form.Spacing = 6;
         var filter = Ui.Input("", "Filter models");
         var only = new CheckBox { Content = "Favorites only" };
         var summary = Ui.Label("", "muted");
         var saved = source.Read();
-        var rows = new ListBox { Height = Math.Clamp(owner.Bounds.Height - 322, 106, 228) };
+        var visibility = source.Visibility();
+        visibility.Populate(candidates.Concat(saved), catalog ?? []);
+        var rows = new ListBox { Height = Math.Clamp(Bounds.Height - 322, 100, 338) };
         AutomationProperties.SetName(rows, "Models on this provider");
         string? selected = null;
         bool loading = false;
+        var hidden = new Avalonia.Controls.Primitives.ToggleButton { Content = "Show hidden" };
+        ToolTip.SetTip(hidden, "Include hidden IDs without changing the saved list. Search always includes them.");
+        var edit = new Button { Content = "Edit", Classes = { "outline" }, VerticalAlignment = VerticalAlignment.Center };
+        var add = new Button { Content = "Add ID", Classes = { "outline" }, VerticalAlignment = VerticalAlignment.Center };
+        VisibilityMenu(sheet, edit, show => Change(() => visibility.SetAll(show)),
+            () => Change(visibility.Reset), lifetime.Token);
+        add.Click += (_, _) =>
+        {
+            var id = filter.Text?.Trim() ?? "";
+            Change(() => visibility.Add(id), id);
+        };
+        ToolTip.SetTip(add, "Save this ID in the current profile for this provider. No request or model change.");
         rows.ItemTemplate = new FuncDataTemplate<ModelRow>((entry, _) =>
         {
             // Avalonia can clear the template's item while recycling a virtualized row.
@@ -103,7 +130,9 @@ public sealed partial class MainWindow
                 e.Handled = true;
                 if (!loading) { rows.SelectedItem = entry; Select(); }
             };
-            return Ui.Columns(star, label, "Auto,*");
+            var actions = VisibilityActions(entry, () => HideOrShow(entry),
+                () => Change(() => visibility.Remove(entry.Id), entry.Id));
+            return Ui.Columns(Ui.Columns(star, label, "Auto,*"), actions, "*,Auto");
         });
 
         var load = Ui.Button("Load models", async (sender, _) =>
@@ -111,6 +140,7 @@ public sealed partial class MainWindow
             if (loading) return;
             var button = (Button)sender!;
             loading = true;
+            edit.IsEnabled = add.IsEnabled = false;
             button.IsEnabled = rows.IsEnabled = sheet.Accept.IsEnabled = false;
             sheet.Error.IsVisible = false;
             button.Content = "Loading…";
@@ -122,9 +152,8 @@ public sealed partial class MainWindow
                 var ids = await source.DiscoverAsync(timeout.Token);
                 if (!sheet.IsVisible || lifetime.IsCancellationRequested) return;
                 ensureCurrent();
-                var choices = source.Candidates(ids);
-                if (choices.Length == 0) throw new InvalidDataException();
-                candidates = [.. candidates.Union(choices, StringComparer.Ordinal)];
+                visibility.Populate(candidates.Concat(saved), ids);
+                catalog = ids;
             }
             catch (Exception)
             {
@@ -134,6 +163,7 @@ public sealed partial class MainWindow
             finally
             {
                 loading = false;
+                edit.IsEnabled = add.IsEnabled = true;
                 button.IsEnabled = rows.IsEnabled = true;
                 button.Content = "Load models";
                 if (sheet.IsVisible) Refresh();
@@ -144,17 +174,25 @@ public sealed partial class MainWindow
         caption.TextTrimming = TextTrimming.CharacterEllipsis;
         ToolTip.SetTip(caption, caption.Text);
         ToolTip.SetTip(load, "Request this provider’s model list. Saved IDs may no longer be available.");
-        sheet.Form.Children.Add(caption);
+        sheet.Form.Children.Add(Ui.Columns(caption, summary, "*,Auto"));
         sheet.Form.Children.Add(Ui.Columns(filter, load, "*,Auto"));
-        sheet.Form.Children.Add(Ui.Columns(summary, only, "*,Auto"));
+        var options = new Panel { Children = { edit, add } };
+        sheet.Form.Children.Add(Ui.Columns(Ui.Row(only, hidden), options, "*,Auto"));
         sheet.Form.Children.Add(rows);
-        ToolTip.SetTip(filter, "Use ↑ and ↓ to select a model. Shift+Enter toggles its star.");
+        ToolTip.SetTip(filter, "↑ and ↓ select a model. Alt+H changes visibility and Shift+Enter toggles its star. Add ID saves a new ID.");
         filter.TextChanged += (_, _) => Refresh();
         only.IsCheckedChanged += (_, _) => Refresh();
+        hidden.IsCheckedChanged += (_, _) => Refresh();
         sheet.AddHandler(KeyDownEvent, (_, e) =>
         {
             if (!(filter.IsKeyboardFocusWithin || rows.IsKeyboardFocusWithin)) return;
-            if (e.Key == Key.Enter && e.KeyModifiers == KeyModifiers.Shift)
+            if (e.Key == Key.H && e.KeyModifiers == KeyModifiers.Alt)
+            {
+                e.Handled = true;
+                if (e.Source is Button { Tag: ModelRow focused }) HideOrShow(focused);
+                else if (rows.SelectedItem is ModelRow entry) HideOrShow(entry);
+            }
+            else if (e.Key == Key.Enter && e.KeyModifiers == KeyModifiers.Shift)
             {
                 e.Handled = true;
                 if (e.Source is Button { Tag: ModelRow focused }) Toggle(focused);
@@ -182,7 +220,7 @@ public sealed partial class MainWindow
             return Task.CompletedTask;
         };
         Refresh();
-        try { return await sheet.OpenAsync(owner, filter, token) ? selected : null; }
+        try { return await sheet.OpenAsync(owner, filter, token, heightReference: this) ? selected : null; }
         finally { await lifetime.CancelAsync(); }
 
         void Select()
@@ -197,8 +235,25 @@ public sealed partial class MainWindow
             {
                 ensureCurrent();
                 saved = source.Set(entry.Id, !entry.Favorite);
+                visibility.Populate(candidates.Concat(saved), catalog ?? []);
                 sheet.Error.IsVisible = false;
                 Refresh(entry.Id);
+                filter.Focus();
+            }
+            catch (Exception ex) { sheet.Fail(ex); }
+        }
+
+        void HideOrShow(ModelRow row) => Change(() => visibility.Set(row.Id, row.Hidden), row.Id);
+
+        void Change(Action apply, string? keep = null)
+        {
+            if (loading || !sheet.IsVisible || lifetime.IsCancellationRequested) return;
+            try
+            {
+                ensureCurrent();
+                apply();
+                sheet.Error.IsVisible = false;
+                Refresh(keep);
                 filter.Focus();
             }
             catch (Exception ex) { sheet.Fail(ex); }
@@ -207,16 +262,16 @@ public sealed partial class MainWindow
         void Refresh(string? keep = null)
         {
             var query = filter.Text?.Trim() ?? "";
-            var favorites = saved.ToHashSet(StringComparer.Ordinal);
-            var choices = only.IsChecked == true ? saved : saved.Union(candidates, StringComparer.Ordinal);
-            var visible = choices.Where(id => id.Contains(query, StringComparison.OrdinalIgnoreCase))
-                .Select(id => new ModelRow(id, favorites.Contains(id))).ToArray();
+            var visible = VisibleModels(visibility, saved, active, query, only.IsChecked == true, hidden.IsChecked == true);
+            add.IsVisible = query != "" && only.IsChecked != true && visible.Length == 0;
+            edit.IsVisible = !add.IsVisible;
+            var previous = rows.SelectedIndex;
             rows.ItemsSource = visible;
-            rows.SelectedIndex = visible.Length == 0 ? -1 : Math.Max(0, Array.FindIndex(visible, r => r.Id == keep));
+            int index = keep == null ? 0 : Array.FindIndex(visible, r => r.Id == keep);
+            rows.SelectedIndex = visible.Length == 0 ? -1 : Math.Clamp(index < 0 ? previous : index, 0, visible.Length - 1);
             if (rows.SelectedIndex >= 0) rows.ScrollIntoView(rows.SelectedIndex);
             sheet.Accept.IsEnabled = !loading && visible.Length != 0;
-            summary.Text = visible.Length == 0 ? "No matching models." :
-                Ui.Quantity(visible.Length, "model") + "  ·  " + Ui.Quantity(visible.Count(row => row.Favorite), "favorite");
+            summary.Text = visible.Length == 0 ? "No matches" : $"{visible.Length:N0} of {visibility.Models.Count:N0}";
         }
     }
 }

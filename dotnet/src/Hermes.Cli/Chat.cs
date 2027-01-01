@@ -710,10 +710,13 @@ public sealed partial class CliApplication
     }
 
     private const string SlashHelp = """
+        Conversation
         /new [TITLE]   /reset [TITLE]   /clear   /resume [ID | TITLE | N]   /sessions   /search QUERY   /history
         /resume all   /resume full   /resume search TEXT   /continue [ID | TITLE]
         /save <json|md|html> ["filename"] [redact]   Review a private transcript export.
         /pause [REASON]   /pause status   /pause off   Hold or resume new work for this profile.
+
+        Tasks and side questions
         /agents [watch|status]   /tasks   /agents tail ID   /agents steer ID TEXT   /agents stop ID
         During a native turn, Ctrl+T toggles live worker updates.
         /btw QUESTION   /btw --cancel   Ask separately without changing the conversation.
@@ -724,6 +727,8 @@ public sealed partial class CliApplication
         /verbose [off|new|all|verbose]   /verbose focus [on|off|status]   Adjust tool progress.
         /bg TEXT   /background TEXT   /review [FOCUS]   Run a separately approved background task.
         /bg --list   /bg --show ID   /bg --stop ID   /bg -- TEXT
+
+        Prompts and context
         /prompt [TEXT] or /compose [TEXT]   Review a message in an external editor.
         /recall [QUERY]   /recall @session:PROFILE/ID [#MESSAGE]
         /retry repeats the last prompt in a new branch.   /personality [NAME] changes the reply style.
@@ -735,6 +740,8 @@ public sealed partial class CliApplication
         /loop [INTERVAL] TASK [--times N] [--until CONDITION]   /loop help
         /compact [--preview] [here N | --keep N | FOCUS]   /compress
         /context [all]   /ctx   /insights [N | --days N] [--source native]
+
+        Profile, tools and automation
         /projects   /project ID [DIR]    /workspace [DIR]
         /export [FILE]   /model [ID|pick|reset] [--session] [--reasoning LEVEL]   /models   /status
         /reasoning [LEVEL|status|reset] [--session]   Review effort for direct messages in this chat.
@@ -752,6 +759,8 @@ public sealed partial class CliApplication
         /memory or /skills followed by pending, approval [on|off|status], diff ID, approve ID or reject ID.
         Use approve all or reject all for individual reviews. Decline to stop the list.
         /journey [--include-memory]   /inbox [RUN_ID]
+
+        Workspace and attachments
         /copy [NUMBER] copies a reply.   /paste stages a clipboard image in the current draft.
         /image PATH stages one workspace image. Quote paths containing spaces.
         /attach PATH   /detach   /checkpoints   /rollback [ID]   /learn [FOCUS]   /help   /quit
@@ -762,6 +771,8 @@ public sealed partial class CliApplication
         /sethome [approve ID|revoke]   /handoff [telegram|status|cancel]   Review a private continuation note
         /file-history [PATH]   /checkpoint-diff [--before|--after] ID PATH   /save-version ID PATH --as NEW_PATH
         /retain-version CHECKPOINT PATH   /retained   /compare-retained ID   /save-retained ID --as NEW_PATH   /forget-retained ID
+
+        Keyboard and queue
         Type a skill's name with a leading slash to run it now. Stack up to five before a question.
         Tab completes commands and local paths. Type @file:path:2-5 or @folder:src/ to review a selection.
         Esc twice opens the prompt picker on an empty line. Use ↑ and ↓ for history.

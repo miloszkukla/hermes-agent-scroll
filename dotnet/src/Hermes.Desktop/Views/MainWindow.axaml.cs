@@ -260,7 +260,11 @@ public sealed partial class MainWindow : Window
         }
         _draftTimer.Stop();
         _current.PropertyChanged -= DraftChanged;
-        if (_current != chat) EndLiveView();
+        if (_current != chat)
+        {
+            LeaveReview(_current);
+            EndLiveView();
+        }
         _current = chat;
         if (!chat.Busy) chat.SetProgress(_toolProgress);
         RestoreInput(chat);
@@ -366,19 +370,25 @@ public sealed partial class MainWindow : Window
         else
         {
             var store = _host.Store;
-            var list = await Task.Run(() =>
+            var tabIds = _tabs.Select(tab => tab.Session).OfType<string>().ToArray();
+            var (list, tints) = await Task.Run(() =>
             {
+                IReadOnlyList<ConversationRow> matches;
                 if (namedId != null && store.GetProject(namedId) is { Archived: false } selection)
                 {
                     named = selection;
-                    return store.BrowseProject(selection.Id, query, archived, limit + 1);
+                    matches = store.BrowseProject(selection.Id, query, archived, limit + 1);
                 }
-                return store.Browse(query, project, archived, limit + 1);
+                else matches = store.Browse(query, project, archived, limit + 1);
+                return (matches, ChatTint.Load(store, matches.Select(r => r.Id).Concat(tabIds)));
             });
+            if (request != _listRequest || _closing || _gateway != null || _host.Store != store) return;
+            UpdateTabColors(tints);
             more = list.Count > limit;
             rows = list.Take(limit).Select(r => new ChatRow(r.Id, r.Title, r.Updated, r.Pinned,
                 r.Id == _current.Id, _open.GetValueOrDefault(r.Id) is { Busy: true } or { WorkingElsewhere: true },
-                r.Snippet, r.ApiManaged, r.UnreadSequence != null) { UnreadSequence = r.UnreadSequence }).ToList();
+                r.Snippet, r.ApiManaged, r.UnreadSequence != null)
+                { UnreadSequence = r.UnreadSequence, Tint = tints.GetValueOrDefault(r.Id) }).ToList();
         }
         if (request != _listRequest || _closing) return;
         if (_gateway == null) RefreshUnread();

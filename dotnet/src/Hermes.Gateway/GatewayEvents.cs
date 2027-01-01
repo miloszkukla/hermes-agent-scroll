@@ -37,6 +37,19 @@ public sealed partial class GatewayClient
         }
     }
 
+    void CheckRequestIds(GatewayConnection connection, string session, IReadOnlyList<GatewayPrompt> prompts)
+    {
+        // Approval RPCs include the session. A JSON-RPC response carries only the
+        // server request ID, so two live owners on one socket are ambiguous.
+        HashSet<string>? ids = null;
+        foreach (var prompt in prompts)
+            if (prompt.IsServerRequest) (ids ??= []).Add(prompt.Id);
+        if (ids == null || !_prompts.Any(item => item.Key.SessionId != session &&
+            item.Value.IsServerRequest && ids.Contains(item.Key.PromptId))) return;
+        connection.Abort();
+        throw new InvalidDataException("A gateway request ID was reused across conversations.");
+    }
+
     async Task ServerRequestAsync(GatewayConnection connection, JsonElement frame, JsonElement id)
     {
         var prompt = GatewayJson.ServerPrompt(frame);
@@ -45,6 +58,7 @@ public sealed partial class GatewayClient
             await connection.DeclineAsync(id).ConfigureAwait(false);
             return;
         }
+        CheckRequestIds(connection, prompt.SessionId, [prompt]);
         if (_prompts.TryAdd((prompt.SessionId, prompt.Id), prompt))
             Received?.Invoke(new GatewayEvent(prompt.Kind + ".request", prompt.SessionId, prompt.Text, prompt.Payload, prompt));
     }
@@ -296,14 +310,30 @@ public sealed partial class GatewayClient
         CancellationToken cancellationToken = default) =>
         AnswerAsync(prompt, "", null, answers, cancellationToken);
 
+    /// <summary>True only for this exact question on the current live mount. A remount replaces its identity.</summary>
+    public bool IsPromptCurrent(GatewayPrompt prompt) =>
+        _connection is { IsOpen: true } connection && _sessions.TryGetValue(prompt.SessionId, out var session) &&
+        session.ConnectionIdentity == connection.MountIdentity && !Volatile.Read(ref session.ChangingMount) &&
+        Volatile.Read(ref session.Generation) >= Volatile.Read(ref session.IncomingGeneration) &&
+        (prompt.IsServerRequest || Volatile.Read(ref session.Generation) == prompt.ExecutionGeneration) &&
+        _prompts.TryGetValue((prompt.SessionId, prompt.Id), out var open) && ReferenceEquals(open, prompt);
+
     async Task AnswerAsync(GatewayPrompt prompt, string answer, IReadOnlyList<int>? include,
         IReadOnlyDictionary<string, string?>? answers, CancellationToken cancellationToken)
     {
         var connection = Connection;
         var key = (prompt.SessionId, prompt.Id);
-        if (!_prompts.TryGetValue(key, out var open) || !ReferenceEquals(open, prompt) ||
-            (!prompt.IsServerRequest && Session(prompt.SessionId).Generation != prompt.ExecutionGeneration))
-            throw new InvalidOperationException("This gateway question has expired or been answered.");
+        const string expired = "This gateway question has expired or been answered.";
+        if (!IsPromptCurrent(prompt)) throw new InvalidOperationException(expired);
+
+        void TakePrompt()
+        {
+            // Validate again under the transport send lock. A lost acknowledgement
+            // cannot authorize retry, and a pending remount invalidates the review.
+            if (_connection != connection || !IsPromptCurrent(prompt) ||
+                !_prompts.TryRemove(new KeyValuePair<(string, string), GatewayPrompt>(key, prompt)))
+                throw new InvalidOperationException(expired);
+        }
 
         var approval = prompt.Kind == "approval";
         if (approval)
@@ -330,7 +360,7 @@ public sealed partial class GatewayClient
                     throw new ArgumentException("Answer or skip each question in the request.", nameof(answers));
                 result = new { answers };
             }
-            await connection.ReplyAsync(prompt.Id, result, cancellationToken).ConfigureAwait(false);
+            await connection.ReplyAsync(prompt.Id, result, cancellationToken, TakePrompt).ConfigureAwait(false);
         }
         else
         {
@@ -340,10 +370,9 @@ public sealed partial class GatewayClient
             {
                 session_id = prompt.SessionId, execution_generation = prompt.ExecutionGeneration,
                 prompt_id = prompt.Id, choice = approval ? answer : null, answer = approval ? null : answer, include
-            }, cancellationToken).ConfigureAwait(false);
+            }, cancellationToken, TakePrompt).ConfigureAwait(false);
             if (response.String("prompt_id") != prompt.Id || response.String("status") is not ("resolved" or "already_resolved"))
                 throw new InvalidDataException("This gateway response belongs to a different question.");
         }
-        _prompts.TryRemove(new KeyValuePair<(string, string), GatewayPrompt>(key, prompt));
     }
 }

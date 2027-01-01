@@ -32,6 +32,7 @@ public sealed partial class ChatView : UserControl
         InitializeComponent();
         DataContextChanged += (_, _) =>
         {
+            ResetReactions();
             DismissCompletions();
             _options = null;
             if (_chat != null)
@@ -58,6 +59,7 @@ public sealed partial class ChatView : UserControl
         };
         Unloaded += (_, _) =>
         {
+            ResetReactions();
             DismissCompletions();
             if (_scroll != null) _scroll.ScrollChanged -= Scrolled;
             _scroll = null;
@@ -86,7 +88,7 @@ public sealed partial class ChatView : UserControl
 
     private void Changed(object? sender, PropertyChangedEventArgs e)
     {
-        if (e.PropertyName is nameof(ChatViewModel.HasBrowser) or nameof(ChatViewModel.RunsLocalModel))
+        if (e.PropertyName is nameof(ChatViewModel.HasBrowser) or nameof(ChatViewModel.RunsLocalModel) or nameof(ChatViewModel.HasReplyTarget))
         {
             _options = null;
             DismissCompletions();
@@ -123,7 +125,7 @@ public sealed partial class ChatView : UserControl
         Greeting.IsVisible = empty && Bounds.Height > 360 && _chat.Files.Count < 3 && _chat.HasComposer && !_chat.HasGoal && !_chat.HasLoop;
         Greeting.FontSize = Bounds.Width < 510 ? 23 : 31;
         Composer.MaxHeight = Bounds.Height < 560 ? 84 : 172;
-        Composer.IsReadOnly = _chat.BrowsingInput && (_chat.Busy || _chat.Submitting);
+        Composer.IsReadOnly = (_chat.BrowsingInput || _chat.HasReplyTarget) && (_chat.Busy || _chat.Submitting);
         Composer.PlaceholderText = _chat.RunsLocalModel ? "Message your local model" :
             _chat.IsGroup ? "Message the group, or use @name" : empty ? "Start with a goal" : "Message Hermes";
         ProjectButton.IsVisible = !_chat.Remote && Bounds.Width > 480;
@@ -133,7 +135,7 @@ public sealed partial class ChatView : UserControl
         SteerButton.Content = command ? "Run" : "Steer";
         ToolTip.SetTip(SteerButton, command ? "Run this command" : "Add this text to the active turn  ·  Ctrl+G");
         SteerButton.IsEnabled = !_chat.Submitting && !string.IsNullOrWhiteSpace(_chat.Draft) && (command || _chat.Files.Count == 0);
-        QueueButton.IsVisible = _chat.QueueLabel != null && !_chat.BrowsingInput;
+        QueueButton.IsVisible = _chat.QueueLabel != null && !_chat.BrowsingInput && !_chat.HasReplyTarget;
         SendButton.IsEnabled = !_chat.Busy && !_chat.Submitting && (_chat.CanPost || MainWindow.LiveCommand(_chat.Draft)) &&
             (_chat.BrowsingInput ? !_chat.WorkingElsewhere && !_chat.DraftConflict && !string.IsNullOrWhiteSpace(_chat.EditorText) :
                 !string.IsNullOrWhiteSpace(_chat.Draft) || _chat.Files.Count != 0);
