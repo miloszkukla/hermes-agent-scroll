@@ -1,0 +1,226 @@
+using System.ComponentModel;
+using Avalonia;
+using Avalonia.Controls;
+using Avalonia.Input;
+using Avalonia.Interactivity;
+using Avalonia.Threading;
+using Avalonia.VisualTree;
+using Hermes.Core;
+using Hermes.Desktop.ViewModels;
+
+namespace Hermes.Desktop.Views;
+
+public sealed partial class ChatView : UserControl
+{
+    private ChatViewModel? _chat;
+    private ScrollViewer? _scroll;
+    private bool _jumpPending;
+    private bool _moving;
+    private MainWindow Owner => (MainWindow)TopLevel.GetTopLevel(this)!;
+
+    public ChatView()
+    {
+        InitializeComponent();
+        DataContextChanged += (_, _) =>
+        {
+            DismissCompletions();
+            _options = null;
+            if (_chat != null)
+            {
+                _chat.PropertyChanged -= Changed;
+                _chat.Files.CollectionChanged -= FilesChanged;
+            }
+            _chat = DataContext as ChatViewModel;
+            if (_chat != null)
+            {
+                _chat.PropertyChanged += Changed;
+                _chat.Files.CollectionChanged += FilesChanged;
+                UpdateLayoutState();
+                Follow(true);
+            }
+        };
+        Loaded += (_, _) =>
+        {
+            _scroll = Transcript.GetVisualDescendants().OfType<ScrollViewer>().FirstOrDefault();
+            if (_scroll != null) _scroll.ScrollChanged += Scrolled;
+            Follow(true);
+        };
+        Unloaded += (_, _) =>
+        {
+            if (_scroll != null) _scroll.ScrollChanged -= Scrolled;
+        };
+        SizeChanged += (_, _) => UpdateLayoutState();
+        Composer.AddHandler(KeyDownEvent, ComposerKey, RoutingStrategies.Tunnel);
+        Composer.LostFocus += (_, _) => DismissCompletions();
+        Transcript.AddHandler(PointerWheelChangedEvent, (_, e) =>
+        {
+            if (_chat != null && e.Delta.Y > 0) _chat.Following = false;
+        }, RoutingStrategies.Tunnel);
+    }
+
+    private void FilesChanged(object? sender, System.Collections.Specialized.NotifyCollectionChangedEventArgs e) => UpdateLayoutState();
+
+    private void Changed(object? sender, PropertyChangedEventArgs e)
+    {
+        if (e.PropertyName == nameof(ChatViewModel.Draft)) UpdateCompletions();
+        if (e.PropertyName == nameof(ChatViewModel.Busy) && _chat?.Busy == true) DismissCompletions();
+        if (e.PropertyName is nameof(ChatViewModel.Empty) or nameof(ChatViewModel.Draft) or nameof(ChatViewModel.Busy)
+            or nameof(ChatViewModel.CanPost) or nameof(ChatViewModel.CanSteer) or nameof(ChatViewModel.Submitting) or nameof(ChatViewModel.Model)
+            or nameof(ChatViewModel.QueueLabel))
+            UpdateLayoutState();
+    }
+
+    private void UpdateLayoutState()
+    {
+        if (_chat == null) return;
+        var empty = _chat.Empty;
+        Grid.SetRow(Entry, empty ? 1 : 3);
+        Entry.VerticalAlignment = empty ? Avalonia.Layout.VerticalAlignment.Center : Avalonia.Layout.VerticalAlignment.Bottom;
+        Entry.MaxWidth = empty ? 660 : 960;
+        var welcome = empty && Bounds.Height > 405 && _chat.Files.Count == 0 && !_chat.Remote && _chat.HasComposer;
+        GettingStarted.IsVisible = welcome && string.IsNullOrWhiteSpace(_chat.Model);
+        Suggestions.IsVisible = welcome && !GettingStarted.IsVisible;
+        Greeting.IsVisible = empty && Bounds.Height > 360 && _chat.Files.Count < 3 && _chat.HasComposer;
+        Greeting.FontSize = Bounds.Width < 510 ? 23 : 31;
+        Composer.MaxHeight = Bounds.Height < 560 ? 84 : 172;
+        Composer.PlaceholderText = _chat.IsGroup ? "Message the group, or use @name" : empty ? "Start with a goal" : "Message Hermes";
+        ProjectButton.IsVisible = !_chat.Remote && Bounds.Width > 480;
+        PermissionsButton.IsVisible = !_chat.Remote;
+        SteerButton.IsVisible = _chat.Busy && _chat.CanSteer && !_chat.IsGroup;
+        SteerButton.IsEnabled = !_chat.Submitting && !string.IsNullOrWhiteSpace(_chat.Draft) && _chat.Files.Count == 0;
+        QueueButton.IsVisible = _chat.QueueLabel != null;
+        SendButton.IsEnabled = !_chat.Busy && !_chat.Submitting && _chat.CanPost && (!string.IsNullOrWhiteSpace(_chat.Draft) || _chat.Files.Count != 0);
+        SendButton.Classes.Set("primary", SendButton.IsEnabled);
+        SendButton.Classes.Set("compact", !SendButton.IsEnabled);
+        if (empty) Jump.IsVisible = false;
+    }
+
+    private void Scrolled(object? sender, ScrollChangedEventArgs e)
+    {
+        if (_chat == null || _scroll == null || _moving || _chat.Empty) return;
+        var below = _scroll.Extent.Height - _scroll.Viewport.Height - _scroll.Offset.Y;
+        if (e.OffsetDelta.Y < -1 && e.ExtentDelta.Y == 0) _chat.Following = false;
+        else if (below <= 12) _chat.Following = true;
+        Jump.IsVisible = !_chat.Following && below > 24;
+    }
+
+    internal void Follow(bool force = false)
+    {
+        if (_chat == null) return;
+        if (force) _chat.Following = true;
+        if (!_chat.Following || _jumpPending || _chat.Items.Count == 0) return;
+        _jumpPending = true;
+        Dispatcher.UIThread.Post(() =>
+        {
+            _jumpPending = false;
+            if (_chat?.Following != true || _chat.Items.Count == 0) return;
+            _moving = true;
+            Transcript.ScrollIntoView(_chat.Items.Count - 1);
+            Jump.IsVisible = false;
+            Dispatcher.UIThread.Post(() =>
+            {
+                if (_chat?.Following == true) _scroll?.ScrollToEnd();
+                _moving = false;
+            }, DispatcherPriority.Background);
+        }, DispatcherPriority.Loaded);
+    }
+
+    internal void FindItem(ChatItem item)
+    {
+        if (_chat == null) return;
+        _chat.Following = false;
+        Transcript.ScrollIntoView(item);
+    }
+
+    private void ComposerKey(object? sender, KeyEventArgs e)
+    {
+        if (HandleCompletion(e)) return;
+        if (e.Key == Key.Enter && !e.KeyModifiers.HasFlag(KeyModifiers.Shift) &&
+            (Owner.SendOnEnter || (e.KeyModifiers & (KeyModifiers.Meta | KeyModifiers.Control)) != 0))
+        {
+            e.Handled = true;
+            if (_chat?.Busy == false) Owner.Run(Owner.SendAsync);
+        }
+        else if (e.Key == Key.Tab && _chat is { Draft: "/", IsGroup: false })
+        {
+            e.Handled = true;
+            Owner.CommandMenu(Composer);
+        }
+    }
+
+    private void Dismiss(object? sender, RoutedEventArgs e) => _chat!.Warning = null;
+    private void Send(object? sender, RoutedEventArgs e) => Owner.Run(Owner.SendAsync);
+    private void PrivateCopy(object? sender, RoutedEventArgs e)
+    {
+        if (_chat is { ApiManaged: true, Id: { } id }) Owner.Run(() => Owner.BranchByIdAsync(id));
+    }
+    private void Stop(object? sender, RoutedEventArgs e) => Owner.Run(Owner.StopAsync);
+    private void Steer(object? sender, RoutedEventArgs e) => Owner.Run(Owner.SteerAsync);
+    private void ShowQueue(object? sender, RoutedEventArgs e) => Owner.QueueMenu(QueueButton);
+    private void Attach(object? sender, RoutedEventArgs e) => Owner.Run(Owner.AttachAsync);
+    private void Transcribe(object? sender, RoutedEventArgs e) => Ui.Menu((Control)sender!,
+    [
+        ("Record a voice note…", () => Owner.Run(Owner.RecordVoiceAsync)),
+        ("Transcribe an audio file…", () => Owner.Run(Owner.TranscribeAsync))
+    ]);
+
+    private void Speak(object? sender, RoutedEventArgs e)
+    {
+        if (sender is Button { DataContext: ChatItem item }) Owner.Run(() => Owner.SpeakAsync(item.Text));
+    }
+    private void Model(object? sender, RoutedEventArgs e) => Owner.Run(Owner.ChooseModelAsync);
+    private void Connect(object? sender, RoutedEventArgs e) => Owner.Run(Owner.GatewayAsync);
+    private void ImportProfile(object? sender, RoutedEventArgs e) => Owner.Run(Owner.ImportProfileAsync);
+    private void Project(object? sender, RoutedEventArgs e) => Owner.ProjectMenu(ProjectButton);
+    private void Permissions(object? sender, RoutedEventArgs e) => Owner.PermissionsMenu(PermissionsButton);
+    private void Commands(object? sender, RoutedEventArgs e) => Owner.CommandMenu((Control)sender!);
+    private void Restore(object? sender, RoutedEventArgs e) => Owner.RestoreChat();
+    private void JumpToEnd(object? sender, RoutedEventArgs e) => Follow(true);
+
+    private void SuggestProject(object? sender, RoutedEventArgs e) => Owner.Run(async () =>
+    {
+        if (_chat?.Workspace == null && !await Owner.PickProjectAsync()) return;
+        Suggest("Explore this project. Explain its structure, how to run it and where to start reading.");
+    });
+
+    private void SuggestText(object? sender, RoutedEventArgs e) => Owner.Run(async () =>
+    {
+        await Owner.AttachAsync();
+        if (_chat?.Files.Count > 0) Suggest("Summarize the attached document and highlight the key decisions and open questions.");
+    });
+
+    private void SuggestRoutine(object? sender, RoutedEventArgs e) => Owner.Run(() => Owner.EditRoutineAsync(null));
+
+    private void Suggest(string text)
+    {
+        if (string.IsNullOrWhiteSpace(_chat!.Draft)) _chat.Draft = text;
+        Composer.Focus();
+        Composer.CaretIndex = _chat.Draft.Length;
+    }
+
+    private void ToggleDetail(object? sender, RoutedEventArgs e)
+    {
+        if (sender is Button { DataContext: ChatItem item }) item.Expanded = !item.Expanded;
+    }
+
+    private void RemoveFile(object? sender, RoutedEventArgs e)
+    {
+        if (sender is Button { DataContext: ChatAttachment file }) _chat?.Files.Remove(file);
+    }
+
+    private void CopyMessage(object? sender, RoutedEventArgs e)
+    {
+        if (sender is Button { DataContext: ChatItem item })
+            Owner.Run(() => Ui.CopyAsync(this, item.Text));
+    }
+
+    private void Branch(object? sender, RoutedEventArgs e)
+    {
+        if (sender is Button { DataContext: ChatItem item }) Owner.Run(() => Owner.BranchAsync(item.Source));
+    }
+
+    private void Edit(object? sender, RoutedEventArgs e)
+    {
+        if (sender is Button { DataContext: ChatItem item }) Owner.Run(() => Owner.BranchAsync(item.Source, true));
+    }
+}

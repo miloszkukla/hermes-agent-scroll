@@ -1,0 +1,9 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <ItemGroup>
+    <ProjectReference Include="../../src/Hermes.Desktop/Hermes.Desktop.csproj" />
+    <ProjectReference Include="../../src/Hermes.Server/Hermes.Server.csproj" />
+    <PackageReference Include="Avalonia.Headless.XUnit" Version="12.1.6" />
+    <Compile Include="../Hermes.Portal.Tests/PortalFixture.cs" Link="Fixtures/PortalFixture.cs" />
+    <Compile Include="../Fixtures/Channels.cs" Link="Fixtures/Channels.cs" />
+  </ItemGroup>
+</Project>

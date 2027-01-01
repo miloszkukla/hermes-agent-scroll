@@ -1,0 +1,6 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <ItemGroup>
+    <EmbeddedResource Include="SOUL.md" />
+    <ProjectReference Include="../Hermes.Core/Hermes.Core.csproj" />
+  </ItemGroup>
+</Project>

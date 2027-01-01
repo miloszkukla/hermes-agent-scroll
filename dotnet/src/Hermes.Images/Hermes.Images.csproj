@@ -1,0 +1,8 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <ItemGroup>
+    <InternalsVisibleTo Include="Hermes.Images.Tests" />
+    <ProjectReference Include="../Hermes.Core/Hermes.Core.csproj" />
+    <ProjectReference Include="../Hermes.Tools/Hermes.Tools.csproj" />
+    <PackageReference Include="SkiaSharp" Version="3.119.4" />
+  </ItemGroup>
+</Project>

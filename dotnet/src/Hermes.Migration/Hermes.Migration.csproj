@@ -1,0 +1,9 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <ItemGroup>
+    <ProjectReference Include="../Hermes.Application/Hermes.Application.csproj" />
+    <ProjectReference Include="../Hermes.Context/Hermes.Context.csproj" />
+    <ProjectReference Include="../Hermes.Storage/Hermes.Storage.csproj" />
+    <ProjectReference Include="../Hermes.Tools/Hermes.Tools.csproj" />
+    <PackageReference Include="YamlDotNet" Version="18.1.2" />
+  </ItemGroup>
+</Project>

@@ -1,0 +1,25 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>WinExe</OutputType>
+    <ApplicationIcon>Assets/icon.ico</ApplicationIcon>
+    <AvaloniaUseCompiledBindingsByDefault>true</AvaloniaUseCompiledBindingsByDefault>
+    <AvaloniaVersion>12.1.6</AvaloniaVersion>
+  </PropertyGroup>
+  <ItemGroup>
+    <InternalsVisibleTo Include="Hermes.Desktop.Tests" />
+    <ProjectReference Include="../Hermes.Application/Hermes.Application.csproj" />
+    <ProjectReference Include="../Hermes.Audio/Hermes.Audio.csproj" />
+    <ProjectReference Include="../Hermes.Backup/Hermes.Backup.csproj" />
+    <ProjectReference Include="../Hermes.Migration/Hermes.Migration.csproj" />
+    <ProjectReference Include="../Hermes.Server/Hermes.Server.csproj" />
+    <ProjectReference Include="../Hermes.SkillHub/Hermes.SkillHub.csproj" />
+    <AvaloniaResource Include="Assets/**" />
+    <PackageReference Include="Avalonia" Version="$(AvaloniaVersion)" />
+    <PackageReference Include="Avalonia.Desktop" Version="$(AvaloniaVersion)" />
+    <PackageReference Include="Avalonia.Themes.Fluent" Version="$(AvaloniaVersion)" />
+    <PackageReference Include="FluentIcons.Avalonia" Version="2.1.331" />
+    <PackageReference Include="CommunityToolkit.Mvvm" Version="8.4.2" />
+    <PackageReference Include="Markdig" Version="1.8.0" />
+    <PackageReference Include="XamlMcp.Avalonia" Version="1.0.0" Condition="'$(Configuration)' == 'Debug'" PrivateAssets="all" />
+  </ItemGroup>
+</Project>

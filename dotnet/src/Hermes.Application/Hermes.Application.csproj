@@ -1,0 +1,24 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <ItemGroup>
+    <ProjectReference Include="../Hermes.Core/Hermes.Core.csproj" />
+    <ProjectReference Include="../Hermes.Documents/Hermes.Documents.csproj" />
+    <ProjectReference Include="../Hermes.Board/Hermes.Board.csproj" />
+    <ProjectReference Include="../Hermes.Web/Hermes.Web.csproj" />
+    <ProjectReference Include="../Hermes.Mcp/Hermes.Mcp.csproj" />
+    <ProjectReference Include="../Hermes.Context/Hermes.Context.csproj" />
+    <ProjectReference Include="../Hermes.Storage/Hermes.Storage.csproj" />
+    <ProjectReference Include="../Hermes.Runtime/Hermes.Runtime.csproj" />
+    <ProjectReference Include="../Hermes.Tools/Hermes.Tools.csproj" />
+    <ProjectReference Include="../Hermes.Routines/Hermes.Routines.csproj" />
+    <ProjectReference Include="../Hermes.Speech/Hermes.Speech.csproj" />
+    <ProjectReference Include="../Hermes.Gateway/Hermes.Gateway.csproj" />
+    <ProjectReference Include="../Hermes.Learning/Hermes.Learning.csproj" />
+    <ProjectReference Include="../Hermes.Messaging/Hermes.Messaging.csproj" />
+    <ProjectReference Include="../Hermes.Portal/Hermes.Portal.csproj" />
+    <ProjectReference Include="../Hermes.History/Hermes.History.csproj" />
+    <ProjectReference Include="../Hermes.Starmap/Hermes.Starmap.csproj" />
+    <ProjectReference Include="../Hermes.Images/Hermes.Images.csproj" />
+    <ProjectReference Include="../Hermes.Code/Hermes.Code.csproj" />
+    <ProjectReference Include="../Hermes.A2A/Hermes.A2A.csproj" />
+  </ItemGroup>
+</Project>

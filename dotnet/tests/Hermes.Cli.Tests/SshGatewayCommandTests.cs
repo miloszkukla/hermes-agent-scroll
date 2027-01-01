@@ -1,0 +1,125 @@
+using Hermes.Application;
+using Hermes.Gateway.Tests;
+
+namespace Hermes.Cli.Tests;
+
+public sealed class SshGatewayCommandTests
+{
+    private static async Task<CliResult> RunAsync(CliFixture fixture, List<CliApplication.SshRoute> routes,
+        TestGateway? server, string[] args, string input = "")
+    {
+        using var output = new StringWriter();
+        using var diagnostics = new StringWriter();
+        var app = new CliApplication(new StringReader(input), output, diagnostics, createProvider: fixture.CreateProvider)
+        {
+            GetApiKey = () => throw new InvalidOperationException("The native server credential is unrelated to SSH."),
+            RemoteVariable = _ => throw new InvalidOperationException("Remote HTTP credentials are unrelated to SSH."),
+            ConnectSsh = (client, route, token) =>
+            {
+                routes.Add(route);
+                if (server == null)
+                    throw new InvalidOperationException("An invalid command tried to open a connection.");
+                return client.ConnectAsync(server.Endpoint, "ssh-unit-ticket", token);
+            }
+        };
+        var code = await app.RunAsync(["--home", fixture.Root, .. args], fixture.Token);
+        var result = new CliResult(code, output.ToString(), diagnostics.ToString());
+        Assert.DoesNotContain("ssh-unit-ticket", result.Out + result.Error);
+        Assert.DoesNotContain("profile-private", result.Out + result.Error);
+        return result;
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task SshProfileAndStartupAreIndependentOfLocalPreferences(bool custom)
+    {
+        using var f = new CliFixture();
+        var local = new Profile(f.Root, "mine");
+        local.Save(f.Profile.Load() with { GatewayExecutable = Path.Combine(f.Root, "missing"), GatewayProfile = "saved" });
+        var calls = new List<CliApplication.SshRoute>();
+        await using var server = await TestGateway.StartAsync();
+        string[] options = custom
+            ? ["--gateway-profile", "Remote", "--remote-hermes", "~/bin/hermes", "--port", "2222", "--start"]
+            : [];
+        var command = RunAsync(f, calls, server, ["-p", "mine", "gateway", "status", "--ssh", "test@lab", "--json", .. options]);
+        await server.HandshakeAsync("ssh-unit-ticket", "remote-id").WaitAsync(TimeSpan.FromSeconds(15), f.Token);
+        var result = await command;
+        Assert.True(result.Code == 0, result.Error);
+        Assert.Equal("remote-id", result.Json.GetProperty("profileId").GetString());
+        var expected = custom ? new CliApplication.SshRoute("test@lab", "Remote", 2222, "~/bin/hermes", true) :
+            new CliApplication.SshRoute("test@lab", "default", null, "hermes", false);
+        Assert.Equal(expected, Assert.Single(calls));
+        Assert.Equal("saved", local.Load().GatewayProfile);
+        Assert.Empty(f.Requests);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task SshChatUsesTheOrdinaryGatewayProtocolAndAcceptsRedirectedInput(bool alias)
+    {
+        using var f = new CliFixture();
+        var routes = new List<CliApplication.SshRoute>();
+        await using var server = await TestGateway.StartAsync();
+        string[] words = alias ? ["ask", "--gateway"] : ["gateway", "chat"];
+        var command = RunAsync(f, routes, server, [.. words, "--ssh", "lab", "--model", "fixture", "--workspace",
+            "/remote/project", "--json", "--run-budget", "15"], input: "Inspect this λ.");
+        var peer = await server.HandshakeAsync("ssh-unit-ticket").WaitAsync(TimeSpan.FromSeconds(15), f.Token);
+        var create = await peer.RequestAsync("session.create");
+        Assert.Equal("fixture", create.Params.GetProperty("model").GetString());
+        Assert.Equal("/remote/project", create.Params.GetProperty("cwd").GetString());
+        await peer.ReplySnapshotAsync(create);
+        var submit = await peer.RequestAsync("prompt.submit");
+        Assert.Equal("Inspect this λ.", submit.Params.GetProperty("text").GetString());
+        await peer.ResultAsync(submit, new
+        {
+            admission_id = "accepted", @ref = new { profile_id = "default", session_id = "chat" }, status = "queued"
+        });
+        await peer.EventAsync(new
+        {
+            type = "message.complete", session_id = "chat", replay_epoch = "epoch", execution_generation = 1, seq = 1,
+            admission_id = "accepted", payload = new { text = "Reply λ", status = "complete" }
+        });
+        var result = await command;
+        Assert.True(result.Code == 0, result.Error);
+        Assert.Equal("Reply λ", result.Json.GetProperty("text").GetString());
+        Assert.False(Assert.Single(routes).Start);
+        Assert.Empty(f.Requests);
+    }
+
+    [Fact]
+    public async Task RejectsAmbiguityAndInvalidCommandsBeforeStartupOrConnection()
+    {
+        using var f = new CliFixture();
+        var calls = new List<CliApplication.SshRoute>();
+        string[][] invalid =
+        [
+            ["serve"], ["gateway", "run"], ["gateway", "attach", "--json"], ["gateway", "discover"],
+            ["chat", "-z", "hello"], ["ask", "-z", "hello"], ["config", "show"],
+            ["gateway", "list", "--origin", "http://127.0.0.1"], ["gateway", "list", "--remote", "https://example.test"],
+            ["gateway", "list", "--executable", "hermes"], ["gateway", "list", "--recover"],
+            ["gateway", "list", "--gateway-profile", "bad profile"], ["gateway", "list", "--port", "0"],
+            ["gateway", "list", "--port", "65536"], ["gateway", "list", "--port", "abc"],
+            ["gateway", "list", "--remote-hermes", "other --argument"], ["gateway", "list", "--remote-hermes", "./hermes"],
+            ["gateway", "list", "--ssh", "second"], ["gateway", "status", "id"], ["gateway", "show"],
+            ["gateway", "context", "id", "extra"], ["gateway", "history", "one", "two"],
+            ["gateway", "list", "--format", "stream-json"], ["gateway", "list", "-z", "prompt"],
+            ["gateway", "chat", "-z", "one", "two"], ["gateway", "chat", "-z", "x", "--run-budget", "0"],
+            ["gateway", "chat", "-z", "x", "--provider", "custom"], ["gateway", "chat", "--yes", "-z", "x"],
+            ["gateway", "chat", "--chat-only", "-z", "x"], ["gateway", "chat", "-r", "id", "--workspace", "foo"],
+            ["gateway", "chat", "-c", "--model", "override"], ["gateway", "chat", "--skills", "guide"],
+            ["gateway", "chat"], ["gateway", "chat", "--attach", f.Profile.SettingsPath]
+        ];
+        foreach (var args in invalid)
+        {
+            var result = await RunAsync(f, calls, null, [.. args, "--ssh", "lab", "--start"]);
+            Assert.True(result.Code == 2, string.Join(" ", args) + " → " + result.Error);
+        }
+        foreach (string target in new[] { "", "lab:22", "ssh://example.test", "some user@lab", "-option" })
+            Assert.Equal(2, (await RunAsync(f, calls, null, ["gateway", "status", "--ssh=" + target])).Code);
+        Assert.Equal(2, (await RunAsync(f, calls, null, ["gateway", "list", "--remote-hermes", "hermes"])).Code);
+        Assert.Empty(calls);
+        Assert.Empty(f.Requests);
+    }
+}

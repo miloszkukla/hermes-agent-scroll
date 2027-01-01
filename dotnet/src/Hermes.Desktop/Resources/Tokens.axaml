@@ -1,0 +1,73 @@
+<ResourceDictionary xmlns="https://github.com/avaloniaui"
+                    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+  <FontFamily x:Key="BodyFont">avares://Hermes.Desktop/Assets/Fonts#Hermes UI Sans</FontFamily>
+  <FontFamily x:Key="DisplayFont">avares://Hermes.Desktop/Assets/Fonts#Hermes Display</FontFamily>
+  <FontFamily x:Key="MonoFont">avares://Hermes.Desktop/Assets/Fonts#JetBrains Mono</FontFamily>
+  <FontFamily x:Key="ChatFont">avares://Hermes.Desktop/Assets/Fonts#Hermes UI Sans</FontFamily>
+  <x:Double x:Key="ChatTextSize">15</x:Double>
+  <x:Double x:Key="ChatLineHeight">24</x:Double>
+  <x:Double x:Key="EditorTextSize">16</x:Double>
+  <x:Double x:Key="CodeTextSize">13</x:Double>
+  <x:Double x:Key="CodeLineHeight">20</x:Double>
+  <x:Double x:Key="Heading1TextSize">24</x:Double>
+  <x:Double x:Key="Heading1LineHeight">34</x:Double>
+  <x:Double x:Key="Heading2TextSize">20</x:Double>
+  <x:Double x:Key="Heading2LineHeight">30</x:Double>
+  <x:Double x:Key="Heading3TextSize">17</x:Double>
+  <x:Double x:Key="Heading3LineHeight">27</x:Double>
+  <LinearGradientBrush x:Key="Spectrum" StartPoint="0%,50%" EndPoint="100%,50%">
+    <GradientStop Color="#1D27FF" Offset="0"/>
+    <GradientStop Color="#2725FE" Offset=".29"/>
+    <GradientStop Color="#A82DBA" Offset=".64"/>
+    <GradientStop Color="#EF4444" Offset=".87"/>
+    <GradientStop Color="#F3D036" Offset="1"/>
+  </LinearGradientBrush>
+  <LinearGradientBrush x:Key="AgentFill" StartPoint="0%,10%" EndPoint="100%,80%">
+    <GradientStop Color="#CF2626B9" Offset="0"/>
+    <GradientStop Color="#EF2629DA" Offset="1"/>
+  </LinearGradientBrush>
+  <SolidColorBrush x:Key="OnAccent" Color="#FFFFFF"/>
+  <SolidColorBrush x:Key="Primary" Color="#353BE4"/>
+  <SolidColorBrush x:Key="PrimaryHover" Color="#4952ED"/>
+  <SolidColorBrush x:Key="AgentInk" Color="#FFFFFF"/>
+  <SolidColorBrush x:Key="AgentSubtleInk" Color="#E0E2FF"/>
+  <SolidColorBrush x:Key="AgentBadge" Color="#3739FF"/>
+  <ResourceDictionary.ThemeDictionaries>
+    <ResourceDictionary x:Key="Dark">
+      <SolidColorBrush x:Key="Canvas" Color="#08081C"/>
+      <SolidColorBrush x:Key="Stage" Color="#D007071E"/>
+      <SolidColorBrush x:Key="Side" Color="#EE10102B"/>
+      <SolidColorBrush x:Key="Solid" Color="#13132B"/>
+      <SolidColorBrush x:Key="Composer" Color="#FA191934"/>
+      <SolidColorBrush x:Key="Text" Color="#FAFAFF"/>
+      <SolidColorBrush x:Key="Secondary" Color="#C0C0D3"/>
+      <SolidColorBrush x:Key="Dim" Color="#A3A4BE"/>
+      <SolidColorBrush x:Key="Stroke" Color="#24E0E2FF"/>
+      <SolidColorBrush x:Key="Surface" Color="#14D0D0FF"/>
+      <SolidColorBrush x:Key="Hover" Color="#26C3C4F9"/>
+      <SolidColorBrush x:Key="Selected" Color="#403E43DD"/>
+      <SolidColorBrush x:Key="AccentInk" Color="#9EAEFF"/>
+      <SolidColorBrush x:Key="Success" Color="#53DBA7"/>
+      <SolidColorBrush x:Key="Danger" Color="#FF9F9F"/>
+      <SolidColorBrush x:Key="Code" Color="#CD080818"/>
+    </ResourceDictionary>
+    <ResourceDictionary x:Key="Light">
+      <SolidColorBrush x:Key="Canvas" Color="#EBECF8"/>
+      <SolidColorBrush x:Key="Stage" Color="#EAF8F9FF"/>
+      <SolidColorBrush x:Key="Side" Color="#EFF0F1FB"/>
+      <SolidColorBrush x:Key="Solid" Color="#F9F9FF"/>
+      <SolidColorBrush x:Key="Composer" Color="#FDFFFFFF"/>
+      <SolidColorBrush x:Key="Text" Color="#161735"/>
+      <SolidColorBrush x:Key="Secondary" Color="#3E4163"/>
+      <SolidColorBrush x:Key="Dim" Color="#545775"/>
+      <SolidColorBrush x:Key="Stroke" Color="#24030033"/>
+      <SolidColorBrush x:Key="Surface" Color="#10000050"/>
+      <SolidColorBrush x:Key="Hover" Color="#1D101452"/>
+      <SolidColorBrush x:Key="Selected" Color="#202D2ECE"/>
+      <SolidColorBrush x:Key="AccentInk" Color="#292ECC"/>
+      <SolidColorBrush x:Key="Success" Color="#067141"/>
+      <SolidColorBrush x:Key="Danger" Color="#AC2032"/>
+      <SolidColorBrush x:Key="Code" Color="#F0E7EAF7"/>
+    </ResourceDictionary>
+  </ResourceDictionary.ThemeDictionaries>
+</ResourceDictionary>

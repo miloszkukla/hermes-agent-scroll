@@ -1,0 +1,14 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <ItemGroup>
+    <FrameworkReference Include="Microsoft.AspNetCore.App" />
+    <ProjectReference Include="../Hermes.A2A/Hermes.A2A.csproj" />
+    <ProjectReference Include="../Hermes.Application/Hermes.Application.csproj" />
+    <ProjectReference Include="../Hermes.SessionServer/Hermes.SessionServer.csproj" />
+    <ProjectReference Include="../Hermes.Tools/Hermes.Tools.csproj" />
+    <InternalsVisibleTo Include="Hermes.Server.Tests" />
+    <InternalsVisibleTo Include="Hermes.Desktop.Tests" />
+    <Using Include="Microsoft.AspNetCore.Builder" />
+    <Using Include="Microsoft.AspNetCore.Http" />
+    <Using Include="System.Text.Json" />
+  </ItemGroup>
+</Project>

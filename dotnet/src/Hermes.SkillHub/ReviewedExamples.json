@@ -1,0 +1,229 @@
+{
+  "official/creative/excalidraw": {
+    "examples": [
+      "scripts/upload.py"
+    ],
+    "files": {
+      "SKILL.md": "cb0558445251fc1087a99dd85b445b83565a98aef6d3e0874641000f7e89e253",
+      "references/colors.md": "4546bb6756acb1ea2fd3a917c6883b2cee054345d3268fe8b377275fa590092c",
+      "references/dark-mode.md": "ef1ceeea938fe62ec745a4abec478188098f99573cac6f38db3992eacedbe6df",
+      "references/examples.md": "411e4c571135a94264becb365b7963f4370c7564aa7fb6eefa822b4538a1c399",
+      "scripts/upload.py": "d3d88dfd8930942a5f4ab51f830dbcf245939bfb546dd00d073205d888996a65"
+    }
+  },
+  "official/creative/hyperframes": {
+    "examples": [
+      "SKILL.md"
+    ],
+    "files": {
+      "SKILL.md": "65f32ac7049ce5cf2fd6f70290597f13a17817e093dbc6d2c3bc020355693728",
+      "references/cli.md": "7d787a6c84d4045b8bc9ab89708e40ac87635c81bc00b473007af2c839770813",
+      "references/composition.md": "3dc83501198a0902b33d55eb69d9358879177c6cf29268a410f1d4df7147d5ac",
+      "references/features.md": "788675b1b77ca327156bab26ad91643811c732a0c70e5dc7dad74bcd1d5137ca",
+      "references/gsap.md": "e792b0b20bc47a91b68870424c88a2bc81e990de33d03937f0c2c16e05191f01",
+      "references/troubleshooting.md": "8af30751732a5d59c930de31b488bf64ff85713f8113c2e68bf7ebabc89a9fe7",
+      "references/website-to-video.md": "468c85c067d3ea38b870ce317063fe1c01497b81be54236425d2a82e897f3553",
+      "scripts/setup.sh": "1f3055877c05b88403ac59496a8ee318009f990d9398ba540732d32fee786c1a"
+    }
+  },
+  "official/devops/docker-management": {
+    "examples": [
+      "SKILL.md"
+    ],
+    "files": {
+      "SKILL.md": "6425a2cf3f682f4b6812522dcb7ceaea7dab9ba0fbf159fb900280edc5f69e50"
+    }
+  },
+  "official/devops/inference-sh-cli": {
+    "examples": [
+      "references/authentication.md"
+    ],
+    "files": {
+      "SKILL.md": "85fba85372930c17ce35d87e1d07fc4b7758078725ff649add1cebb61a6ca39e",
+      "references/app-discovery.md": "99a6745ccf5e4a358b9fa4371c9321bfc517096ccf6e52d6cf0c69eb08de0abf",
+      "references/authentication.md": "65924807bfa86c677ecc8b3f1714adbec266cecab1864e46cb9f0a7492d9de2e",
+      "references/cli-reference.md": "f5e64c46a4e9d90e918ff7eada0dd189891ea8aabcb64ddbeda7f39d8d1d24f3",
+      "references/running-apps.md": "a7b4e2102f0d1fdf1ccddd849ceac637521ce2d422f05f645996eca4b677d04d"
+    }
+  },
+  "official/email/agentmail": {
+    "examples": [
+      "SKILL.md",
+      "references/core.md",
+      "references/mcp.md",
+      "references/signup.md",
+      "references/websockets.md"
+    ],
+    "files": {
+      "SKILL.md": "9d7f5cb6ff4271c713bf30c37957fbe0a2a07cee92f5c8b638ee0d4f89448dd1",
+      "references/core.md": "6e0e464779bd5d292115c6f2db3260ac22a271dc3544cfc07dbce8c336523767",
+      "references/mcp.md": "7364e0bc3b97c23e96a7c98b7659076a52a570c2a42e897e838b284c35ce2f6d",
+      "references/signup.md": "b8a1e2cb1a5000aaaf513251b1274fd3747c70c81d4d6ebf06a0d9bb127d1b77",
+      "references/webhooks.md": "46c1899fa3c2ddda6197213f1dd4574e140e80f9fec5f1a770e01438e84f46ce",
+      "references/websockets.md": "3eb2d3c04c4261e4983a49148bfed663bf109e4de7d407932084cc7f7cd7f884"
+    }
+  },
+  "official/mcp/fastmcp": {
+    "examples": [
+      "templates/api_wrapper.py"
+    ],
+    "files": {
+      "SKILL.md": "0b450682e6e9fe077134a9d14e88a0d19222544d6d44690942cb1d1a8376adff",
+      "references/fastmcp-cli.md": "c60573a39c12a352b33a01931a2d06283fe39a8dbdecfcf8cb751ed6aef074b2",
+      "scripts/scaffold_fastmcp.py": "825823f300e95bec25a2d279d88a466b9bcf5319840486810fda456c92004079",
+      "templates/api_wrapper.py": "d3134abbccc3e477f4fda7ef6c1e397eae7cd4e2a273067be667a525340ff553",
+      "templates/database_server.py": "025368b861ff7051ca7bf9eea21127ac3246398db28ed291e6303781f70ec5e3",
+      "templates/file_processor.py": "ba58175e6e810151762aa8505529296933e67765e187eb0fa42d37fd4e94a3d9"
+    }
+  },
+  "official/mcp/mcporter": {
+    "examples": [
+      "SKILL.md"
+    ],
+    "files": {
+      "SKILL.md": "39be15caad8f01f0e32ace926807876c772796d04e128739b250a442f5772305"
+    }
+  },
+  "official/media/gif-search": {
+    "examples": [
+      "SKILL.md"
+    ],
+    "files": {
+      "SKILL.md": "a8349043740a8805d4ebfeb3a21f67ec0e9a9733a84f96403ca142c88a312b5d"
+    }
+  },
+  "official/mlops/chroma": {
+    "examples": [
+      "SKILL.md"
+    ],
+    "files": {
+      "SKILL.md": "c51f4db1e6f4888d22815e01a1cdc86e421940b0a2af6012df10ff40454115c0",
+      "references/integration.md": "fe82af7e33a228d2d2f80c73b3e096937c3a49f873035d86d0e9e6ba6034f5fe"
+    }
+  },
+  "official/mlops/inference/llama-cpp": {
+    "examples": [
+      "references/troubleshooting.md"
+    ],
+    "files": {
+      "SKILL.md": "9c1ef45f6197fbc08b643416d5f2c2e5469dbd45fb01e17cf48a0406ffacf8c2",
+      "references/advanced-usage.md": "f550b4f164630f03c0126dadc992b48eeedffcdbd16d8df9f9f78b7b716ba0ae",
+      "references/hub-discovery.md": "b53ab078551d41089c6af7180ce7bcaec469b05966bd2282804697043168e640",
+      "references/optimization.md": "4e89811c0827f5eb9deb9fc609cd441eb197fb0fa85e79dd8c1f272b14a669fd",
+      "references/quantization.md": "6e3039e2230d75d1d97a3d5712be3b31f6ed3b6feb58cbf313c84e1968f7f51b",
+      "references/server.md": "2c6f403c1a2e987d01439cd18e0cf932c5a680ded4da29bbdc14530de9cb12ab",
+      "references/troubleshooting.md": "a83f9df40a6db7857b4b3ce3a982da7e939680ee89079170d4d258392804e09c"
+    }
+  },
+  "official/mlops/models/segment-anything-model": {
+    "examples": [
+      "SKILL.md"
+    ],
+    "files": {
+      "SKILL.md": "fd89c3c5b477141d13afd5fa1e2f829891d92cdeda9f0a7339a954a6899c9f4f",
+      "references/advanced-usage.md": "73a46290ac6986333e5ef65b785afc7c9463d6835d8a67c5f74f418fa284fb39",
+      "references/troubleshooting.md": "cbab544d97ddc3813b4f74c805086579e7bd51547ccf9830dd44fa5936b07b4e"
+    }
+  },
+  "official/mlops/peft": {
+    "examples": [
+      "SKILL.md"
+    ],
+    "files": {
+      "SKILL.md": "9c9dea66a3e774e0821ef50765dbaec2bc561111a0b87ebb09c93ea504bf6d22",
+      "references/advanced-usage.md": "8663cf75afa2e1048832f680c8594b2709c0205603133ab5e81561697c847659",
+      "references/troubleshooting.md": "06645be59b9ad0461e837fce5a1b0a7121b19a1353635c04fdf9df5a13578738"
+    }
+  },
+  "official/mlops/pytorch-lightning": {
+    "examples": [
+      "references/hyperparameter-tuning.md"
+    ],
+    "files": {
+      "SKILL.md": "7f35d8b7bed8dde58a13616c26b7128de305e5ab532bce45ad74c150bd875b54",
+      "references/callbacks.md": "2940b978bdec21b6f8da54c72d1858015e5ba290f9b05f1a659d67c25860e259",
+      "references/distributed.md": "7d70b0cdeebaa580d9ae5a3b37c5f0bcfbcd7668eb5fef5a958fe225b2f2ca38",
+      "references/hyperparameter-tuning.md": "6d032525d4ece6185b81108fbb86e6ec5ba3114713e441b82d43d3ee90b35d60"
+    }
+  },
+  "official/mlops/simpo": {
+    "examples": [
+      "references/datasets.md"
+    ],
+    "files": {
+      "SKILL.md": "b17535b2c78605a0ba70ed18fec9bf6326273410286c7a8fc38358cd97d96b03",
+      "references/datasets.md": "885d747d64d810b5b0173fd897d003a01633d34c079a399118966901c6f3a150",
+      "references/hyperparameters.md": "56f2ad2aa946254a5ade4a1ed980b29ccde4d96894fd8fa92287a7a355d56f3d",
+      "references/loss-functions.md": "a197433caba8cd89b37c0732bdd06e4cf68d4029dbee2961aa80729fc35721f4"
+    }
+  },
+  "official/mlops/slime": {
+    "examples": [
+      "references/api-reference.md"
+    ],
+    "files": {
+      "SKILL.md": "2ce3104dce3072af78a1e8460cef787baedba14351fc11f3e6daad0f2b928a68",
+      "references/api-reference.md": "4f078938e1c175abeea25d8495dd866d98bb17904b61c02ad7202f58f5277a66",
+      "references/troubleshooting.md": "8ded52e21ebf3737b3366b249abf3c58c3437d485e1f285f26c37cde319ef132"
+    }
+  },
+  "official/productivity/box": {
+    "examples": [
+      "references/search-and-ai.md"
+    ],
+    "files": {
+      "SKILL.md": "b16bed4539634ab3f8745db8396b9512d9b69b0f05da1bf5082d0dacefea6653",
+      "references/bulk-operations.md": "873a14840a01048004ca0dfa9fd3eb6015a9b4d5d5ed00c4701ac9235280e331",
+      "references/cli-guide.md": "a94496da79df7aceb8d92bf285069cd3b80034649da62ce23eb076e2da39ae7e",
+      "references/content-workflows.md": "703bc320272cc93d93d67330ab1c082f88985b1e0095117099c4693683d042ad",
+      "references/hubs.md": "61909fa5e550f6cd51c8d2c069a95e01f79f28c24a5780fe16e63e3b1eee890a",
+      "references/oauth-setup.md": "eee8a3103d7e2cdc8f197eb00ed7069dcb20933ae5feed89dbe1f7867481713d",
+      "references/rest-api.md": "3afe53c5bcfda288f3727de3ff1fa05773e24b7fdd964373280831218bb6b5d2",
+      "references/sdk-development.md": "96886f989937399fa80d1841be2c99eb006f180bc1f8538c628f23a4c584cb8c",
+      "references/search-and-ai.md": "6bfca0afc9cd35d5312261f0c5947b9387d5ec100473f4739cda9d432e040e1a",
+      "references/troubleshooting.md": "1dea4fc18f9900873e87554007485a63ebdb66b7311d39814cd6771926090453",
+      "references/webhooks-and-events.md": "5c1382adf41d8b3cecfd922f815ed85b10740d826924cf33def5250da934c6c5"
+    }
+  },
+  "official/productivity/canvas": {
+    "examples": [
+      "SKILL.md",
+      "scripts/canvas_api.py"
+    ],
+    "files": {
+      "SKILL.md": "e2335a4e635a018dab2918eb3ad9dd3450203e885b4582aa2670d46607c56130",
+      "scripts/canvas_api.py": "627b369cd98f7cb4083324a04dfc977d069c88673f6f71e67390de4d4900c4ff"
+    }
+  },
+  "official/research/rss-feeds": {
+    "examples": [
+      "scripts/feed.py"
+    ],
+    "files": {
+      "SKILL.md": "9a0186e5507bf3fc605aab907249e3fc52188ad8fc80e44a8ac34ca4cc6c92a7",
+      "scripts/feed.py": "231d9f084568803c51f5510338a50fa5ffe942ac4ad1397336e6abed8eb99dbe"
+    }
+  },
+  "official/software-development/pr-lens": {
+    "examples": [
+      "SKILL.md"
+    ],
+    "files": {
+      "LICENSE.txt": "f95e90af396c71c9a94648bd58e4f5bb2dcab4f6ac3ab7d3d2ca3f4e4f4a1ae7",
+      "SKILL.md": "b11e1eba1f74fd91d8b7c4d4462dde741b1883332c7059fcded88c986a1f19b5",
+      "references/config.md": "14ef687e96f62b20045a5da0342d7ef1dcd33c13ad355c93f982b88e9f757fe8",
+      "references/example.graph.json": "de425e8817aec2553efcdc476e6c04844440169521343db9e42149d211b4adbc",
+      "references/graph-document.md": "cd1d13f5768fe3b3c6aed03abb134914792e87f76a78a1d4ab1fee395a22dedd"
+    }
+  },
+  "official/software-development/subagent-driven-development": {
+    "examples": [
+      "SKILL.md"
+    ],
+    "files": {
+      "SKILL.md": "383b44683db6257d507a699bd630c95c04f9773a825d26c6a4536af5fe94da2e",
+      "references/context-budget-discipline.md": "325d4f3b16db3215a1d7d8771b4c03af40cad62a468df5c44757c1e6366f2c9c",
+      "references/gates-taxonomy.md": "2740dbfb83cb58d2e8bffd6d2dca95c2dbccca3b60138dcb81b9be905554043a"
+    }
+  }
+}

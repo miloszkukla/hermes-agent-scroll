@@ -1,0 +1,12 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <ItemGroup>
+    <InternalsVisibleTo Include="Hermes.Application.Tests" />
+    <InternalsVisibleTo Include="Hermes.Cli.Tests" />
+    <InternalsVisibleTo Include="Hermes.Desktop.Tests" />
+    <InternalsVisibleTo Include="Hermes.SkillHub.Tests" />
+    <ProjectReference Include="../Hermes.Tools/Hermes.Tools.csproj" />
+    <ProjectReference Include="../Hermes.Context/Hermes.Context.csproj" />
+    <EmbeddedResource Include="OfficialCatalog.json" />
+    <EmbeddedResource Include="ReviewedExamples.json" />
+  </ItemGroup>
+</Project>

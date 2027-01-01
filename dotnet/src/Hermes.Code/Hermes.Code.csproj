@@ -1,0 +1,8 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <ItemGroup>
+    <InternalsVisibleTo Include="Hermes.Code.Tests" />
+    <ProjectReference Include="../Hermes.Core/Hermes.Core.csproj" />
+    <ProjectReference Include="../Hermes.Context/Hermes.Context.csproj" />
+    <ProjectReference Include="../Hermes.Tools/Hermes.Tools.csproj" />
+  </ItemGroup>
+</Project>

@@ -1,0 +1,4 @@
+[
+  "id:1\nevent:receive\ndata:{\"envelope\": {\"source\": \"+15550000001\", \"timestamp\": 1, \"dataMessage\": {\"message\": \"m1\"}}}\n\nid:2\n",
+  "id:2\nevent:receive\ndata:{\"envelope\": {\"source\": \"+15550000001\", \"timestamp\": 2, \"dataMessage\": {\"message\": \"m2\"}}}\n\n"
+]

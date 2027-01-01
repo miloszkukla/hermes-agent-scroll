@@ -1,0 +1,6 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <ItemGroup>
+    <ProjectReference Include="../../src/Hermes.Audio/Hermes.Audio.csproj" />
+    <EmbeddedResource Include="Fixtures/silence.mp3" LogicalName="Silence" />
+  </ItemGroup>
+</Project>

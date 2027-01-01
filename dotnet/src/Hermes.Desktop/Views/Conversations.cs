@@ -1,0 +1,453 @@
+using System.Collections.Concurrent;
+using System.Text;
+using Avalonia;
+using Avalonia.Controls;
+using Avalonia.Input;
+using Avalonia.Interactivity;
+using Avalonia.Platform.Storage;
+using Avalonia.Threading;
+using Hermes.Application;
+using Hermes.Core;
+using Hermes.Desktop.ViewModels;
+using Hermes.Runtime;
+using Hermes.Storage;
+
+namespace Hermes.Desktop.Views;
+
+public sealed partial class MainWindow
+{
+    private void NewChat(object? sender, RoutedEventArgs e) => Run(FreshAsync);
+
+    internal async Task FreshAsync()
+    {
+        ++_openRequest;
+        await SaveDraftAsync(_current);
+        _showArchived = false;
+        _projectFilter = null;
+        _namedProjectId = null;
+        _rowLimit = PageSize;
+        Query.Text = "";
+        Query.IsVisible = false;
+        _fresh ??= new ChatViewModel
+        {
+            Remote = _gateway != null, Model = _gateway == null ? _host.Settings.Model : null,
+            Workspace = _gateway == null ? _host.Settings.Workspace : null,
+            Draft = _gateway == null ? _host.Profile.ReadDraft() : ""
+        };
+        Select(_fresh);
+        Remember(null);
+        await RefreshAsync();
+    }
+
+    private void Remember(string? id)
+    {
+        if (_gateway == null && _host.Settings.LastSession != id)
+            _host.RememberSession(id);
+    }
+
+    private void OpenRow(object? sender, RoutedEventArgs e)
+    {
+        if (sender is Button { DataContext: ChatRow row }) Run(() => OpenAsync(row.Id));
+    }
+
+    internal async Task OpenAsync(string id)
+    {
+        var request = ++_openRequest;
+        await SaveDraftAsync(_current);
+        if (OtherPane?.DataContext is ChatViewModel next && next.Id == id)
+        {
+            Select(next);
+            return;
+        }
+        if (_gateway is { } gateway)
+        {
+            var snapshot = await gateway.ResumeAsync(id, _lifetime.Token);
+            if (request != _openRequest || gateway != _gateway) return;
+            Select(Apply(snapshot));
+        }
+        else
+        {
+            var host = _host;
+            if (!_open.TryGetValue(id, out var chat) || !chat.Busy && !chat.Submitting)
+            {
+                var old = chat;
+                var (info, rows) = await Task.Run(() =>
+                    (host.Store.Get(id) ?? throw new KeyNotFoundException("The selected conversation is unavailable."),
+                     host.Store.Messages(id)));
+                if (request != _openRequest || host != _host) return;
+                chat = new ChatViewModel
+                {
+                    Id = id, Title = info.Title, Model = info.Model ?? host.Settings.Model, Workspace = info.Workspace,
+                    ApiManaged = info.ApiManaged, CanPost = !info.ApiManaged,
+                    Draft = info.Draft, Archived = info.Archived, InputTokens = info.InputTokens, OutputTokens = info.OutputTokens
+                };
+                if (old != null)
+                    foreach (var file in old.Files) chat.Files.Add(file);
+                chat.Load(rows);
+                ReloadLocalQueue(chat);
+                _open[id] = chat;
+            }
+            Select(chat);
+            Remember(id);
+        }
+        // Keep in-flight conversations and pending attachments alive while inactive. Reopen
+        // regular local histories from SQLite so CLI changes are visible after navigation.
+        foreach (var pair in _open.ToArray())
+            if (pair.Key != id && pair.Value != OtherPane?.DataContext && !pair.Value.Remote && !pair.Value.Busy && !pair.Value.Submitting && pair.Value.Files.Count == 0)
+                _open.Remove(pair.Key);
+        await RefreshAsync();
+    }
+
+    internal async Task SendAsync()
+    {
+        var chat = _current;
+        if (chat.Busy || chat.Archived || chat.Submitting || !chat.CanPost) return;
+        var text = chat.Draft.Trim();
+        if (text.Length == 0 && chat.Files.Count == 0) return;
+        chat.Warning = null;
+        if (chat.RoomId is { } roomId)
+        {
+            await SendGroupAsync(_rooms[roomId], text);
+            return;
+        }
+        if (text.StartsWith('/') && await SlashAsync(chat, text)) return;
+        if (chat.Remote)
+        {
+            await SubmitRemoteAsync(chat, text);
+            return;
+        }
+        if (chat.LocalQueue.Count != 0)
+        {
+            chat.Warning = "Review the held queue before sending another message. Your draft was kept.";
+            return;
+        }
+        if (string.IsNullOrWhiteSpace(chat.Model))
+        {
+            if (!await SettingsAsync() || _current != chat || string.IsNullOrWhiteSpace(chat.Model)) return;
+        }
+        var host = _host;
+        host.ValidateModel(chat.Model);
+        var files = chat.Files.ToArray();
+        var originalDraft = chat.Draft;
+        if (chat.Id == null)
+        {
+            var row = host.CreateChat(workspace: chat.Workspace, model: chat.Model);
+            chat.Id = row.Id;
+            if (_personalities.Remove("", out var personality)) _personalities[row.Id] = personality;
+            _open[row.Id] = chat;
+            AdoptDraftTab(chat);
+            _fresh = null;
+            host.Store.SaveDraft(row.Id, originalDraft);
+            FreshDraft.Retire(host.Profile, chat.SavedText);
+            chat.SavedText = originalDraft;
+            Remember(row.Id);
+        }
+        await RunLocalTurnsAsync(chat, new ChatMessage("user", text, Attachments: files), originalDraft);
+    }
+
+    private async Task<bool> SendLocalTurnAsync(ChatViewModel chat, ChatMessage input, string? originalDraft,
+        QueueClaim? queued, Preferences? settings, CancellationToken token)
+    {
+        var host = _host;
+        var id = chat.Id!;
+        using var steering = new TurnSteering();
+        chat.Steering = steering;
+        chat.Activity = "Thinking…";
+        chat.Following = true;
+        var pending = new ConcurrentQueue<object>();
+        bool accepted = false;
+        var timer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(40) };
+
+        void Flush()
+        {
+            if (pending.IsEmpty) return;
+            var textBuffer = new StringBuilder();
+            while (pending.TryDequeue(out var item))
+            {
+                if (item is string delta)
+                {
+                    textBuffer.Append(delta);
+                    continue;
+                }
+                if (item is TokenUsage tokens)
+                {
+                    chat.AddUsage(tokens);
+                    continue;
+                }
+                var message = (ChatMessage)item;
+                if (message.Role == "user" && !accepted)
+                {
+                    accepted = true;
+                    chat.CanSteer = true;
+                    if (originalDraft != null)
+                    {
+                        if (chat.Draft == originalDraft) chat.Draft = "";
+                        foreach (var file in input.Attachments ?? []) chat.Files.Remove(file);
+                        host.Store.SaveDraft(id, chat.Draft);
+                        chat.SavedText = chat.Draft;
+                    }
+                    ReloadLocalQueue(chat);
+                    chat.Title = host.Store.Get(id)?.Title ?? chat.Title;
+                    if (_current == chat) RefreshHeader();
+                    else if (_tabs.Contains(TabId.Of(chat))) RecordTab(chat);
+                    Run(RefreshAsync);
+                }
+                // A committed assistant message contains every delta received so far.
+                textBuffer.Clear();
+                chat.Commit(message);
+            }
+            if (textBuffer.Length != 0) chat.Stream(textBuffer.ToString());
+            ViewFor(chat)?.Follow();
+        }
+
+        timer.Tick += (_, _) =>
+        {
+            try { Flush(); }
+            catch (Exception ex)
+            {
+                chat.Warning = Ui.Error(ex);
+                chat.QueuePermit = null;
+                chat.Turn?.Cancel();
+            }
+        };
+        timer.Start();
+        try
+        {
+            var callbacks = new TurnCallbacks(pending.Enqueue, pending.Enqueue,
+                (request, token) => ApproveAsync(chat, request, token),
+                (question, token) => AskAsync(chat, question, token), pending.Enqueue,
+                message => Dispatcher.UIThread.Post(() => chat.Warning = message), steering, Personality: PersonalityFor(chat))
+            {
+                OfferFallbacks = true,
+                Desktop = (request, ct) => OnDispatcherAsync(() => ApplyDesktopRequestAsync(chat, request, ct), ct)
+            };
+            var answer = await Task.Run(() => host.SendAsync(id, input.Content, callbacks, input.Attachments, token,
+                expectedSettings: settings, queued: queued), token);
+            return !answer.IsError && !token.IsCancellationRequested;
+        }
+        finally
+        {
+            timer.Stop();
+            chat.Steering = null;
+            try { Flush(); }
+            finally { chat.CanSteer = false; }
+            if (!accepted && originalDraft != null) await SaveDraftAsync(chat);
+        }
+    }
+
+    internal async Task StopAsync()
+    {
+        if (_current.RoomId is { } room)
+        {
+            if (_gateway == null || !_current.CanStop) return;
+            await _gateway.StopGroupAsync(room, _lifetime.Token);
+            RefreshActiveGroup();
+        }
+        else if (_current.Remote && _gateway != null && _current.Id is { } id)
+            await _gateway.InterruptAsync(id, _lifetime.Token);
+        else _current.Turn?.Cancel();
+    }
+
+    private void ChatMenu(object? sender, RoutedEventArgs e)
+    {
+        if (_current.RoomId is { } roomId)
+        {
+            GroupMenu((Control)sender!, _rooms[roomId]);
+            return;
+        }
+        if (_current.Id is not { } id)
+        {
+            Ui.Menu((Control)sender!, [("New chat", () => Run(FreshAsync)), ("Search chats", () => Search(null, e))]);
+            return;
+        }
+        ShowMenu((Control)sender!, id);
+    }
+
+    private void RowMenu(object? sender, RoutedEventArgs e)
+    {
+        if (sender is Button { DataContext: ChatRow row } button) ShowMenu(button, row.Id);
+    }
+
+    private void ShowMenu(Control control, string id)
+    {
+        var local = _gateway == null ? _host.Store.Get(id) : null;
+        List<(string, Action)> actions = [];
+        if (local?.ApiManaged != true) actions.Add(("Rename", () => Run(() => RenameAsync(id))));
+        actions.Add((local?.ApiManaged == true ? "Continue privately" : "Branch chat", () => Run(() => BranchByIdAsync(id))));
+        if (_gateway != null)
+        {
+            actions.Add(("Archive", () => Run(async () =>
+            {
+                await _gateway.ArchiveAsync(id, true, _lifetime.Token);
+                ForgetTab(id);
+                if (_current.Id == id) await FreshAsync();
+                else await RefreshAsync();
+            })));
+        }
+        else if (local is { } row)
+        {
+            if (Bounds.Width >= SplitMinimum && id != _current.Id)
+                actions.Add(("Open beside this chat", () => Run(() => SplitAsync(id))));
+            actions.Add((row.Pinned ? "Unpin" : "Pin", () => Run(async () =>
+            {
+                _host.Store.Pin(id, !row.Pinned);
+                await RefreshAsync();
+            })));
+            actions.Add(("Export Markdown", () => Run(() => ExportAsync(id, false))));
+            actions.Add(("Copy session link", () => Run(() => Ui.CopyAsync(this, $"@session:{_host.Profile.Name}/{id}"))));
+            actions.Add(("Export JSON backup", () => Run(() => ExportAsync(id, true))));
+            if (id == _current.Id && _host.Checkpoints(id).Count > 0)
+                actions.Add(("File checkpoints", () => Run(() => CheckpointsAsync(false))));
+            if (_open.GetValueOrDefault(id)?.Busy != true)
+            {
+                actions.Add((row.Archived ? "Restore chat" : "Archive", () => Run(async () =>
+                {
+                    _host.Store.Archive(id, !row.Archived);
+                    ForgetTab(id);
+                    if (!row.Archived) _host.ReleaseChat(id);
+                    if (_current.Id == id) await FreshAsync();
+                    else await RefreshAsync();
+                })));
+                actions.Add(("Delete permanently…", () => Run(async () =>
+                {
+                    if (!await ConfirmAsync("Delete chat", $"Delete “{row.Title}”, its local history and any queued messages? This cannot be undone.", "Delete")) return;
+                    _host.DeleteChat(id);
+                    SavedInputs.Remove(_host.Profile, "local", "chat", id);
+                    _open.Remove(id);
+                    ForgetTab(id);
+                    if (_current.Id == id) await FreshAsync();
+                    else await RefreshAsync();
+                })));
+            }
+        }
+        Ui.Menu(control, actions);
+    }
+
+    private async Task RenameAsync(string id)
+    {
+        var title = _gateway == null ? _host.Store.Get(id)?.Title : _open.GetValueOrDefault(id)?.Title;
+        var name = await PromptAsync("Rename chat", "Title", title);
+        if (name == null) return;
+        if (_gateway != null) await _gateway.RenameAsync(id, name, _lifetime.Token);
+        else _host.Store.Rename(id, name);
+        if (_open.TryGetValue(id, out var chat)) chat.Title = name;
+        RefreshHeader();
+        await RefreshAsync();
+    }
+
+    internal void RestoreChat() => Run(async () =>
+    {
+        if (_current.Id is not { } id || _current.Remote) return;
+        _host.Store.Archive(id, false);
+        _showArchived = false;
+        await OpenAsync(id);
+    });
+
+    internal Task BranchAsync(ChatMessage message, bool edit = false) => _current.Id == null
+        ? Task.CompletedTask : BranchByIdAsync(_current.Id, message, edit);
+
+    internal async Task BranchByIdAsync(string id, ChatMessage? message = null, bool edit = false)
+    {
+        string branch;
+        if (_gateway != null)
+        {
+            if (edit) throw new InvalidOperationException("Use Branch from here on the previous gateway response.");
+            if (!_open.ContainsKey(id)) await _gateway.ResumeAsync(id, _lifetime.Token);
+            branch = await _gateway.BranchAsync(id, throughMessageId: message?.Sequence > 0 ? message.Sequence : null,
+                cancellationToken: _lifetime.Token);
+        }
+        else
+        {
+            var child = edit && message != null ? _host.Store.BranchBefore(id, message.Sequence)
+                : _host.Store.Branch(id, message?.Sequence);
+            branch = child.Id;
+            if (edit && message != null) _host.Store.SaveDraft(branch, message.Content);
+        }
+        await OpenAsync(branch);
+        if (edit && message?.Attachments != null)
+            foreach (var attachment in message.Attachments) _current.Files.Add(attachment);
+    }
+
+    private void ToggleArchive(object? sender, RoutedEventArgs e)
+    {
+        _showArchived = !_showArchived;
+        _rowLimit = PageSize;
+        Run(RefreshAsync);
+    }
+
+    private void LoadOlder(object? sender, RoutedEventArgs e)
+    {
+        _rowLimit += PageSize;
+        Run(RefreshAsync);
+    }
+
+    private void FilterProjects(object? sender, RoutedEventArgs e) => Run(FilterProjectsAsync);
+
+    internal async Task FilterProjectsAsync()
+    {
+        if (_gateway != null) return;
+        var host = _host;
+        var projects = await Task.Run(() => host.Store.Projects(_showArchived));
+        var named = await Task.Run(() => host.Store.ListProjects());
+        if (_host != host || _gateway != null || _closing) return;
+        var choices = projects.Select(p => $"{p.Count}   ·   {(p.Workspace.Length == 0 ? "No project" : p.Workspace)}")
+            .Concat(named.Select(p => $"Project   ·   {p.Name}   ({p.Slug})"))
+            .Prepend("All projects").ToArray();
+        if (await PickAsync(this, "Filter chats by project", choices) is not { } choice) return;
+        var index = Array.IndexOf(choices, choice);
+        _projectFilter = index > 0 && index <= projects.Count ? projects[index - 1].Workspace : null;
+        _namedProjectId = index > projects.Count ? named[index - projects.Count - 1].Id : null;
+        _rowLimit = PageSize;
+        await RefreshAsync();
+    }
+
+    private void Search(object? sender, RoutedEventArgs e)
+    {
+        if (!Sidebar.IsVisible) ToggleSidebar(null, e);
+        Query.IsVisible = !Query.IsVisible;
+        AgentSection.IsVisible = !Query.IsVisible && Bounds.Height >= 620;
+        if (Query.IsVisible) Query.Focus();
+        else Query.Text = "";
+    }
+
+    private void SearchChanged(object? sender, TextChangedEventArgs e)
+    {
+        if (!_ready) return;
+        _queryTimer.Stop();
+        if ((Query.Text?.Trim() ?? "") == _requestedQuery) return;
+        _rowLimit = PageSize;
+        _queryTimer.Start();
+    }
+
+    private async Task ExportAsync(string id, bool json)
+    {
+        if (json && !await ConfirmAsync("Export a full backup", "The JSON file includes private messages, system instructions, tool arguments and attachments. Keep it private.", "Continue")) return;
+        var file = await StorageProvider.SaveFilePickerAsync(new()
+        {
+            Title = json ? "Export chat backup" : "Export chat as Markdown",
+            SuggestedFileName = $"hermes-{DateTime.Now:yyyyMMdd-HHmmss}." + (json ? "json" : "md")
+        });
+        if (file == null) return;
+        var text = await Task.Run(() => json ? _host.Store.ExportJson(id) : _host.Store.ExportMarkdown(id));
+        await using var stream = await file.OpenWriteAsync();
+        if (stream.CanSeek) stream.SetLength(0);
+        await using var writer = new StreamWriter(stream);
+        await writer.WriteAsync(text);
+        Status.Text = "Exported " + file.Name;
+    }
+
+    private void Import(object? sender, RoutedEventArgs e) => Run(async () =>
+    {
+        var files = await StorageProvider.OpenFilePickerAsync(new()
+        {
+            Title = "Import Hermes history", AllowMultiple = false,
+            FileTypeFilter = [new FilePickerFileType("Hermes history") { Patterns = ["*.db", "*.sqlite", "*.sqlite3", "*.json", "*.jsonl"] }]
+        });
+        if (files.FirstOrDefault()?.TryGetLocalPath() is not { } path) return;
+        if (!await ConfirmAsync("Import history", "Copy conversations into this profile? Original files are read only. Imported chats start without project access.", "Import")) return;
+        var imported = await Task.Run(() => Path.GetExtension(path).ToLowerInvariant() is ".json" or ".jsonl"
+            ? _host.Store.ImportManyJson(File.ReadAllText(path)) : _host.Store.ImportHermes(path));
+        if (imported.Count > 0) await OpenAsync(imported[0].Id);
+        Status.Text = $"Imported {Ui.Quantity(imported.Count, "chat")}";
+    });
+}

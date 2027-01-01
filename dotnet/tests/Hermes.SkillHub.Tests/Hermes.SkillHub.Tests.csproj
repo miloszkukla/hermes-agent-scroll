@@ -1,0 +1,6 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <ItemGroup>
+    <ProjectReference Include="../../src/Hermes.SkillHub/Hermes.SkillHub.csproj" />
+    <EmbeddedResource Include="Fixtures/gif-search/SKILL.md" LogicalName="gif-search.md" />
+  </ItemGroup>
+</Project>

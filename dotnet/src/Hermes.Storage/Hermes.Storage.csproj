@@ -1,0 +1,8 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <ItemGroup>
+    <InternalsVisibleTo Include="Hermes.Migration" />
+    <InternalsVisibleTo Include="Hermes.Application" />
+    <ProjectReference Include="../Hermes.Core/Hermes.Core.csproj" />
+    <PackageReference Include="Microsoft.Data.Sqlite" Version="11.0.1" />
+  </ItemGroup>
+</Project>

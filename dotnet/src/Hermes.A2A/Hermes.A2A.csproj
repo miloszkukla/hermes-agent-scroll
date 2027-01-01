@@ -1,0 +1,9 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <ItemGroup>
+    <ProjectReference Include="../Hermes.Core/Hermes.Core.csproj" />
+    <ProjectReference Include="../Hermes.Context/Hermes.Context.csproj" />
+    <PackageReference Include="Microsoft.Data.Sqlite" Version="11.0.1" />
+    <InternalsVisibleTo Include="Hermes.A2A.Tests" />
+    <InternalsVisibleTo Include="Hermes.Server" />
+  </ItemGroup>
+</Project>

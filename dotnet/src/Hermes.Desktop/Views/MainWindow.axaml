@@ -1,0 +1,260 @@
+<Window xmlns="https://github.com/avaloniaui"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:ic="using:FluentIcons.Avalonia"
+        xmlns:vm="using:Hermes.Desktop.ViewModels"
+        xmlns:views="using:Hermes.Desktop.Views"
+        x:Class="Hermes.Desktop.Views.MainWindow" x:DataType="vm:ChatViewModel"
+        Title="Hermes Agent" Icon="/Assets/icon.ico" Width="1280" Height="860"
+        MinWidth="650" MinHeight="500" WindowStartupLocation="CenterScreen"
+        Background="{DynamicResource Canvas}" DragDrop.AllowDrop="True">
+  <Window.Resources>
+    <DataTemplate x:Key="ChatRow" x:DataType="vm:ChatRow">
+      <Grid ColumnDefinitions="*,32" Margin="0,1">
+        <Button Classes="row" Classes.selected="{Binding Active}" Click="OpenRow" ToolTip.Tip="{Binding Title}">
+          <Grid ColumnDefinitions="12,*,Auto" RowDefinitions="Auto,Auto" ColumnSpacing="6">
+            <Ellipse Fill="{DynamicResource Dim}" Width="5" Height="5" HorizontalAlignment="Left"
+                     VerticalAlignment="Center" IsVisible="{Binding !Running}"/>
+            <Ellipse Fill="{DynamicResource Success}" Width="7" Height="7" HorizontalAlignment="Left"
+                     VerticalAlignment="Center" IsVisible="{Binding Running}"/>
+            <TextBlock Text="{Binding Title}" TextTrimming="CharacterEllipsis" Grid.Column="1"/>
+            <TextBlock Text="{Binding Age}" Classes="signal" Grid.Column="2" VerticalAlignment="Center"/>
+            <TextBlock Grid.Row="1" Grid.Column="1" Grid.ColumnSpan="2" Classes="muted" MaxLines="2"
+                       Text="{Binding Snippet}" IsVisible="{Binding HasSnippet}" TextTrimming="CharacterEllipsis"/>
+          </Grid>
+        </Button>
+        <Button Classes="compact" Grid.Column="1" Click="RowMenu" AutomationProperties.Name="Chat actions" ToolTip.Tip="Chat actions">
+          <ic:SymbolIcon Symbol="MoreHorizontal" FontSize="16"/>
+        </Button>
+      </Grid>
+    </DataTemplate>
+  </Window.Resources>
+  <Grid>
+    <Image x:Name="Artwork" Stretch="UniformToFill" IsHitTestVisible="False"/>
+    <Border x:Name="ArtShade" Background="{DynamicResource Canvas}" Opacity=".38"/>
+    <Grid RowDefinitions="56,*,36" ColumnDefinitions="54,*,54" x:Name="Shell">
+      <Grid Grid.Column="1" ColumnDefinitions="Auto,*,Auto">
+        <Button Classes="icon" Click="ToggleSidebar" ToolTip.Tip="Toggle sidebar  ·  Ctrl+B" AutomationProperties.Name="Toggle sidebar">
+          <ic:SymbolIcon Symbol="PanelLeft"/>
+        </Button>
+        <Grid Grid.Column="1" HorizontalAlignment="Center" ColumnDefinitions="*,Auto" ColumnSpacing="6" VerticalAlignment="Center">
+          <ScrollViewer x:Name="TabScroll" HorizontalScrollBarVisibility="Hidden" VerticalScrollBarVisibility="Disabled">
+            <StackPanel x:Name="Tabs" Orientation="Horizontal" Spacing="5" VerticalAlignment="Center"/>
+          </ScrollViewer>
+          <Button Grid.Column="1" Classes="icon" Click="NewChat" ToolTip.Tip="New chat  ·  Alt+N" AutomationProperties.Name="New chat tab">
+            <ic:SymbolIcon Symbol="Add"/>
+          </Button>
+        </Grid>
+        <StackPanel Grid.Column="2" Orientation="Horizontal" Spacing="4" VerticalAlignment="Center">
+          <Button Classes="icon" x:Name="InboxButton" Click="Inbox" AutomationProperties.Name="Routine inbox" ToolTip.Tip="Routine inbox">
+            <Grid>
+              <ic:SymbolIcon Symbol="Mail"/>
+              <Ellipse x:Name="InboxUnread" IsVisible="False" Fill="{DynamicResource Success}" Stroke="{DynamicResource Canvas}"
+                       Width="8" Height="8" VerticalAlignment="Top" HorizontalAlignment="Right" Margin="0,-3,-3,0"/>
+            </Grid>
+          </Button>
+          <Button Classes="icon" x:Name="SplitButton" Click="ToggleSplit" ToolTip.Tip="Split chats  ·  Ctrl+Shift+S"
+                  AutomationProperties.Name="Split chats">
+            <ic:SymbolIcon Symbol="LayoutColumnTwo"/>
+          </Button>
+          <Button Classes="icon" Click="Palette" ToolTip.Tip="Command center  ·  Ctrl+K" AutomationProperties.Name="Command center">
+            <ic:SymbolIcon Symbol="Keyboard"/>
+          </Button>
+          <Button Classes="icon" Click="ShowSettings" ToolTip.Tip="Preferences  ·  Ctrl+," AutomationProperties.Name="Preferences">
+            <ic:SymbolIcon Symbol="Options"/>
+          </Button>
+        </StackPanel>
+      </Grid>
+      <Grid Grid.Row="1" RowDefinitions="*,Auto" HorizontalAlignment="Center" Margin="0,12,0,0">
+        <StackPanel Spacing="8">
+          <Button Classes="icon selected" Click="Chats" AutomationProperties.Name="Chats" ToolTip.Tip="Chats">
+            <ic:SymbolIcon Symbol="Chat"/>
+          </Button>
+          <Button Classes="icon" Click="Profiles" AutomationProperties.Name="Agents" ToolTip.Tip="Agents and profiles">
+            <ic:SymbolIcon Symbol="Bot"/>
+          </Button>
+          <Button Classes="icon" Click="Skills" AutomationProperties.Name="Skills" ToolTip.Tip="Skills">
+            <ic:SymbolIcon Symbol="PuzzlePiece"/>
+          </Button>
+          <Button Classes="icon" Click="Artifacts" AutomationProperties.Name="Artifacts" ToolTip.Tip="Artifacts">
+            <ic:SymbolIcon Symbol="Document"/>
+          </Button>
+          <Button Classes="icon" Click="Routines" AutomationProperties.Name="Routines" ToolTip.Tip="Routines">
+            <ic:SymbolIcon Symbol="Clock"/>
+          </Button>
+          <Button Classes="icon" Click="Board" AutomationProperties.Name="Task board" ToolTip.Tip="Task board">
+            <ic:SymbolIcon Symbol="CheckboxChecked"/>
+          </Button>
+          <Button x:Name="BotsButton" Classes="icon" Click="Messaging" AutomationProperties.Name="Messaging bots" ToolTip.Tip="Messaging bots">
+            <ic:SymbolIcon Symbol="ChatMultiple"/>
+          </Button>
+          <Button x:Name="ApiButton" Classes="icon" Click="LocalApi" AutomationProperties.Name="Local API and webhooks" ToolTip.Tip="Local API and webhooks">
+            <ic:SymbolIcon Symbol="Server"/>
+          </Button>
+        </StackPanel>
+        <StackPanel Grid.Row="1" Spacing="8">
+          <Button Classes="icon" Click="Gateway" AutomationProperties.Name="Gateway" ToolTip.Tip="Connect to Hermes">
+            <ic:SymbolIcon Symbol="PlugConnected"/>
+          </Button>
+          <Button Classes="icon" Click="Usage" AutomationProperties.Name="Usage" ToolTip.Tip="Token usage">
+            <ic:SymbolIcon Symbol="DataLine"/>
+          </Button>
+          <Button Classes="icon" Click="ShowSettings" AutomationProperties.Name="Settings" ToolTip.Tip="Settings">
+            <ic:SymbolIcon Symbol="Settings"/>
+          </Button>
+        </StackPanel>
+      </Grid>
+      <Border Grid.Row="1" Grid.Column="1" CornerRadius="16" ClipToBounds="True"
+              BorderThickness="1" BorderBrush="{DynamicResource Stroke}" Background="{DynamicResource Stage}">
+        <Grid ColumnDefinitions="Auto,*,Auto" x:Name="Stage">
+          <Border x:Name="Sidebar" Background="{DynamicResource Side}" Width="320" Padding="16,22,16,12">
+            <Grid RowDefinitions="Auto,Auto,Auto,Auto,Auto,Auto,Auto,*,Auto">
+              <Grid ColumnDefinitions="*,Auto" Margin="10,0,6,24">
+                <StackPanel Spacing="6">
+                  <TextBlock Text="Hermes" Classes="display"/>
+                  <TextBlock Text="// NOUS RESEARCH" Classes="signal"/>
+                </StackPanel>
+                <Button Classes="icon" Grid.Column="1" Click="Search" ToolTip.Tip="Search conversations  ·  Ctrl+Shift+F"
+                        AutomationProperties.Name="Search conversations">
+                  <ic:SymbolIcon Symbol="Search"/>
+                </Button>
+              </Grid>
+              <Button Grid.Row="1" x:Name="NewChatButton" Padding="12,11" HorizontalAlignment="Stretch"
+                      HorizontalContentAlignment="Stretch" Click="NewChat">
+                <Grid ColumnDefinitions="Auto,*,Auto" ColumnSpacing="10">
+                  <ic:SymbolIcon Symbol="ChatAdd" FontSize="17"/>
+                  <TextBlock Grid.Column="1" FontWeight="SemiBold" Text="New chat"/>
+                  <TextBlock Grid.Column="2" Classes="signal" VerticalAlignment="Center" Text="ALT  N"/>
+                </Grid>
+              </Button>
+              <TextBox Grid.Row="2" x:Name="Query" IsVisible="False" PlaceholderText="Search chats" Margin="0,10,0,0"
+                       AutomationProperties.Name="Search chats" TextChanged="SearchChanged"/>
+              <TextBlock Grid.Row="3" x:Name="PinnedHeader" Text="Pinned" Classes="section" Margin="10,22,0,8"/>
+              <Grid Grid.Row="4">
+                <ListBox x:Name="Pinned" Classes="flat" MaxHeight="144" ItemTemplate="{StaticResource ChatRow}"/>
+                <Border x:Name="NoPins" BorderBrush="{DynamicResource Stroke}" BorderThickness="1" CornerRadius="6" Padding="12,10">
+                  <StackPanel Orientation="Horizontal" Spacing="12">
+                    <ic:SymbolIcon Symbol="Pin" Foreground="{DynamicResource Dim}"/>
+                    <TextBlock Classes="muted" Text="Pin a chat from its menu to keep it here." MaxWidth="206"/>
+                  </StackPanel>
+                </Border>
+              </Grid>
+              <StackPanel Grid.Row="5" Spacing="8" Margin="0,20,0,12" x:Name="AgentSection">
+                <Grid ColumnDefinitions="*,Auto" Margin="10,0">
+                  <TextBlock Text="Agents" Classes="section"/>
+                  <TextBlock Grid.Column="1" x:Name="AgentCount" Classes="signal"/>
+                </Grid>
+                <Border Background="{DynamicResource Surface}" CornerRadius="8" Padding="7">
+                  <StackPanel Spacing="5">
+                    <Button Classes="row" Click="Gateway">
+                      <Grid ColumnDefinitions="Auto,*,Auto" ColumnSpacing="10">
+                        <Ellipse Width="6" Height="6" Fill="{DynamicResource Success}"/>
+                        <TextBlock Grid.Column="1" x:Name="Device" Text="This device" FontWeight="SemiBold" TextTrimming="CharacterEllipsis"/>
+                        <TextBlock Grid.Column="2" x:Name="Connection" Text="LOCAL" Classes="signal" Foreground="{DynamicResource Success}" VerticalAlignment="Center"/>
+                      </Grid>
+                    </Button>
+                    <Button Classes="row primary" Click="Profiles" Background="{DynamicResource AgentFill}" Padding="10">
+                      <Grid ColumnDefinitions="Auto,*,Auto" ColumnSpacing="12">
+                        <Border Background="{DynamicResource AgentBadge}" Width="32" Height="32" CornerRadius="5">
+                          <ic:SymbolIcon Symbol="Bot" Foreground="{DynamicResource AgentInk}"/>
+                        </Border>
+                        <StackPanel Grid.Column="1" Spacing="2">
+                          <TextBlock x:Name="AgentName" Foreground="{DynamicResource AgentInk}" TextTrimming="CharacterEllipsis" FontWeight="SemiBold"/>
+                          <TextBlock x:Name="ChatCount" Foreground="{DynamicResource AgentSubtleInk}" Classes="signal"/>
+                        </StackPanel>
+                        <ic:SymbolIcon Grid.Column="2" Symbol="ChevronDown" FontSize="14"/>
+                      </Grid>
+                    </Button>
+                  </StackPanel>
+                </Border>
+              </StackPanel>
+              <Grid Grid.Row="6" ColumnDefinitions="*,Auto,Auto" Margin="10,0,0,4">
+                <TextBlock x:Name="ListTitle" Text="Recent chats" Classes="section" TextTrimming="CharacterEllipsis" VerticalAlignment="Center"/>
+                <Button Grid.Column="1" x:Name="HistoryFilter" Classes="compact" Click="Recall"
+                        AutomationProperties.Name="Recall earlier chats" ToolTip.Tip="Recall earlier chats  ·  Ctrl+Shift+H">
+                  <ic:SymbolIcon Symbol="History" FontSize="16"/>
+                </Button>
+                <Button Grid.Column="2" x:Name="ProjectFilter" Classes="compact" Click="FilterProjects"
+                        AutomationProperties.Name="Filter chats by project" ToolTip.Tip="Filter chats by project">
+                  <ic:SymbolIcon Symbol="Filter" FontSize="16"/>
+                </Button>
+              </Grid>
+              <Grid Grid.Row="7" RowDefinitions="*,Auto">
+                <ListBox Classes="flat" x:Name="Recent" ItemTemplate="{StaticResource ChatRow}"/>
+                <TextBlock Classes="muted" x:Name="ListEmpty" Margin="10,8" Text="No chats yet"/>
+                <Button Grid.Row="1" x:Name="MoreChats" IsVisible="False" Click="LoadOlder" Classes="compact"
+                        Content="Show older chats" HorizontalAlignment="Center"/>
+              </Grid>
+              <Grid Grid.Row="8" ColumnDefinitions="*,Auto,Auto" Margin="0,6,0,0">
+                <Button Classes="row" x:Name="GroupButton" IsVisible="False" Click="Groups">
+                  <StackPanel Orientation="Horizontal" Spacing="10">
+                    <ic:SymbolIcon Symbol="People"/>
+                    <TextBlock Text="Group chats"/>
+                  </StackPanel>
+                </Button>
+                <Button Classes="row" Name="ArchiveButton" Click="ToggleArchive">
+                  <StackPanel Orientation="Horizontal" Spacing="10">
+                    <ic:SymbolIcon Symbol="Archive" FontSize="16"/>
+                    <TextBlock Name="ArchiveLabel" Text="Archived"/>
+                  </StackPanel>
+                </Button>
+                <Button Classes="icon" x:Name="ProjectsButton" Grid.Column="1" Click="Projects" ToolTip.Tip="Manage projects" AutomationProperties.Name="Manage projects">
+                  <ic:SymbolIcon Symbol="Folder"/>
+                </Button>
+                <Button Classes="icon" x:Name="ImportButton" Grid.Column="2" Click="Import" ToolTip.Tip="Import history" AutomationProperties.Name="Import history">
+                  <ic:SymbolIcon Symbol="ArrowImport"/>
+                </Button>
+              </Grid>
+            </Grid>
+          </Border>
+          <Grid x:Name="Panes" Grid.Column="1" ColumnDefinitions="*,0,0">
+            <views:ChatView x:Name="PrimaryPane" />
+            <GridSplitter x:Name="PaneSplitter" Grid.Column="1" IsVisible="False"
+                          ResizeDirection="Columns" ResizeBehavior="PreviousAndNext"
+                          Background="{DynamicResource Stroke}" AutomationProperties.Name="Resize chat panes"/>
+          </Grid>
+          <Border x:Name="Inspector" Grid.Column="2" Width="360" IsVisible="False" Background="{DynamicResource Side}"
+                  BorderThickness="1,0,0,0" BorderBrush="{DynamicResource Stroke}" Padding="16"/>
+        </Grid>
+      </Border>
+      <StackPanel Grid.Column="2" Grid.Row="1" Spacing="8" HorizontalAlignment="Center" Margin="0,12,0,0">
+        <Button Classes="icon" Click="Files" ToolTip.Tip="Project files" AutomationProperties.Name="Project files">
+          <ic:SymbolIcon Symbol="Folder"/>
+        </Button>
+        <Button Classes="icon" Click="Terminal" ToolTip.Tip="Run a command" AutomationProperties.Name="Terminal">
+          <ic:SymbolIcon Symbol="WindowConsole"/>
+        </Button>
+        <Button Classes="icon" Click="Changes" ToolTip.Tip="Git changes" AutomationProperties.Name="Git changes">
+          <ic:SymbolIcon Symbol="Branch"/>
+        </Button>
+        <Button Classes="icon" Click="Sources" ToolTip.Tip="Web sources" AutomationProperties.Name="Web sources">
+          <ic:SymbolIcon Symbol="Globe"/>
+        </Button>
+        <Button Classes="icon" Click="Activity" x:Name="ActivityButton" ToolTip.Tip="Chat activity" AutomationProperties.Name="Chat activity">
+          <ic:SymbolIcon Symbol="Pulse"/>
+        </Button>
+        <Button Classes="icon" Click="Memory" ToolTip.Tip="Memory" AutomationProperties.Name="Memory">
+          <ic:SymbolIcon Symbol="BookOpen"/>
+        </Button>
+        <Button Classes="icon" Click="Find" ToolTip.Tip="Find in chat  ·  Ctrl+F" AutomationProperties.Name="Find in chat">
+          <ic:SymbolIcon Symbol="Search"/>
+        </Button>
+      </StackPanel>
+      <Grid Grid.Row="2" Grid.Column="1" ColumnDefinitions="*,Auto,Auto,Auto" Margin="4,0">
+        <TextBlock x:Name="Status" VerticalAlignment="Center" Classes="signal" TextTrimming="CharacterEllipsis"/>
+        <Button Grid.Column="1" Classes="compact" Click="LocalApi" x:Name="ApiIndicator" IsVisible="False"
+                AutomationProperties.Name="Local API running" ToolTip.Tip="Manage local API and webhooks">
+          <TextBlock Classes="signal" Foreground="{DynamicResource Success}" Text="API ON"/>
+        </Button>
+        <Button Grid.Column="2" Classes="compact" Click="Usage" ToolTip.Tip="Token usage" AutomationProperties.Name="Token usage">
+          <StackPanel Orientation="Horizontal" Spacing="8">
+            <TextBlock Classes="signal" Text="{Binding Usage}"/>
+          </StackPanel>
+        </Button>
+        <Button Grid.Column="3" Classes="compact" Click="ShowContext" ToolTip.Tip="Context breakdown"
+                AutomationProperties.Name="Context breakdown">
+          <ic:SymbolIcon Symbol="DataPie" FontSize="14"/>
+        </Button>
+      </Grid>
+    </Grid>
+  </Grid>
+</Window>

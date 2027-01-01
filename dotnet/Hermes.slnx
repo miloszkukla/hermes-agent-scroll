@@ -1,0 +1,66 @@
+<Solution>
+  <Folder Name="/src/">
+    <Project Path="src/Hermes.A2A/Hermes.A2A.csproj" />
+    <Project Path="src/Hermes.Application/Hermes.Application.csproj" />
+    <Project Path="src/Hermes.Audio/Hermes.Audio.csproj" />
+    <Project Path="src/Hermes.Backup/Hermes.Backup.csproj" />
+    <Project Path="src/Hermes.Board/Hermes.Board.csproj" />
+    <Project Path="src/Hermes.Cli/Hermes.Cli.csproj" />
+    <Project Path="src/Hermes.Code/Hermes.Code.csproj" />
+    <Project Path="src/Hermes.Context/Hermes.Context.csproj" />
+    <Project Path="src/Hermes.Core/Hermes.Core.csproj" />
+    <Project Path="src/Hermes.Desktop/Hermes.Desktop.csproj" />
+    <Project Path="src/Hermes.Documents/Hermes.Documents.csproj" />
+    <Project Path="src/Hermes.Gateway/Hermes.Gateway.csproj" />
+    <Project Path="src/Hermes.History/Hermes.History.csproj" />
+    <Project Path="src/Hermes.Images/Hermes.Images.csproj" />
+    <Project Path="src/Hermes.Learning/Hermes.Learning.csproj" />
+    <Project Path="src/Hermes.Mcp/Hermes.Mcp.csproj" />
+    <Project Path="src/Hermes.Messaging/Hermes.Messaging.csproj" />
+    <Project Path="src/Hermes.Migration/Hermes.Migration.csproj" />
+    <Project Path="src/Hermes.Portal/Hermes.Portal.csproj" />
+    <Project Path="src/Hermes.Routines/Hermes.Routines.csproj" />
+    <Project Path="src/Hermes.Runtime/Hermes.Runtime.csproj" />
+    <Project Path="src/Hermes.Server/Hermes.Server.csproj" />
+    <Project Path="src/Hermes.SessionServer/Hermes.SessionServer.csproj" />
+    <Project Path="src/Hermes.SkillHub/Hermes.SkillHub.csproj" />
+    <Project Path="src/Hermes.Speech/Hermes.Speech.csproj" />
+    <Project Path="src/Hermes.Starmap/Hermes.Starmap.csproj" />
+    <Project Path="src/Hermes.Storage/Hermes.Storage.csproj" />
+    <Project Path="src/Hermes.Tools/Hermes.Tools.csproj" />
+    <Project Path="src/Hermes.Web/Hermes.Web.csproj" />
+  </Folder>
+  <Folder Name="/tests/">
+    <Project Path="tests/Hermes.A2A.Tests/Hermes.A2A.Tests.csproj" />
+    <Project Path="tests/Hermes.Application.Tests/Hermes.Application.Tests.csproj" />
+    <Project Path="tests/Hermes.Audio.Tests/Hermes.Audio.Tests.csproj" />
+    <Project Path="tests/Hermes.Backup.Tests/Hermes.Backup.Tests.csproj" />
+    <Project Path="tests/Hermes.Board.Tests/Hermes.Board.Tests.csproj" />
+    <Project Path="tests/Hermes.Cli.Tests/Hermes.Cli.Tests.csproj" />
+    <Project Path="tests/Hermes.Code.Tests/Hermes.Code.Tests.csproj" />
+    <Project Path="tests/Hermes.Context.Tests/Hermes.Context.Tests.csproj" />
+    <Project Path="tests/Hermes.Desktop.Tests/Hermes.Desktop.Tests.csproj" />
+    <Project Path="tests/Hermes.Gateway.Tests/Hermes.Gateway.Tests.csproj" />
+    <Project Path="tests/Hermes.History.Tests/Hermes.History.Tests.csproj" />
+    <Project Path="tests/Hermes.Images.Tests/Hermes.Images.Tests.csproj" />
+    <Project Path="tests/Hermes.Learning.Tests/Hermes.Learning.Tests.csproj" />
+    <Project Path="tests/Hermes.Mcp.Tests/Hermes.Mcp.Tests.csproj" />
+    <Project Path="tests/Hermes.Messaging.Tests/Hermes.Messaging.Tests.csproj" />
+    <Project Path="tests/Hermes.Migration.Tests/Hermes.Migration.Tests.csproj" />
+    <Project Path="tests/Hermes.Portal.Tests/Hermes.Portal.Tests.csproj" />
+    <Project Path="tests/Hermes.Routines.Tests/Hermes.Routines.Tests.csproj" />
+    <Project Path="tests/Hermes.Runtime.Tests/Hermes.Runtime.Tests.csproj" />
+    <Project Path="tests/Hermes.Server.Tests/Hermes.Server.Tests.csproj" />
+    <Project Path="tests/Hermes.SessionServer.Tests/Hermes.SessionServer.Tests.csproj" />
+    <Project Path="tests/Hermes.SkillHub.Tests/Hermes.SkillHub.Tests.csproj" />
+    <Project Path="tests/Hermes.Speech.Tests/Hermes.Speech.Tests.csproj" />
+    <Project Path="tests/Hermes.Starmap.Tests/Hermes.Starmap.Tests.csproj" />
+    <Project Path="tests/Hermes.Storage.Tests/Hermes.Storage.Tests.csproj" />
+    <Project Path="tests/Hermes.Tools.Tests/Hermes.Tools.Tests.csproj" />
+    <Project Path="tests/Hermes.Web.Tests/Hermes.Web.Tests.csproj" />
+  </Folder>
+  <Folder Name="/tests/Fixtures/">
+    <Project Path="tests/Hermes.Gateway.Tests/Fixture/Hermes.Gateway.Fixture.csproj" />
+    <Project Path="tests/Hermes.Mcp.Tests/Fixture/Hermes.Mcp.Fixture.csproj" />
+  </Folder>
+</Solution>

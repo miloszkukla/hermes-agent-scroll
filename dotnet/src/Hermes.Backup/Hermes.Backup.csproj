@@ -1,0 +1,10 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <ItemGroup>
+    <ProjectReference Include="../Hermes.Application/Hermes.Application.csproj" />
+    <ProjectReference Include="../Hermes.Storage/Hermes.Storage.csproj" />
+    <ProjectReference Include="../Hermes.Tools/Hermes.Tools.csproj" />
+    <ProjectReference Include="../Hermes.Board/Hermes.Board.csproj" />
+    <ProjectReference Include="../Hermes.Routines/Hermes.Routines.csproj" />
+    <PackageReference Include="Microsoft.Data.Sqlite" Version="11.0.1" />
+  </ItemGroup>
+</Project>

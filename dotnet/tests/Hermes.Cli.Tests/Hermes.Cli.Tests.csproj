@@ -1,0 +1,8 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <ItemGroup>
+    <ProjectReference Include="../../src/Hermes.Cli/Hermes.Cli.csproj" />
+    <Compile Include="../Hermes.Portal.Tests/PortalFixture.cs" Link="Fixtures/PortalFixture.cs" />
+    <Compile Include="../Hermes.Gateway.Tests/TestGateway.cs" Link="Fixtures/TestGateway.cs" />
+    <Compile Include="../Fixtures/Channels.cs" Link="Fixtures/Channels.cs" />
+  </ItemGroup>
+</Project>

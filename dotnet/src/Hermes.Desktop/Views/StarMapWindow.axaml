@@ -1,0 +1,93 @@
+<Window xmlns="https://github.com/avaloniaui"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:ic="using:FluentIcons.Avalonia"
+        xmlns:views="using:Hermes.Desktop.Views"
+        x:Class="Hermes.Desktop.Views.StarMapWindow" Title="Star Map · Hermes"
+        Icon="/Assets/icon.ico" Width="1110" Height="775" MinWidth="600" MinHeight="450"
+        ShowInTaskbar="False" WindowStartupLocation="CenterOwner">
+  <Grid RowDefinitions="Auto,*,Auto" RowSpacing="16" Margin="22,16,22,18">
+    <Grid ColumnDefinitions="*,Auto" ColumnSpacing="12">
+      <StackPanel Spacing="3">
+        <TextBlock Classes="display" Text="Star Map"/>
+        <TextBlock Classes="signal" x:Name="Summary" Text="LOADING LOCAL SKILLS" TextTrimming="CharacterEllipsis"/>
+      </StackPanel>
+      <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="12" VerticalAlignment="Center">
+        <CheckBox x:Name="ShowMemory" Content="Show memory" ToolTip.Tip="Include this profile’s notes and preferences in this window only."/>
+        <Button Classes="outline" x:Name="RefreshGraph" Content="Refresh"/>
+        <Button Classes="icon" Click="Dismiss" ToolTip.Tip="Close Star Map" AutomationProperties.Name="Close Star Map">
+          <ic:SymbolIcon Symbol="Dismiss"/>
+        </Button>
+      </StackPanel>
+    </Grid>
+    <Grid Grid.Row="1" ColumnDefinitions="*,Auto" ColumnSpacing="18">
+      <Border CornerRadius="12" ClipToBounds="True" Background="#090A20" BorderBrush="{DynamicResource Stroke}" BorderThickness="1">
+        <Grid RowDefinitions="*,Auto">
+          <views:StarField x:Name="Map"/>
+          <StackPanel HorizontalAlignment="Left" VerticalAlignment="Top" Margin="18,16" Spacing="6" IsHitTestVisible="False">
+            <StackPanel Orientation="Horizontal" Spacing="8">
+              <Ellipse Width="10" Height="10" Fill="#9DA5FF"/>
+              <TextBlock Classes="signal" Foreground="#E0E2FF" Text="SKILLS"/>
+            </StackPanel>
+            <StackPanel Orientation="Horizontal" Spacing="8">
+              <Rectangle Width="9" Height="9" Fill="#FFD083" RenderTransform="rotate(45deg)"/>
+              <TextBlock Classes="signal" Foreground="#E0E2FF" Text="MEMORY"/>
+            </StackPanel>
+          </StackPanel>
+          <StackPanel HorizontalAlignment="Right" VerticalAlignment="Top" Margin="10" Spacing="1">
+            <Button Classes="icon" Foreground="#E0E2FF" Click="ZoomIn" ToolTip.Tip="Zoom in" AutomationProperties.Name="Zoom in">
+              <ic:SymbolIcon Symbol="Add"/>
+            </Button>
+            <Button Classes="icon" Foreground="#E0E2FF" Click="ZoomOut" ToolTip.Tip="Zoom out" AutomationProperties.Name="Zoom out">
+              <ic:SymbolIcon Symbol="Subtract"/>
+            </Button>
+            <Button Classes="icon" Foreground="#E0E2FF" Click="Recenter" ToolTip.Tip="Fit map" AutomationProperties.Name="Fit map">
+              <ic:SymbolIcon Symbol="FullScreenMaximize"/>
+            </Button>
+          </StackPanel>
+          <Border x:Name="EmptyCard" IsVisible="False" VerticalAlignment="Center" HorizontalAlignment="Center"
+                  Background="#F213132B" CornerRadius="10" Padding="20,16" MaxWidth="340" Margin="12">
+            <StackPanel Spacing="8">
+              <TextBlock x:Name="EmptyTitle" TextWrapping="Wrap" FontWeight="SemiBold" Foreground="White"/>
+              <TextBlock x:Name="EmptyHint" Foreground="#CFD2ED" TextWrapping="Wrap"/>
+            </StackPanel>
+          </Border>
+          <Grid Grid.Row="1" ColumnDefinitions="Auto,*,Auto" ColumnSpacing="12" Margin="16,0,16,8">
+            <Button x:Name="Playback" Classes="outline" Click="Play" VerticalAlignment="Center"
+                    Foreground="#E0E2FF" MinWidth="66" HorizontalContentAlignment="Center" Content="Play"/>
+            <Grid Grid.Column="1" RowDefinitions="22,Auto">
+              <views:StarHistogram x:Name="Chart" Margin="8,0" IsHitTestVisible="False"/>
+              <Slider x:Name="Timeline" Grid.Row="1" Minimum="0" Maximum="1" Value="1"
+                      SmallChange=".01" LargeChange=".2" AutomationProperties.Name="Learning timeline"/>
+            </Grid>
+            <TextBlock x:Name="When" Grid.Column="2" Classes="signal" Foreground="#E0E2FF" VerticalAlignment="Center"/>
+          </Grid>
+        </Grid>
+      </Border>
+      <Grid Grid.Column="1" x:Name="Index" RowDefinitions="Auto,Auto,*,Auto" RowSpacing="10" Width="290">
+        <TextBox x:Name="Query" PlaceholderText="Search by name or category" AutomationProperties.Name="Search the Star Map"/>
+        <TextBlock x:Name="Count" Grid.Row="1" Classes="signal"/>
+        <ListBox x:Name="Entries" Grid.Row="2" Classes="flat" AutomationProperties.Name="Skills and memories">
+          <ListBox.ItemTemplate>
+            <DataTemplate x:DataType="views:StarEntry">
+              <Grid ColumnDefinitions="10,*" ColumnSpacing="11" Margin="5,8,2,8">
+                <Ellipse Width="8" Height="8" Fill="{Binding Ink}" VerticalAlignment="Center" IsVisible="{Binding !Memory}"/>
+                <Rectangle Width="8" Height="8" Fill="{Binding Ink}" VerticalAlignment="Center"
+                           IsVisible="{Binding Memory}" RenderTransform="rotate(45deg)"/>
+                <StackPanel Grid.Column="1" Spacing="4">
+                  <TextBlock FontWeight="SemiBold" Text="{Binding Label}" TextTrimming="CharacterEllipsis"/>
+                  <TextBlock Text="{Binding Caption}" Classes="signal" TextTrimming="CharacterEllipsis"/>
+                </StackPanel>
+              </Grid>
+            </DataTemplate>
+          </ListBox.ItemTemplate>
+        </ListBox>
+        <Border Grid.Row="3" x:Name="Selection" IsVisible="False" CornerRadius="8" Padding="14" Background="{DynamicResource Surface}">
+          <ScrollViewer MaxHeight="240" HorizontalScrollBarVisibility="Disabled">
+            <StackPanel x:Name="Details" Spacing="8" Margin="0,0,8,0"/>
+          </ScrollViewer>
+        </Border>
+      </Grid>
+    </Grid>
+    <TextBlock Grid.Row="2" x:Name="Hint" Classes="muted" Text="Older entries are nearer the center. Select a point to see its connections. Scroll to zoom or drag to pan."/>
+  </Grid>
+</Window>

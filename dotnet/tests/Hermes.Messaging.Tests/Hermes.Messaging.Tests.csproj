@@ -1,0 +1,6 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <ItemGroup>
+    <ProjectReference Include="../../src/Hermes.Messaging/Hermes.Messaging.csproj" />
+    <EmbeddedResource Include="Fixtures/*.json" />
+  </ItemGroup>
+</Project>

@@ -1,0 +1,463 @@
+using System.Text;
+using System.Text.Json;
+using Avalonia.Controls;
+using Avalonia.Interactivity;
+using Avalonia.Threading;
+using Hermes.Application;
+using Hermes.Core;
+using Hermes.Desktop.ViewModels;
+using Hermes.Gateway;
+
+namespace Hermes.Desktop.Views;
+
+public sealed partial class MainWindow
+{
+    private readonly Dictionary<string, CancellationTokenSource> _openQuestions = [];
+    private sealed record Submission(string Id, string Draft, ChatAttachment[] Files);
+    private readonly Dictionary<string, Submission> _submissions = [];
+    private readonly Dictionary<ChatViewModel, string> _creationIds = [];
+    private bool _requiresTicket;
+
+    private void Gateway(object? sender, RoutedEventArgs e) => Run(GatewayAsync);
+
+    internal async Task GatewayAsync()
+    {
+        RequireStoppedApi();
+        if (_gateway is { } current)
+        {
+            var choice = await PickAsync(this, "Hermes gateway", ["Return to this device", "Reconnect", "Gateway status"]);
+            if (choice == null) return;
+            if (choice == "Reconnect")
+            {
+                if (_requiresTicket)
+                {
+                    var ticketSheet = new Sheet("Reconnect to Hermes", "Reconnect", 520, 285);
+                    var ticket = Ui.Input(null, "New one-use gateway ticket");
+                    ticket.PasswordChar = '●';
+                    ticketSheet.Form.Children.Add(Ui.Field("Gateway ticket", ticket));
+                    ticketSheet.Save = () => current.ReconnectAsync(ticket.Text?.Trim() ?? "", _lifetime.Token);
+                    if (!await ticketSheet.OpenAsync(this, ticket, _lifetime.Token)) return;
+                }
+                else await current.ReconnectAsync(_lifetime.Token);
+                _current.Warning = null;
+                if (_current.RoomId is { } room) await OpenGroupAsync(room);
+                else if (_current.Id is { } id) await OpenAsync(id);
+                else await RefreshAsync();
+                RefreshHeader();
+                return;
+            }
+            if (choice == "Gateway status")
+            {
+                await GatewayCommandAsync("/status");
+                return;
+            }
+            if (!await CanLeaveDraftsAsync(disconnect: true)) return;
+            _gateway = null;
+            await current.DisposeAsync();
+            ResetViews();
+            if (_host.Settings.LastSession is { } last && _host.Store.Get(last) != null) await OpenAsync(last);
+            else await FreshAsync();
+            return;
+        }
+
+        if (_messagingTask is { IsCompleted: false })
+            throw new InvalidOperationException("Stop messaging bots before switching connections.");
+        if (_open.Values.Any(c => c.Busy))
+            throw new InvalidOperationException("Finish active local turns before switching connections.");
+        if (_open.Values.Append(_current).Any(c => c.Files.Count > 0) || _fresh?.Files.Count > 0)
+            throw new InvalidOperationException("Send or remove pending attachments before switching connections.");
+        var sheet = new Sheet("Connect to Hermes", "Connect", 580, 540);
+        var mode = new ComboBox { ItemsSource = new[] { "Installed Hermes CLI", "Native .NET server", "WebSocket ticket", "Remote Hermes server", "SSH gateway" }, SelectedIndex = 0 };
+        using var connect = CancellationTokenSource.CreateLinkedTokenSource(_lifetime.Token);
+        var remote = new RemoteConnectionEditor(connect.Token);
+        var ssh = new SshGatewayEditor();
+        var addresses = new GatewayAddressPanel(_host.Profile, sheet, mode, remote, ssh, connect.Token);
+        var executable = Ui.Input(_host.Settings.GatewayExecutable ?? "hermes", "Hermes executable");
+        var profile = Ui.Input(_host.Settings.GatewayProfile, "Default profile");
+        var local = new StackPanel { Spacing = 14 };
+        local.Children.Add(Ui.Field("Executable", executable, "Runs the selected CLI to start or attach to its shared local gateway."));
+        local.Children.Add(Ui.Field("Hermes profile", profile));
+        var origin = Ui.Input("http://127.0.0.1:8642", "Server address");
+        var secret = Ui.Input(null, "Ticket or API server key");
+        secret.PasswordChar = '●';
+        origin.PropertyChanged += (_, change) => { if (change.Property == TextBox.TextProperty) secret.Text = ""; };
+        var network = new StackPanel { Spacing = 14, IsVisible = false };
+        network.Children.Add(Ui.Field("Endpoint", origin));
+        network.Children.Add(Ui.Field("Credential", secret, "Held in memory only. Use a single-use ticket for WebSocket connections."));
+        mode.SelectionChanged += (_, _) =>
+        {
+            local.IsVisible = mode.SelectedIndex == 0;
+            network.IsVisible = mode.SelectedIndex is 1 or 2;
+            remote.Form.IsVisible = mode.SelectedIndex == 3;
+            ssh.Form.IsVisible = mode.SelectedIndex == 4;
+            ssh.Start.IsChecked = false;
+            addresses.Save.IsVisible = mode.SelectedIndex is 3 or 4;
+            remote.ClearCredentials();
+            sheet.Height = remote.Form.IsVisible || ssh.Form.IsVisible ? 810 : 540;
+            origin.Text = mode.SelectedIndex == 1 ? "http://127.0.0.1:8642" : "wss://";
+            secret.Text = "";
+        };
+        sheet.Form.Children.Add(Ui.Label("Use your existing agent, models, skills and conversation history. The gateway owns these sessions.", "muted"));
+        sheet.Form.Children.Add(addresses.Picker);
+        sheet.Form.Children.Add(Ui.Field("Connection", mode));
+        sheet.Form.Children.Add(local);
+        sheet.Form.Children.Add(network);
+        sheet.Form.Children.Add(remote.Form);
+        sheet.Form.Children.Add(ssh.Form);
+        sheet.Form.Children.Add(addresses.Save);
+        var client = new GatewayClient();
+        sheet.Closed += (_, _) => connect.Cancel();
+        sheet.Save = async () =>
+        {
+            sheet.Form.IsEnabled = false;
+            try { await ConnectAsync(); }
+            finally { sheet.Form.IsEnabled = true; }
+        };
+        async Task ConnectAsync()
+        {
+            string? name = string.IsNullOrWhiteSpace(profile.Text) ? null : profile.Text.Trim();
+            if (mode.SelectedIndex == 0)
+            {
+                await client.ConnectLocalAsync(executable.Text!.Trim(), name, cancellationToken: connect.Token);
+                _host.Configure(_host.Settings with { GatewayExecutable = executable.Text.Trim(), GatewayProfile = name });
+            }
+            else if (mode.SelectedIndex == 1)
+                await client.ConnectNativeAsync(new Uri(origin.Text!), secret.Text ?? "", connect.Token);
+            else if (mode.SelectedIndex == 2)
+                await client.ConnectAsync(new Uri(origin.Text!), secret.Text ?? "", connect.Token);
+            else if (mode.SelectedIndex == 3) await remote.ConnectAsync(client, connect.Token);
+            else if (mode.SelectedIndex == 4) await ssh.ConnectAsync(client, connect.Token);
+            else throw new InvalidOperationException("Choose a connection type.");
+        }
+        if (!await sheet.OpenAsync(this, mode, _lifetime.Token))
+        {
+            await client.DisposeAsync();
+            return;
+        }
+        await UseGatewayAsync(client, mode.SelectedIndex == 2);
+    }
+
+    internal async Task UseGatewayAsync(GatewayClient client, bool requiresTicket = false)
+    {
+        if (_messagingTask is { IsCompleted: false })
+            throw new InvalidOperationException("Stop messaging bots before switching connections.");
+        await SaveDraftAsync(_current);
+        ResetViews();
+        _gateway = client;
+        _requiresTicket = requiresTicket;
+        client.Received += ev => Dispatcher.UIThread.Post(() =>
+        {
+            if (_gateway == client && !_closing) Run(() => ProjectAsync(client, ev));
+        });
+        client.Disconnected += _ => Dispatcher.UIThread.Post(() =>
+        {
+            if (_gateway != client || _closing) return;
+            foreach (var chat in _open.Values.Concat(_rooms.Values.Select(r => r.Chat)))
+            {
+                chat.Busy = false;
+                chat.CanSteer = false;
+                chat.CanPost = false;
+            }
+            foreach (var question in _openQuestions.Values) question.Cancel();
+            _current.Warning = "Disconnected. Reconnect from the gateway menu to check the last turn.";
+            RefreshHeader();
+        });
+        await FreshAsync();
+    }
+
+    private void ResetViews()
+    {
+        CollapseSplit();
+        _personalities.Clear();
+        ++_openRequest;
+        ++_listRequest;
+        _projectFilter = null;
+        _namedProjectId = null;
+        _rowLimit = PageSize;
+        _open.Clear();
+        _tabs.Clear();
+        _updatedTabs.Clear();
+        _unreadReports = 0;
+        _tabNames.Clear();
+        Tabs.Children.Clear();
+        _groupTimer.Stop();
+        _rooms.Clear();
+        _submissions.Clear();
+        _corrections.Clear();
+        _observedInputs.Clear();
+        _creationIds.Clear();
+        foreach (var question in _openQuestions.Values) question.Cancel();
+        _openQuestions.Clear();
+        _fresh = null;
+        _current.PropertyChanged -= DraftChanged;
+        _current = new();
+        PrimaryPane.DataContext = DataContext = _current;
+        Recent.ItemsSource = Pinned.ItemsSource = null;
+    }
+
+    private ChatViewModel Apply(GatewaySnapshot snapshot)
+    {
+        if (!_open.TryGetValue(snapshot.Id, out var chat))
+        {
+            chat = new ChatViewModel { Remote = true, Id = snapshot.Id };
+            _open[snapshot.Id] = chat;
+        }
+        chat.Title = snapshot.Title;
+        chat.Model = snapshot.Model;
+        chat.Workspace = snapshot.Cwd;
+        chat.CanPost = true;
+        chat.Busy = snapshot.IsRunning || !snapshot.QueueHeld && snapshot.Pending.Count > 0;
+        chat.CanSteer = snapshot.IsRunning;
+        UpdateQueue(chat, snapshot.Pending, snapshot.QueueHeld);
+        chat.Load(snapshot.Messages);
+        // The gateway can finish before returning a direct-steer receipt. Main may
+        // record the correction only in display_metadata, without a message.start.
+        if (chat.Submitting && !_corrections.ContainsKey(snapshot.Id))
+            foreach (var id in snapshot.SubmissionIds.Values.TakeLast(64)) AcknowledgeCorrection(chat, id);
+        if (_corrections.TryGetValue(snapshot.Id, out var correction))
+        {
+            if (snapshot.SubmissionIds.Values.Contains(correction.Id)) AcknowledgeCorrection(chat, correction.Id);
+            else if (!snapshot.IsRunning) RejectCorrection(chat);
+        }
+        if (_submissions.TryGetValue(snapshot.Id, out var unknown))
+        {
+            if (snapshot.Pending.Any(p => p.InputId == unknown.Id) || snapshot.SubmissionIds.Values.Contains(unknown.Id))
+                Acknowledge(chat, unknown);
+            else chat.Warning = "Review the transcript before retrying. The previous submission was not acknowledged.";
+        }
+        foreach (var prompt in snapshot.Prompts)
+            Run(() => RemotePromptAsync(_gateway!, chat, prompt));
+        return chat;
+    }
+
+    private async Task<string> EnsureRemoteAsync(ChatViewModel chat, GatewayClient client)
+    {
+        if (chat.Id != null) return chat.Id;
+        if (!_creationIds.TryGetValue(chat, out var intent))
+            _creationIds[chat] = intent = Guid.NewGuid().ToString("N");
+        var state = await client.CreateAsync(requestId: intent, cancellationToken: _lifetime.Token);
+        if (_gateway != client) throw new OperationCanceledException();
+        _creationIds.Remove(chat);
+        chat.Id = state.Id;
+        chat.Model = state.Model;
+        chat.Workspace = state.Cwd;
+        _open[state.Id] = chat;
+        AdoptDraftTab(chat);
+        _fresh = null;
+        return state.Id;
+    }
+
+    private void Acknowledge(ChatViewModel chat, Submission submitted)
+    {
+        if (chat.Id == null || _submissions.GetValueOrDefault(chat.Id)?.Id != submitted.Id) return;
+        if (chat.Draft == submitted.Draft) chat.Draft = "";
+        foreach (var file in submitted.Files) chat.Files.Remove(file);
+        _submissions.Remove(chat.Id);
+    }
+
+    private async Task SubmitRemoteAsync(ChatViewModel chat, string text)
+    {
+        var client = _gateway ?? throw new InvalidOperationException("Connect to the gateway first.");
+        var files = chat.Files.ToArray();
+        var originalDraft = chat.Draft;
+        chat.Busy = true;
+        chat.Activity = "Submitting…";
+        try
+        {
+            var id = await EnsureRemoteAsync(chat, client);
+            var submission = _submissions.GetValueOrDefault(id);
+            if (submission != null && (submission.Draft != originalDraft || !files.SequenceEqual(submission.Files)))
+            {
+                if (!await ConfirmAsync("Unconfirmed submission",
+                    "The gateway may have accepted your previous message. Send this changed message as a new request?", "Send new"))
+                {
+                    chat.Busy = false;
+                    return;
+                }
+                submission = null;
+            }
+            submission ??= new Submission(Guid.NewGuid().ToString("N"), originalDraft, files);
+            _submissions[id] = submission;
+            foreach (var file in files.Where(f => f.MediaType.StartsWith("text/")))
+                text += $"\n\nAttached file {file.Name}\n" + Encoding.UTF8.GetString(Convert.FromBase64String(file.DataBase64));
+            var images = files.Where(f => f.MediaType.StartsWith("image/")).ToArray();
+            var receipt = images.Length == 0
+                ? await client.SubmitAsync(id, text, submission.Id, _lifetime.Token)
+                : await client.SubmitImagesAsync(id, text, images, submission.Id, _lifetime.Token);
+            if (receipt.Status == "unknown" || receipt.Outcome == "unknown")
+            {
+                chat.Busy = false;
+                chat.Warning = "The gateway lost the outcome. Review the transcript. Edit the draft to start a new request.";
+                return;
+            }
+            if (receipt.Status is "rejected" or "failed")
+                throw new InvalidOperationException("The gateway declined this turn.");
+            Acknowledge(chat, submission);
+            if (receipt.Status == "terminal" && _gateway == client)
+            {
+                var stored = await client.ResumeAsync(id, _lifetime.Token);
+                if (_gateway != client) return;
+                Apply(stored);
+                if (receipt.Outcome is "failed" or "interrupted" or "cancelled")
+                    chat.Warning = $"The submitted turn was {receipt.Outcome}.";
+            }
+            if (chat.Busy && chat.Activity == "Submitting…") chat.Activity = "Waiting for Hermes…";
+            if (_current == chat) RefreshHeader();
+            await RefreshAsync();
+        }
+        catch (GatewayRpcException ex) when (ex.Message == "queue_held")
+        {
+            chat.Busy = false;
+            if (chat.Id != null) _submissions.Remove(chat.Id);
+            chat.Warning = "Review the held queue and resume or cancel its messages before sending. Your draft was kept.";
+        }
+        catch (GatewaySubmissionException ex)
+        {
+            chat.Busy = false;
+            chat.CanPost = false;
+            chat.Warning = ex.Message + " Reconnect to check its status.";
+        }
+        catch
+        {
+            chat.Busy = false;
+            if (chat.Id != null) _submissions.Remove(chat.Id);
+            throw;
+        }
+    }
+
+    private async Task ProjectAsync(GatewayClient client, GatewayEvent item)
+    {
+        if (item.Type == "groups.changed")
+        {
+            RefreshActiveGroup();
+            return;
+        }
+        if (item.Type is "request.cancel" or "approval.settled" or "clarify.settled")
+        {
+            var field = item.Type == "request.cancel" ? "id" : "prompt_id";
+            if (item.Payload.TryGetProperty(field, out var key) && key.GetString() is { } stopped)
+                _openQuestions.GetValueOrDefault(stopped)?.Cancel();
+            return;
+        }
+        if (item.Type == "sessions.changed")
+        {
+            _queryTimer.Stop();
+            _queryTimer.Start();
+            return;
+        }
+        if (item.SessionId is not { } id || !_open.TryGetValue(id, out var chat)) return;
+        if (item.Prompt != null)
+        {
+            await RemotePromptAsync(client, chat, item.Prompt);
+            return;
+        }
+        if (item.IsQueueSettlement) return;
+        if (item.Pending != null || item.QueueHeld.HasValue)
+            UpdateQueue(chat, item.Pending ?? chat.Pending, item.QueueHeld ?? chat.QueueHeld);
+        switch (item.Type)
+        {
+            case "session.snapshot" when item.Snapshot != null:
+                var restored = Apply(item.Snapshot);
+                if (_current == chat && restored != chat) Select(restored);
+                break;
+            case "message.start":
+                if (item.Payload.TryGetProperty("user_submission_id", out var input) && input.ValueKind == JsonValueKind.String)
+                    AcknowledgeCorrection(chat, input.GetString()!);
+                chat.CanSteer = true;
+                UpdateQueue(chat, chat.Pending, false);
+                if (_submissions.TryGetValue(id, out var submitted) &&
+                    item.Payload.TryGetProperty("user_submission_id", out var submissionId) &&
+                    submissionId.ValueKind == JsonValueKind.String && submissionId.GetString() == submitted.Id)
+                    Acknowledge(chat, submitted);
+                chat.Busy = true;
+                chat.Activity = "Thinking…";
+                if (item.Text.Length > 0) chat.Commit(new("user", item.Text));
+                if (chat.Title == "New chat") chat.Title = AgentHost.TitleFrom(item.Text);
+                break;
+            case "status.update":
+                if (item.Payload.TryGetProperty("submission_id", out var failed) && failed.ValueKind == JsonValueKind.String &&
+                    _corrections.GetValueOrDefault(id)?.Id == failed.GetString()) RejectCorrection(chat);
+                break;
+            case "message.delta": chat.Stream(item.Text); break;
+            case "message.interim": chat.Commit(new("assistant", item.Text)); break;
+            case "thinking.delta": chat.Activity = "Thinking…"; break;
+            case "tool.start": chat.Activity = "Running " + item.Text + "…"; break;
+            case "tool.complete":
+                chat.Commit(new("tool", item.Text, ToolName: item.Payload.TryGetProperty("name", out var name) ? name.GetString() : null));
+                break;
+            case "message.complete":
+                chat.Activity = "Updating history…";
+                if (item.Text.Length > 0) chat.Commit(new("assistant", item.Text));
+                if (item.Payload.TryGetProperty("status", out var status) && status.GetString() is "error" or "interrupted")
+                    chat.Warning = item.Payload.TryGetProperty("error", out var why) ? why.ToString() : "The turn was interrupted.";
+                // Resume the canonical transcript to pick up server row IDs and any deduplicated interim or queued state.
+                GatewaySnapshot snapshot;
+                try { snapshot = await client.ResumeAsync(id, _lifetime.Token); }
+                catch { chat.Busy = false; throw; }
+                if (_gateway != client) return;
+                Apply(snapshot);
+                MarkUpdated(chat);
+                await RefreshAsync();
+                break;
+            case "error":
+            case "session.unavailable":
+                chat.Warning = item.Text;
+                chat.Busy = false;
+                break;
+        }
+        if (_current == chat)
+        {
+            if (item.Type is "message.complete" or "session.snapshot" or "message.start") RefreshHeader();
+            Chat.Follow();
+        }
+    }
+
+    private async Task RemotePromptAsync(GatewayClient client, ChatViewModel chat, GatewayPrompt prompt)
+    {
+        using var stop = CancellationTokenSource.CreateLinkedTokenSource(_lifetime.Token);
+        if (!_openQuestions.TryAdd(prompt.Id, stop)) return;
+        try
+        {
+            if (prompt.Kind == "approval")
+            {
+                var allow = prompt.Choices.Contains("once") && await ApproveAsync(chat,
+                    new("Gateway", "Allow this request once?", prompt.Text), stop.Token);
+                if (allow && prompt.Payload.TryGetProperty("jobs", out var jobs) && jobs.ValueKind == JsonValueKind.Array && jobs.GetArrayLength() > 0)
+                    await client.RespondApprovalAsync(prompt, "once", jobs.EnumerateArray().Select(j => j.GetProperty("index").GetInt32()).ToArray(), stop.Token);
+                else await client.RespondAsync(prompt, allow ? "once" : "deny", stop.Token);
+            }
+            else if (prompt.IsServerRequest && prompt.Payload.TryGetProperty("questions", out var questions))
+            {
+                Dictionary<string, string?> answers = [];
+                foreach (var q in questions.EnumerateArray())
+                {
+                    string[] options = q.TryGetProperty("choices", out var choices) && choices.ValueKind == JsonValueKind.Array
+                        ? choices.EnumerateArray().Select(c => c.GetString() ?? "").ToArray() : [];
+                    var question = new Question(q.GetProperty("question").GetString() ?? "", options,
+                        q.TryGetProperty("multi_select", out var multi) && multi.ValueKind == JsonValueKind.True);
+                    answers[q.GetProperty("qid").GetString()!] = await AskAsync(chat, question, stop.Token);
+                }
+                await client.RespondQuestionsAsync(prompt, answers, stop.Token);
+            }
+            else
+            {
+                var answer = await AskAsync(chat, new(prompt.Text, prompt.Choices, false), stop.Token);
+                await client.RespondAsync(prompt, answer ?? "", stop.Token);
+            }
+        }
+        finally { _openQuestions.Remove(prompt.Id); }
+    }
+
+    private async Task GatewayCommandAsync(string command)
+    {
+        if (_current.IsGroup) throw new InvalidOperationException("Select a single agent chat to send gateway commands.");
+        var chat = _current;
+        var client = _gateway ?? throw new InvalidOperationException("Connect to Hermes first.");
+        var id = await EnsureRemoteAsync(chat, client);
+        var response = await client.SlashAsync(id, command, _lifetime.Token);
+        string rendered = response.TryGetProperty("text", out var text) ? text.ToString()
+            : JsonSerializer.Serialize(response, new JsonSerializerOptions { WriteIndented = true });
+        await ShowTextAsync(command.Split(' ')[0], rendered);
+        if (chat == _current) await OpenAsync(id);
+    }
+}

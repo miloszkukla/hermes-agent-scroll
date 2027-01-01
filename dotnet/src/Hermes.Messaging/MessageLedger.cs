@@ -1,0 +1,298 @@
+using System.Text.Json;
+using Microsoft.Data.Sqlite;
+
+namespace Hermes.Messaging;
+
+/// <summary>
+/// A single gateway owns this private journal. Queue before acknowledging an
+/// event. After a crash never replay an uncertain model call or network send.
+/// </summary>
+internal sealed class MessageLedger : IDisposable
+{
+    private const int ApplicationId = 0x484D4731;
+    internal sealed record Work(long Id, IncomingMessage Message, string? Reply);
+    private readonly FileStream _lease;
+    private readonly SqliteConnection _db;
+    private readonly Lock _gate = new();
+
+    internal int Interrupted { get; }
+
+    internal MessageLedger(string path)
+    {
+        path = Path.GetFullPath(path);
+        string directory = Path.GetDirectoryName(path)!;
+        if (OperatingSystem.IsWindows())
+            Directory.CreateDirectory(directory);
+        else
+            Directory.CreateDirectory(directory, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
+
+        _lease = new FileStream(path + ".lock", FileMode.OpenOrCreate, FileAccess.ReadWrite, FileShare.None);
+        _db = new SqliteConnection(new SqliteConnectionStringBuilder { DataSource = path, Pooling = false }.ToString());
+        try
+        {
+            if (!File.Exists(path) && !OperatingSystem.IsWindows())
+            {
+                using var file = new FileStream(path, new FileStreamOptions
+                {
+                    Mode = FileMode.CreateNew,
+                    Access = FileAccess.Write,
+                    UnixCreateMode = UnixFileMode.UserRead | UnixFileMode.UserWrite
+                });
+            }
+
+            _db.Open();
+            using var identity = Command("""
+                SELECT application_id, user_version, EXISTS(SELECT 1 FROM sqlite_schema)
+                FROM pragma_application_id, pragma_user_version;
+                """);
+            using (var row = identity.ExecuteReader())
+            {
+                row.Read();
+                bool empty = row.GetInt32(0) == 0 && row.GetInt32(1) == 0 && !row.GetBoolean(2);
+                if (!empty && (row.GetInt32(0) != ApplicationId || row.GetInt32(1) != 1))
+                    throw new InvalidDataException("This file is not a supported Hermes messaging journal.");
+            }
+            using var initialize = Command($"""
+                PRAGMA journal_mode=WAL;
+                PRAGMA synchronous=FULL;
+                PRAGMA application_id={ApplicationId};
+                PRAGMA user_version=1;
+                CREATE TABLE IF NOT EXISTS routes(scope TEXT PRIMARY KEY, session TEXT NOT NULL);
+                CREATE TABLE IF NOT EXISTS personalities(scope TEXT PRIMARY KEY, name TEXT NOT NULL);
+                CREATE TABLE IF NOT EXISTS model_choices(scope TEXT PRIMARY KEY, alias TEXT NOT NULL, fingerprint TEXT NOT NULL);
+                CREATE TABLE IF NOT EXISTS cursors(source TEXT PRIMARY KEY, position TEXT NOT NULL);
+                CREATE TABLE IF NOT EXISTS inbox(
+                    id INTEGER PRIMARY KEY,
+                    receipt TEXT UNIQUE NOT NULL,
+                    platform TEXT NOT NULL,
+                    bot TEXT NOT NULL,
+                    lane TEXT,
+                    state TEXT NOT NULL,
+                    payload TEXT,
+                    reply TEXT
+                );
+                CREATE INDEX IF NOT EXISTS pending ON inbox(platform, bot, id) WHERE state IN ('queued','ready');
+                """);
+            initialize.ExecuteNonQuery();
+            using var recover = Command("""
+                UPDATE inbox SET state='interrupted', lane=NULL, payload=NULL, reply=NULL WHERE state IN ('running','sending')
+                """);
+            RestoreLanes();
+            Interrupted = recover.ExecuteNonQuery();
+        }
+        catch
+        {
+            Dispose();
+            throw;
+        }
+    }
+
+    private void RestoreLanes()
+    {
+        // Earlier journals stored the routing fields inside the pending payload.
+        // Completed receipts have no payload and do not need a routing key.
+        using var check = Command("SELECT count(*) FROM pragma_table_info('inbox') WHERE name='lane'");
+        if ((long)check.ExecuteScalar()! == 0)
+        {
+            using var add = Command("ALTER TABLE inbox ADD COLUMN lane TEXT");
+            add.ExecuteNonQuery();
+        }
+        using var index = Command("""
+            CREATE INDEX IF NOT EXISTS active_routes ON inbox(platform,bot,lane)
+            WHERE state IN ('queued','ready','running','sending')
+            """);
+        index.ExecuteNonQuery();
+        var repairs = new List<(long Id, string Lane)>();
+        using var find = Command("SELECT id,payload FROM inbox WHERE state IN ('queued','ready') AND lane IS NULL");
+        using (var rows = find.ExecuteReader())
+            while (rows.Read())
+                repairs.Add((rows.GetInt64(0), ChatControl.Lane(JsonSerializer.Deserialize<IncomingMessage>(rows.GetString(1))!)));
+        foreach (var (id, lane) in repairs)
+        {
+            using var update = Command("UPDATE inbox SET lane=$lane WHERE id=$id", ("lane", lane), ("id", id));
+            update.ExecuteNonQuery();
+        }
+    }
+
+    internal bool Enqueue(IncomingMessage message)
+    {
+        lock (_gate)
+        {
+            bool stop = ChatControl.Read(message) == ChatControl.Stop;
+            using var transaction = stop ? _db.BeginTransaction() : null;
+            using var insert = Command("""
+                INSERT INTO inbox(receipt, platform, bot, lane, state, payload)
+                VALUES($receipt, $platform, $bot, $lane, 'queued', $payload)
+                ON CONFLICT(receipt) DO NOTHING
+                """, ("receipt", message.Receipt), ("platform", message.Platform),
+                ("bot", message.BotId), ("lane", ChatControl.Lane(message)), ("payload", JsonSerializer.Serialize(message)));
+            insert.Transaction = transaction;
+            if (insert.ExecuteNonQuery() == 0)
+                return false;
+            if (transaction == null)
+                return true;
+
+            using var withdraw = Command("""
+                UPDATE inbox SET state='stopped',lane=NULL,payload=NULL,reply=NULL
+                WHERE platform=$platform AND bot=$bot AND lane=$lane AND state IN ('queued','ready','running','sending')
+                """, ("platform", message.Platform), ("bot", message.BotId), ("lane", message.ScopeId));
+            withdraw.Transaction = transaction;
+            string reply = withdraw.ExecuteNonQuery() == 0 ? ChatControl.Idle : ChatControl.Stopped;
+            using var acknowledge = Command("UPDATE inbox SET state='ready',reply=$reply WHERE receipt=$receipt",
+                ("receipt", message.Receipt), ("reply", reply));
+            acknowledge.Transaction = transaction;
+            acknowledge.ExecuteNonQuery();
+            transaction.Commit();
+            return true;
+        }
+    }
+
+    internal Work? Take(string platform, string bot, IReadOnlyCollection<string>? active = null)
+    {
+        lock (_gate)
+        {
+            string filter = active is { Count: > 0 } ? " AND lane NOT IN (" +
+                string.Join(',', Enumerable.Range(0, active.Count).Select(i => "$busy" + i)) + ")" : "";
+            using var next = Command($"""
+                UPDATE inbox SET state=CASE state WHEN 'queued' THEN 'running' ELSE 'sending' END
+                WHERE id=(SELECT id FROM inbox WHERE platform=$platform AND bot=$bot
+                          AND state IN ('queued','ready'){filter} ORDER BY id LIMIT 1)
+                RETURNING id, payload, reply
+                """, ("platform", platform), ("bot", bot));
+            int index = 0;
+            if (active != null)
+                foreach (string key in active)
+                    next.Parameters.AddWithValue("$busy" + index++, key);
+            using var row = next.ExecuteReader();
+            if (!row.Read())
+                return null;
+            return new Work(row.GetInt64(0), JsonSerializer.Deserialize<IncomingMessage>(row.GetString(1))!,
+                row.IsDBNull(2) ? null : row.GetString(2));
+        }
+    }
+
+    internal void Ready(long id, string reply, string? session = null, string? personality = null,
+        MessagingModelSelection? model = null)
+    {
+        lock (_gate)
+        {
+            // A concurrent /stop withdraws this row before an uncooperative
+            // callback returns. Only a live row can select a branch, model or style.
+            using var transaction = session != null || personality != null || model != null ? _db.BeginTransaction() : null;
+            using var command = Command("UPDATE inbox SET state='ready', reply=$reply WHERE id=$id AND state='running' RETURNING lane",
+                ("id", id), ("reply", reply));
+            command.Transaction = transaction;
+            if (command.ExecuteScalar() is not string scope || transaction == null)
+                return;
+            if (session != null) Bind(scope, session, transaction);
+            if (personality != null)
+            {
+                using var change = Command("""
+                    INSERT INTO personalities(scope,name) VALUES($scope,$name)
+                    ON CONFLICT(scope) DO UPDATE SET name=excluded.name
+                    """, ("scope", scope), ("name", personality));
+                change.Transaction = transaction;
+                change.ExecuteNonQuery();
+            }
+            if (model != null)
+            {
+                using var change = model == MessagingModelSelection.Reset
+                    ? Command("DELETE FROM model_choices WHERE scope=$scope", ("scope", scope))
+                    : Command("""
+                        INSERT INTO model_choices(scope,alias,fingerprint) VALUES($scope,$alias,$fingerprint)
+                        ON CONFLICT(scope) DO UPDATE SET alias=excluded.alias, fingerprint=excluded.fingerprint
+                        """, ("scope", scope), ("alias", model.Alias), ("fingerprint", model.Fingerprint));
+                change.Transaction = transaction;
+                change.ExecuteNonQuery();
+            }
+            transaction.Commit();
+        }
+    }
+
+    internal void Finish(long id, string outcome)
+    {
+        lock (_gate)
+        {
+            using var command = Command("UPDATE inbox SET state=$state, lane=NULL, payload=NULL, reply=NULL WHERE id=$id AND state IN ('running','sending')",
+                ("id", id), ("state", outcome));
+            command.ExecuteNonQuery();
+        }
+    }
+
+    internal string? GetRoute(string scope)
+    {
+        lock (_gate)
+        {
+            using var query = Command("SELECT session FROM routes WHERE scope=$scope", ("scope", scope));
+            return query.ExecuteScalar() as string;
+        }
+    }
+
+    internal string? GetPersonality(string scope)
+    {
+        lock (_gate)
+        {
+            using var query = Command("SELECT name FROM personalities WHERE scope=$scope", ("scope", scope));
+            return query.ExecuteScalar() as string;
+        }
+    }
+
+    internal MessagingModelSelection? GetModel(string scope)
+    {
+        lock (_gate)
+        {
+            using var query = Command("SELECT alias, fingerprint FROM model_choices WHERE scope=$scope", ("scope", scope));
+            using var row = query.ExecuteReader();
+            return row.Read() ? new(row.GetString(0), row.GetString(1)) : null;
+        }
+    }
+
+    internal void Bind(string scope, string session, SqliteTransaction? transaction = null)
+    {
+        lock (_gate)
+        {
+            using var upsert = Command("""
+                INSERT INTO routes(scope,session) VALUES($scope,$session)
+                ON CONFLICT(scope) DO UPDATE SET session=excluded.session
+                """, ("scope", scope), ("session", session));
+            upsert.Transaction = transaction;
+            upsert.ExecuteNonQuery();
+        }
+    }
+
+    internal string? GetCursor(string source)
+    {
+        lock (_gate)
+        {
+            using var query = Command("SELECT position FROM cursors WHERE source=$source", ("source", source));
+            return query.ExecuteScalar() as string;
+        }
+    }
+
+    internal void SetCursor(string source, string position)
+    {
+        lock (_gate)
+        {
+            using var upsert = Command("""
+                INSERT INTO cursors(source,position) VALUES($source,$position)
+                ON CONFLICT(source) DO UPDATE SET position=excluded.position
+                """, ("source", source), ("position", position));
+            upsert.ExecuteNonQuery();
+        }
+    }
+
+    private SqliteCommand Command(string sql, params (string Name, object Value)[] parameters)
+    {
+        var command = _db.CreateCommand();
+        command.CommandText = sql;
+        foreach (var (key, value) in parameters)
+            command.Parameters.AddWithValue("$" + key, value);
+        return command;
+    }
+
+    public void Dispose()
+    {
+        _db.Dispose();
+        _lease.Dispose();
+    }
+}

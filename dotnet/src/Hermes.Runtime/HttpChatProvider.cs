@@ -1,0 +1,279 @@
+using System.Net;
+using System.Net.Http.Headers;
+using System.Net.ServerSentEvents;
+using System.Text.Json;
+using Hermes.Core;
+
+namespace Hermes.Runtime;
+
+/// <summary>Stateless provider transport. The host owns and reuses the supplied client.</summary>
+public sealed class HttpChatProvider : IChatProvider
+{
+    private static readonly TimeSpan IdleTimeout = TimeSpan.FromMinutes(5);
+    private readonly HttpClient _client;
+    private readonly ProviderOptions _options;
+    private readonly Uri _endpoint;
+    private readonly Uri _models;
+    private volatile bool _omitStreamOptions;
+
+    public HttpChatProvider(HttpClient client, ProviderOptions options)
+    {
+        ArgumentNullException.ThrowIfNull(client);
+        ArgumentNullException.ThrowIfNull(options);
+        ArgumentOutOfRangeException.ThrowIfNegativeOrZero(options.MaxOutputTokens);
+        if (!Uri.TryCreate(options.BaseUrl, UriKind.Absolute, out var address) ||
+            address.Scheme is not ("http" or "https") || address.UserInfo.Length != 0 || address.Fragment.Length != 0)
+            throw new ArgumentException("Enter an HTTP or HTTPS provider URL without embedded credentials or fragments.");
+        if (address.Scheme == "http" && !address.IsLoopback && !string.IsNullOrWhiteSpace(options.ApiKey))
+            throw new ArgumentException("Use HTTPS before sending credentials to a remote endpoint.");
+
+        if (options.ApiKey?.Trim().Any(c => c < 33 || c > 126) == true)
+            throw new ArgumentException("The provider key contains invalid characters.");
+
+        _client = client;
+        _options = options;
+        string suffix = options.Kind switch
+        {
+            ProviderKind.ChatCompletions => "/chat/completions",
+            ProviderKind.Responses => "/responses",
+            ProviderKind.Anthropic => "/messages",
+            _ => throw new ArgumentOutOfRangeException(nameof(options))
+        };
+        string path = address.AbsolutePath.TrimEnd('/');
+        if (path.EndsWith(suffix, StringComparison.OrdinalIgnoreCase))
+            path = path[..^suffix.Length];
+        else if (path.Length == 0)
+            path = "/v1";
+        _endpoint = new UriBuilder(address) { Path = path + suffix }.Uri;
+        _models = new UriBuilder(address) { Path = path + "/models" }.Uri;
+    }
+
+    public static HttpClient CreateClient() => new(new SocketsHttpHandler
+    {
+        AllowAutoRedirect = false,
+        UseCookies = false,
+        AutomaticDecompression = DecompressionMethods.All,
+        PooledConnectionLifetime = TimeSpan.FromMinutes(10),
+        ConnectTimeout = TimeSpan.FromSeconds(30)
+    }) { Timeout = Timeout.InfiniteTimeSpan };
+
+    public Task<ChatMessage> CompleteAsync(
+        IReadOnlyList<ChatMessage> messages,
+        IReadOnlyList<ToolDefinition> tools,
+        Action<string> onText,
+        Action<TokenUsage>? onUsage = null,
+        CancellationToken cancellationToken = default) =>
+        CompleteObservedAsync(messages, tools, onText, onUsage, cancellationToken, null);
+
+    internal async Task<ChatMessage> CompleteObservedAsync(
+        IReadOnlyList<ChatMessage> messages,
+        IReadOnlyList<ToolDefinition> tools,
+        Action<string> onText,
+        Action<TokenUsage>? onUsage,
+        CancellationToken cancellationToken,
+        Action? responseStarted)
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+        ArgumentException.ThrowIfNullOrWhiteSpace(_options.Model);
+        var body = ProviderRequest.Create(_options, messages, tools);
+        if (_omitStreamOptions)
+            body.Remove("stream_options");
+        var decoder = new ProviderResponse(_options.Kind, onText);
+        using var idle = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+        idle.CancelAfter(IdleTimeout);
+        try
+        {
+            using var response = await SendAsync(_endpoint, body, idle.Token).ConfigureAwait(false);
+            // Once accepted, even a response with no visible text can contain usage, reasoning or a tool call.
+            responseStarted?.Invoke();
+            if (response.Content.Headers.ContentType?.MediaType?.Contains("json", StringComparison.OrdinalIgnoreCase) == true)
+            {
+                using var json = await ReadJsonAsync(response.Content, idle.Token).ConfigureAwait(false);
+                decoder.Read(json.RootElement, streaming: false);
+            }
+            else
+            {
+                await using var stream = await response.Content.ReadAsStreamAsync(idle.Token).ConfigureAwait(false);
+                var parser = SseParser.Create(new ResponseStream(stream));
+                await foreach (var item in parser.EnumerateAsync(idle.Token).ConfigureAwait(false))
+                {
+                    idle.CancelAfter(IdleTimeout);
+                    if (item.Data.AsSpan().Trim().SequenceEqual("[DONE]"))
+                    {
+                        decoder.EndOfStream();
+                        break;
+                    }
+                    if (string.IsNullOrWhiteSpace(item.Data))
+                        continue;
+                    using var json = JsonDocument.Parse(item.Data);
+                    decoder.Read(json.RootElement, streaming: true, item.EventType);
+                    if (decoder.IsComplete)
+                        break;
+                }
+            }
+            cancellationToken.ThrowIfCancellationRequested();
+            return decoder.Finish(onUsage);
+        }
+        catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested)
+        {
+            throw new TimeoutException("The model stopped responding. Check the provider connection.");
+        }
+        catch (JsonException)
+        {
+            throw new InvalidDataException("The provider returned invalid JSON. Verify the protocol and endpoint.");
+        }
+    }
+
+    public Task<string> SummarizeAsync(string instruction, CancellationToken cancellationToken = default) =>
+        ProviderSummary.SummarizeAsync(this, instruction, null, cancellationToken);
+
+    public async Task<IReadOnlyList<string>> ListModelsAsync(CancellationToken cancellationToken = default)
+    {
+        using var timeout = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+        timeout.CancelAfter(TimeSpan.FromSeconds(45));
+        Uri url = _models;
+        var models = new HashSet<string>(StringComparer.Ordinal);
+        for (int page = 0; page < 20; page++)
+        {
+            using var response = await SendAsync(url, null, timeout.Token).ConfigureAwait(false);
+            using var json = await ReadJsonAsync(response.Content, timeout.Token).ConfigureAwait(false);
+            var root = json.RootElement;
+            if (!root.TryGetProperty("data", out var data) || data.ValueKind != JsonValueKind.Array)
+                throw new InvalidDataException("The endpoint did not return a model catalog.");
+            int before = models.Count;
+            foreach (var item in data.EnumerateArray())
+                if (item.TryGetProperty("id", out var id) && id.GetString() is { Length: > 0 } name)
+                    models.Add(name);
+            if (_options.Kind != ProviderKind.Anthropic || before == models.Count ||
+                !root.TryGetProperty("has_more", out var more) || more.ValueKind != JsonValueKind.True ||
+                !root.TryGetProperty("last_id", out var last) || last.GetString() is not { Length: > 0 } cursor)
+                break;
+            url = new UriBuilder(_models)
+            {
+                Query = (_models.Query.Length == 0 ? "" : _models.Query[1..] + "&") + "after_id=" + Uri.EscapeDataString(cursor)
+            }.Uri;
+        }
+        return models.Order(StringComparer.OrdinalIgnoreCase).ToArray();
+    }
+
+    private async Task<HttpResponseMessage> SendAsync(Uri url, Dictionary<string, object>? payload, CancellationToken cancellationToken)
+    {
+        byte[]? body = payload == null ? null : JsonSerializer.SerializeToUtf8Bytes(payload);
+        for (int attempt = 0; ; attempt++)
+        {
+            using var request = new HttpRequestMessage(body == null ? HttpMethod.Get : HttpMethod.Post, url);
+            if (body != null)
+            {
+                request.Content = new ByteArrayContent(body);
+                request.Content.Headers.ContentType = new("application/json");
+                request.Headers.Accept.Add(new("text/event-stream"));
+            }
+            request.Headers.Accept.Add(new("application/json"));
+            string? key = _options.ApiKey?.Trim();
+            if (_options.Kind == ProviderKind.Anthropic)
+            {
+                request.Headers.Add("anthropic-version", "2023-06-01");
+                if (!string.IsNullOrEmpty(key))
+                    request.Headers.Add("x-api-key", key);
+            }
+            else if (!string.IsNullOrEmpty(key))
+                request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", key);
+
+            var response = await _client.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, cancellationToken).ConfigureAwait(false);
+            if (response.IsSuccessStatusCode)
+                return response;
+            var status = response.StatusCode;
+            var retryAfter = response.Headers.RetryAfter;
+            using (response)
+            {
+                if (status is HttpStatusCode.BadRequest or HttpStatusCode.UnprocessableEntity &&
+                    payload?.ContainsKey("stream_options") == true &&
+                    await RejectsStreamOptionsAsync(response.Content, cancellationToken).ConfigureAwait(false))
+                {
+                    _omitStreamOptions = true;
+                    payload.Remove("stream_options");
+                    body = JsonSerializer.SerializeToUtf8Bytes(payload);
+                    continue;
+                }
+            }
+            // Never replay a request once the provider has started a successful response.
+            if (attempt == 0 && status is HttpStatusCode.TooManyRequests or HttpStatusCode.ServiceUnavailable)
+            {
+                var delay = retryAfter?.Delta ?? retryAfter?.Date - DateTimeOffset.UtcNow ?? TimeSpan.FromSeconds(1);
+                if (delay <= TimeSpan.FromSeconds(5))
+                {
+                    if (delay > TimeSpan.Zero)
+                        await Task.Delay(delay, cancellationToken).ConfigureAwait(false);
+                    continue;
+                }
+            }
+            throw StatusError(status);
+        }
+    }
+
+    private static async Task<bool> RejectsStreamOptionsAsync(HttpContent content, CancellationToken token)
+    {
+        // Strict Chat Completions implementations can reject the optional usage extension.
+        // Match a specific rejection before making the one compatibility retry.
+        try
+        {
+            await content.LoadIntoBufferAsync(32 * 1024, token).ConfigureAwait(false);
+            string body = System.Text.Encoding.UTF8.GetString(await content.ReadAsByteArrayAsync(token).ConfigureAwait(false));
+            string[] markers = ["unknown", "unrecognized", "unexpected", "extra", "not supported", "unsupported"];
+            return body.Contains("stream_options", StringComparison.OrdinalIgnoreCase) &&
+                markers.Any(marker => body.Contains(marker, StringComparison.OrdinalIgnoreCase));
+        }
+        catch (HttpRequestException)
+        {
+            return false;
+        }
+    }
+
+    private static HttpRequestException StatusError(HttpStatusCode status)
+    {
+        // Provider bodies can echo request text or API keys. Only show known, safe diagnostics.
+        string hint = status switch
+        {
+            HttpStatusCode.Unauthorized or HttpStatusCode.Forbidden => "Check the API key and model access.",
+            HttpStatusCode.NotFound => "Check the base URL, protocol and model name.",
+            HttpStatusCode.TooManyRequests => "Check the rate limit and available balance.",
+            HttpStatusCode.RequestEntityTooLarge => "Compress the conversation or reduce the size of attachments.",
+            HttpStatusCode.BadRequest or HttpStatusCode.UnprocessableEntity => "Check the model, context length, tool and attachment support.",
+            >= HttpStatusCode.MultipleChoices and < HttpStatusCode.BadRequest => "Enter the final endpoint URL. Redirects are disabled.",
+            _ => "Try again or check the provider status."
+        };
+        return new($"Model provider returned HTTP {(int)status}. {hint}", null, status);
+    }
+
+    private static async Task<JsonDocument> ReadJsonAsync(HttpContent content, CancellationToken cancellationToken)
+    {
+        await content.LoadIntoBufferAsync(16 * 1024 * 1024, cancellationToken).ConfigureAwait(false);
+        return JsonDocument.Parse(await content.ReadAsByteArrayAsync(cancellationToken).ConfigureAwait(false));
+    }
+
+    // The .NET 11 SSE parser reads incrementally, but an unterminated event can fill its buffer.
+    private sealed class ResponseStream(Stream source) : Stream
+    {
+        private int _remaining = 64 * 1024 * 1024;
+
+        public override async ValueTask<int> ReadAsync(Memory<byte> buffer, CancellationToken cancellationToken = default)
+        {
+            int read = await source.ReadAsync(buffer, cancellationToken).ConfigureAwait(false);
+            _remaining -= read;
+            if (_remaining < 0)
+                throw new InvalidDataException("The provider exceeded the response size limit.");
+            return read;
+        }
+
+        public override bool CanRead => true;
+        public override bool CanSeek => false;
+        public override bool CanWrite => false;
+        public override long Length => throw new NotSupportedException();
+        public override long Position { get => throw new NotSupportedException(); set => throw new NotSupportedException(); }
+        public override int Read(byte[] buffer, int offset, int count) => throw new NotSupportedException();
+        public override long Seek(long offset, SeekOrigin origin) => throw new NotSupportedException();
+        public override void Flush() => throw new NotSupportedException();
+        public override void SetLength(long value) => throw new NotSupportedException();
+        public override void Write(byte[] buffer, int offset, int count) => throw new NotSupportedException();
+    }
+}

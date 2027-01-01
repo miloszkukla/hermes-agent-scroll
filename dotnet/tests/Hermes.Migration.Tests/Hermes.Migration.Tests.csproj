@@ -1,0 +1,5 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <ItemGroup>
+    <ProjectReference Include="../../src/Hermes.Migration/Hermes.Migration.csproj" />
+  </ItemGroup>
+</Project>

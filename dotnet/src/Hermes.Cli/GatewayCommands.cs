@@ -1,0 +1,297 @@
+using System.Text;
+using System.Text.Json;
+using System.Threading.Channels;
+using Hermes.Application;
+using Hermes.Core;
+using Hermes.Gateway;
+
+namespace Hermes.Cli;
+
+public sealed partial class CliApplication
+{
+    internal sealed record SshRoute(string Target, string Profile, int? Port, string RemoteHermes, bool Start);
+
+    internal Func<GatewayClient, SshRoute, CancellationToken, Task> ConnectSsh { get; init; } =
+        static (client, route, token) => client.ConnectSshAsync(route.Target, route.Profile, route.Port,
+            route.RemoteHermes, route.Start, token);
+
+    private async Task<int> GatewayAsync(CancellationToken token)
+    {
+        await using var client = new GatewayClient();
+        var action = _args.Command == "gateway" ? _args.Action : "chat";
+        if (action == "context")
+        {
+            _args.Require(2, "Use gateway context SESSION_ID.");
+            if (_args.At(3) != null || _args.Get("format") is not (null or "text" or "json"))
+                throw new ArgumentException("Use gateway context SESSION_ID [--json].");
+        }
+        (string? Text, List<ChatAttachment> Files)? request = null;
+        if (_args.Get("ssh") is { } target)
+        {
+            // Validate the entire request before --start can affect the remote host.
+            var route = new SshRoute(target, _args.Get("gateway-profile") ?? "default", _args.Number("port"),
+                _args.Get("remote-hermes") ?? "hermes", _args.Has("start"));
+            GatewayClient.ValidateSshAddress(route.Target, route.Profile, route.Port, route.RemoteHermes);
+            if (action is "" or "chat")
+                request = await GatewayInputAsync(token);
+            token.ThrowIfCancellationRequested();
+            await ConnectSsh(client, route, token);
+        }
+        else if (_args.Get("remote") is { } remote)
+        {
+            if (!Uri.TryCreate(remote, UriKind.Absolute, out var address))
+                throw new ArgumentException("Use an HTTPS remote gateway URL or a loopback HTTP address.");
+            var headers = RemoteHeaders();
+            if (action is "discover" or "status")
+            {
+                var status = await GatewayClient.DiscoverRemoteAsync(address, headers, token);
+                return Print(status, $"Hermes {status.Version} • {(status.GatewayRunning ? "running" : "stopped")} • {status.SuggestedAuthentication}");
+            }
+            var (credential, mode) = RemoteCredential();
+            await client.ConnectRemoteAsync(address, credential, mode, headers, token);
+        }
+        else
+        {
+            if (action == "discover")
+                throw new ArgumentException("Use gateway discover --remote URL.");
+            var executable = _args.Get("executable");
+            if (executable != null && (_args.Has("origin") || _args.Has("port")))
+                throw new ArgumentException("Choose --executable or a native API origin.");
+            if (executable == null && !_args.Has("origin") && !_args.Has("port"))
+                executable = _host.Settings.GatewayExecutable;
+            if (!string.IsNullOrWhiteSpace(executable))
+            {
+                string? profile = _args.Get("gateway-profile") ?? _host.Settings.GatewayProfile;
+                await client.ConnectLocalAsync(executable, profile, _args.Has("start") || _args.Has("recover"), token);
+            }
+            else
+                await client.ConnectNativeAsync(Origin(), ApiKey(), token);
+        }
+
+        switch (action)
+        {
+            case "status":
+                return Print(new { client.IsConnected, client.ProfileId, client.InstanceId },
+                    $"Connected to {client.ProfileId} • {client.InstanceId}");
+            case "list" or "sessions":
+                var sessions = await client.ListAsync(_args.At(2) == null ? null : _args.Join(2), token);
+                return Print(sessions, string.Join('\n', sessions.Select(s => $"{s.Id}  {s.Title}")));
+            case "context":
+                return await GatewayContextAsync(client, _args.At(2)!, token);
+            case "show" or "history":
+                var saved = await client.ResumeAsync(_args.Require(2, "Supply the session ID."), token);
+                var rows = saved.Messages.Where(m => m.Role is "user" or "assistant" or "tool").ToArray();
+                return Print(rows.Select(m => new { m.Role, m.Content }), string.Join('\n', rows.Select(Display)));
+            case "" or "chat":
+                var (text, files) = request ?? await GatewayInputAsync(token);
+                return await GatewayChatAsync(client, text, files, token);
+            default:
+                throw new ArgumentException("Choose gateway status, list, show, context, chat, run or attach.");
+        }
+    }
+
+    private async Task<(string? Text, List<ChatAttachment> Files)> GatewayInputAsync(CancellationToken token)
+    {
+        _ = RunBudget();
+        if (_args.Has("skills"))
+            throw new ArgumentException("Skills must be selected on the gateway profile.");
+        string? text = await InitialQueryAsync(_args.Command == "gateway" ? 2 : 1, token);
+        var files = await ReadFilesAsync(token);
+        if (!Interactive && string.IsNullOrWhiteSpace(text) && files.Count == 0)
+            throw new ArgumentException("Provide a gateway prompt with -z or pipe it via stdin.");
+        if (files.Any(f => !f.MediaType.StartsWith("image/", StringComparison.OrdinalIgnoreCase)))
+            throw new ArgumentException("The gateway attachment protocol accepts images only.");
+        return (text, files);
+    }
+
+    private async Task<int> GatewayChatAsync(GatewayClient client, string? text, List<ChatAttachment> files, CancellationToken token)
+    {
+        UseEditor(gateway: true);
+        string? id = _args.Resume;
+        if (id == "latest")
+            id = (await client.ListAsync(cancellationToken: token)).MaxBy(s => s.LastActiveAt)?.Id ??
+                throw new KeyNotFoundException("No gateway sessions to resume.");
+        var snapshot = id != null ? await client.ResumeAsync(id, token) :
+            await client.CreateAsync(_args.Get("workspace"), _args.Get("model"), cancellationToken: token);
+        if (snapshot.IsRunning || snapshot.Pending.Count > 0)
+            throw new InvalidOperationException("The selected conversation is busy. Resume after the current turn finishes.");
+        if (Interactive)
+        {
+            diagnostics.WriteLine("Gateway • " + Clean(snapshot.Title) + "   /quit to exit");
+            foreach (var row in snapshot.Messages.Where(m => m.Role is "assistant" or "user" or "tool"))
+                output.WriteLine(Clean(Display(row)));
+        }
+        bool first = true;
+        do
+        {
+            if (Interactive && text == null)
+            {
+                text = await PromptAsync(token);
+                if (text == null || text.Trim() is "/quit" or "/exit" or "/q")
+                    break;
+                var (command, argument) = SplitCommand(text);
+                if (command is "/context" or "/ctx")
+                {
+                    try
+                    {
+                        ExpandedContext(argument);
+                        await GatewayContextAsync(client, snapshot.Id, token);
+                    }
+                    catch (Exception ex) when (!token.IsCancellationRequested && ex is not OutOfMemoryException)
+                    {
+                        diagnostics.WriteLine("Gateway context unavailable. " + SafeError(ex));
+                    }
+                    text = null;
+                    continue;
+                }
+                if (command is "/file-history" or "/diff" or "/save-version")
+                {
+                    diagnostics.WriteLine("File history is available only in a live local chat.");
+                    text = null;
+                    continue;
+                }
+                if (text.Trim() == "/help")
+                {
+                    output.WriteLine("Type a message, /context or /quit. Use gateway list and --resume ID to change conversations.");
+                    text = null;
+                    continue;
+                }
+            }
+            if (!string.IsNullOrWhiteSpace(text) || files.Count > 0)
+            {
+                int code = await RunTurnAsync(snapshot.Id, snapshot.Model ?? "",
+                    (callbacks, ct) => GatewayTurnAsync(client, snapshot.Id, text ?? "", files, callbacks, ct), first, token);
+                first = false;
+                if (!Interactive || code != 0)
+                    return code;
+            }
+            text = null;
+            files.Clear();
+        }
+        while (Interactive && !token.IsCancellationRequested);
+        return token.IsCancellationRequested ? 130 : 0;
+    }
+
+    private async Task<string> GatewayTurnAsync(GatewayClient client, string id, string text,
+        IReadOnlyList<ChatAttachment> files, TurnCallbacks callbacks, CancellationToken token)
+    {
+        var events = Channel.CreateUnbounded<GatewayEvent>();
+        void Receive(GatewayEvent item)
+        {
+            if (item.SessionId == id)
+                events.Writer.TryWrite(item);
+        }
+
+        void End(Exception problem) => events.Writer.TryComplete(problem);
+
+        GatewayReceipt? receipt = null;
+        client.Received += Receive;
+        client.Disconnected += End;
+        try
+        {
+            receipt = files.Count == 0 ? await client.SubmitAsync(id, text, cancellationToken: token) :
+                await client.SubmitImagesAsync(id, text, files, cancellationToken: token);
+            if (receipt.Status is "rejected" or "cancelled" or "failed")
+                throw new InvalidOperationException("The gateway declined this submission.");
+            var answer = new StringBuilder();
+            await foreach (var item in events.Reader.ReadAllAsync(token))
+            {
+                if ((item.IsQueueSettlement || item.ReceiptId != null) && item.ReceiptId != receipt.AdmissionId)
+                    continue;
+                if (item.Prompt is { } prompt)
+                {
+                    await GatewayQuestionAsync(client, prompt, token);
+                    continue;
+                }
+                switch (item.Type)
+                {
+                    case "message.delta":
+                        answer.Append(item.Text);
+                        callbacks.Delta?.Invoke(item.Text);
+                        break;
+                    case "message.complete":
+                        var status = JsonField(item.Payload, "status");
+                        if (status is "error" or "failed" or "interrupted" or "cancelled")
+                            throw new InvalidOperationException("Gateway turn " + status + ".");
+                        return item.Text.Length != 0 ? item.Text : answer.ToString();
+                    case "session.snapshot" when item.Snapshot is { IsRunning: false } recovered:
+                        return recovered.Messages.LastOrDefault(m => m.Role == "assistant")?.Content ??
+                            throw new IOException("Resume the conversation to inspect its outcome.");
+                    case "error" or "session.unavailable":
+                        throw new IOException("The gateway could not complete this turn.");
+                    case "tool.start":
+                        callbacks.Warning?.Invoke("↳ " + item.Text);
+                        break;
+                }
+            }
+            throw new IOException("The gateway disconnected. Resume to check the result.");
+        }
+        catch (OperationCanceledException) when (token.IsCancellationRequested && receipt != null)
+        {
+            using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(4));
+            try { await client.CancelAsync(receipt, timeout.Token); }
+            catch (Exception ex) when (ex is not OutOfMemoryException)
+            {
+                callbacks.Warning?.Invoke("Could not confirm cancellation. Check the gateway before retrying.");
+            }
+            throw;
+        }
+        finally
+        {
+            client.Received -= Receive;
+            client.Disconnected -= End;
+            events.Writer.TryComplete();
+        }
+    }
+
+    private static string? JsonField(JsonElement data, string key) =>
+        data.ValueKind == JsonValueKind.Object && data.TryGetProperty(key, out var item) &&
+        item.ValueKind == JsonValueKind.String ? item.GetString() : null;
+
+    private async Task GatewayQuestionAsync(GatewayClient client, GatewayPrompt prompt, CancellationToken token)
+    {
+        if (prompt.Kind == "approval")
+        {
+            bool canApprove = CanAsk && prompt.Choices.Contains("once") && !string.IsNullOrWhiteSpace(prompt.Text);
+            if (canApprove && prompt.Payload.TryGetProperty("jobs", out var jobs) && jobs.ValueKind == JsonValueKind.Array &&
+                jobs.GetArrayLength() > 0)
+            {
+                var selected = new List<int>();
+                diagnostics.WriteLine(Clean(prompt.Text));
+                foreach (var job in jobs.EnumerateArray())
+                {
+                    if (await ConfirmOnceAsync(job.GetRawText() + "\nAllow this job once?", token))
+                        selected.Add(job.GetProperty("index").GetInt32());
+                }
+                if (selected.Count > 0)
+                    await client.RespondApprovalAsync(prompt, "once", selected, token);
+                else
+                    await client.RespondAsync(prompt, "deny", token);
+            }
+            else
+            {
+                bool allow = canApprove && await ConfirmOnceAsync(prompt.Text + "\nAllow once?", token);
+                await client.RespondAsync(prompt, allow ? "once" : "deny", token);
+            }
+            return;
+        }
+
+        if (prompt.IsServerRequest && prompt.Payload.TryGetProperty("questions", out var questions))
+        {
+            var answers = new Dictionary<string, string?>();
+            foreach (var question in questions.EnumerateArray())
+            {
+                string[] choices = question.TryGetProperty("choices", out var options) && options.ValueKind == JsonValueKind.Array
+                    ? options.EnumerateArray().Select(choice => choice.GetString() ?? "").ToArray() : [];
+                var key = question.GetProperty("qid").GetString()!;
+                answers[key] = await AskAsync(new(JsonField(question, "question") ?? "", choices, false), token);
+            }
+            await client.RespondQuestionsAsync(prompt, answers, token);
+        }
+        else
+        {
+            string? response = await AskAsync(new(prompt.Text, prompt.Choices, false), token);
+            await client.RespondAsync(prompt, response ?? "", token);
+        }
+    }
+}

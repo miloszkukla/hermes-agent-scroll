@@ -1,0 +1,220 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:ic="using:FluentIcons.Avalonia"
+             xmlns:vm="using:Hermes.Desktop.ViewModels"
+             xmlns:views="using:Hermes.Desktop.Views"
+             xmlns:core="using:Hermes.Core"
+             x:Class="Hermes.Desktop.Views.ChatView" x:DataType="vm:ChatViewModel">
+  <Grid RowDefinitions="Auto,*,Auto,Auto" Margin="0,14,0,18">
+    <Grid Grid.Row="0" ColumnDefinitions="*,Auto" Margin="20,0,24,10" ColumnSpacing="10">
+      <TextBlock x:Name="PaneTitle" IsVisible="False" FontWeight="SemiBold" Text="{Binding Title}"
+                 TextTrimming="CharacterEllipsis" MaxLines="1"/>
+      <TextBlock x:Name="Identity" Grid.Column="1" Classes="signal" VerticalAlignment="Center"
+                 TextTrimming="CharacterEllipsis" MaxLines="1"/>
+    </Grid>
+    <Grid Grid.Row="1" IsVisible="{Binding !Empty}">
+      <ListBox Classes="flat" x:Name="Transcript" ItemsSource="{Binding Items}" AutomationProperties.Name="Conversation"
+               HorizontalAlignment="Stretch" MaxWidth="990" AutoScrollToSelectedItem="False">
+        <ListBox.ItemTemplate>
+          <DataTemplate x:DataType="vm:ChatItem">
+            <StackPanel Margin="28,8" Spacing="6">
+              <Border IsVisible="{Binding IsUser}" HorizontalAlignment="Right" Background="{DynamicResource Surface}"
+                      Padding="14,10" Margin="40,0,0,0" CornerRadius="10,10,3,10">
+                <StackPanel Spacing="4">
+                  <Button Classes="outline" IsVisible="{Binding HasAttachments}" Click="PreviewFile" ToolTip.Tip="Preview attachments">
+                    <TextBlock Text="{Binding AttachmentNames}" TextTrimming="CharacterEllipsis"/>
+                  </Button>
+                  <SelectableTextBlock Text="{Binding Text}" TextWrapping="Wrap" FontSize="{DynamicResource ChatTextSize}"
+                                       FontFamily="{DynamicResource ChatFont}" LineHeight="{DynamicResource ChatLineHeight}"/>
+                </StackPanel>
+              </Border>
+              <StackPanel IsVisible="{Binding IsAssistant}" Spacing="8">
+                <TextBlock Text="{Binding Author}" Classes="signal" IsVisible="{Binding HasAuthor}"/>
+                <TextBlock Classes="error" IsVisible="{Binding IsError}" Text="Interrupted response"/>
+                <views:MarkdownView IsVisible="{Binding !IsStreaming}" Markdown="{Binding MarkdownText}"/>
+                <SelectableTextBlock IsVisible="{Binding IsStreaming}" Text="{Binding Text}" TextWrapping="Wrap" FontSize="{DynamicResource ChatTextSize}"
+                                     FontFamily="{DynamicResource ChatFont}" LineHeight="{DynamicResource ChatLineHeight}"/>
+              </StackPanel>
+              <StackPanel IsVisible="{Binding IsTool}" Spacing="4">
+                <Button Classes="outline" Click="ToggleDetail" HorizontalAlignment="Left">
+                  <StackPanel Orientation="Horizontal" Spacing="8">
+                    <ic:SymbolIcon Symbol="Wrench" FontSize="16"/>
+                    <TextBlock Text="{Binding ToolLabel}" Classes.error="{Binding IsError}"/>
+                    <ic:SymbolIcon Symbol="ChevronDown" FontSize="12"/>
+                  </StackPanel>
+                </Button>
+                <Button Classes="compact" IsVisible="{Binding HasAttachments}" Click="PreviewFile" Content="View attachments"/>
+                <Button Classes="compact" IsVisible="{Binding HasGeneratedImage}" Click="OpenImage" Content="View generated image"/>
+                <Border IsVisible="{Binding Expanded}" CornerRadius="6" Background="{DynamicResource Code}" Padding="12">
+                  <ScrollViewer MaxHeight="340">
+                    <SelectableTextBlock Text="{Binding Details}" FontFamily="{StaticResource MonoFont}"
+                                         TextWrapping="Wrap" FontSize="13"/>
+                  </ScrollViewer>
+                </Border>
+              </StackPanel>
+              <Grid IsVisible="{Binding HasActions}">
+                <StackPanel HorizontalAlignment="Left" Orientation="Horizontal" Spacing="4" IsVisible="{Binding IsAssistant}">
+                  <Button Classes="compact" Click="CopyMessage" ToolTip.Tip="Copy response" AutomationProperties.Name="Copy response">
+                    <ic:SymbolIcon Symbol="Copy" FontSize="15"/>
+                  </Button>
+                  <Button Classes="compact" Click="Speak" ToolTip.Tip="Listen or save audio" AutomationProperties.Name="Listen or save audio">
+                    <ic:SymbolIcon Symbol="Speaker2" FontSize="15"/>
+                  </Button>
+                  <Button Classes="compact" Click="Branch" IsVisible="{Binding CanBranch}" ToolTip.Tip="Branch from here" AutomationProperties.Name="Branch from here">
+                    <ic:SymbolIcon Symbol="BranchFork" FontSize="15"/>
+                  </Button>
+                  <TextBlock Text="{Binding Time}" Classes="signal" VerticalAlignment="Center"/>
+                </StackPanel>
+                <StackPanel HorizontalAlignment="Right" Orientation="Horizontal" Spacing="4" IsVisible="{Binding IsUser}">
+                  <TextBlock Text="{Binding Time}" Classes="signal" VerticalAlignment="Center"/>
+                  <Button Classes="compact" Click="Edit" IsVisible="{Binding CanEdit}" ToolTip.Tip="Edit in a new branch" AutomationProperties.Name="Edit in a new branch">
+                    <ic:SymbolIcon Symbol="Edit" FontSize="15"/>
+                  </Button>
+                  <Button Classes="compact" Click="CopyMessage" ToolTip.Tip="Copy message" AutomationProperties.Name="Copy message">
+                    <ic:SymbolIcon Symbol="Copy" FontSize="15"/>
+                  </Button>
+                </StackPanel>
+              </Grid>
+            </StackPanel>
+          </DataTemplate>
+        </ListBox.ItemTemplate>
+      </ListBox>
+      <Button x:Name="Jump" Classes="icon" Click="JumpToEnd" Background="{DynamicResource Solid}" Margin="0,0,0,10"
+              VerticalAlignment="Bottom" HorizontalAlignment="Center" IsVisible="False"
+              ToolTip.Tip="Jump to latest" AutomationProperties.Name="Jump to latest">
+        <ic:SymbolIcon Symbol="ArrowDown"/>
+      </Button>
+    </Grid>
+    <Border Grid.Row="2" x:Name="Feedback" Margin="20,4" IsVisible="{Binding Busy}">
+      <StackPanel Orientation="Horizontal" Spacing="10">
+        <ProgressBar Width="54" Height="3" IsIndeterminate="{Binding Busy}" Foreground="{DynamicResource AccentInk}"/>
+        <TextBlock Classes="muted" Text="{Binding Activity}" TextTrimming="CharacterEllipsis" MaxLines="1"/>
+      </StackPanel>
+    </Border>
+    <StackPanel x:Name="Entry" Grid.Row="3" VerticalAlignment="Bottom" Margin="20,0" MaxWidth="960" Spacing="14">
+      <TextBlock x:Name="Greeting" Text="Welcome to Hermes Agent" IsVisible="False" FontSize="31"
+                 TextAlignment="Center" TextWrapping="Wrap" FontWeight="SemiBold" Margin="0,0,0,4"/>
+      <Border IsVisible="{Binding HasWarning}" Background="{DynamicResource Solid}" Padding="12,6" CornerRadius="6">
+        <Grid ColumnDefinitions="*,Auto" ColumnSpacing="10">
+          <SelectableTextBlock Text="{Binding Warning}" TextWrapping="Wrap" Foreground="{DynamicResource Danger}"
+                               VerticalAlignment="Center" MaxLines="4" TextTrimming="CharacterEllipsis" ToolTip.Tip="{Binding Warning}"/>
+          <Button Classes="compact" Grid.Column="1" Click="Dismiss" AutomationProperties.Name="Dismiss warning">
+            <ic:SymbolIcon Symbol="Dismiss" FontSize="16"/>
+          </Button>
+        </Grid>
+      </Border>
+      <Button Classes="outline" Content="Restore archived chat" IsVisible="{Binding Archived}" Click="Restore" HorizontalAlignment="Center"/>
+      <Border IsVisible="{Binding ApiManaged}" Background="{DynamicResource Solid}" Padding="16,12" CornerRadius="10">
+        <Grid ColumnDefinitions="*,Auto" ColumnSpacing="12">
+          <StackPanel Spacing="4" VerticalAlignment="Center">
+            <TextBlock Classes="section" Text="Shared with API clients" TextWrapping="Wrap"/>
+            <TextBlock Classes="muted" Text="This chat is read-only here. Start a private branch to add messages." TextWrapping="Wrap"/>
+          </StackPanel>
+          <Button Grid.Column="1" x:Name="PrivateBranch" Classes="outline" Content="Continue privately"
+                  VerticalAlignment="Center" Click="PrivateCopy"/>
+        </Grid>
+      </Border>
+      <Grid IsVisible="{Binding HasComposer}" RowDefinitions="Auto,Auto">
+        <Border Grid.Row="0" Background="{DynamicResource Composer}" BorderBrush="{DynamicResource Stroke}"
+                BorderThickness="1,1,1,0" CornerRadius="12,12,0,0" Padding="14,8,14,10"
+                BoxShadow="0 8 26 0 #14000010">
+          <StackPanel Spacing="4">
+            <Grid ColumnDefinitions="*,*" ColumnSpacing="8">
+              <TextBlock Classes="muted" Grid.ColumnSpan="2" VerticalAlignment="Center" IsVisible="{Binding IsGroup}"
+                         Text="{Binding Members}" TextTrimming="CharacterEllipsis" MaxLines="1"/>
+              <StackPanel Orientation="Horizontal" Spacing="3">
+                <Button Classes="compact" Click="Project" ToolTip.Tip="Choose project folder" x:Name="ProjectButton">
+                  <StackPanel Orientation="Horizontal" Spacing="5">
+                    <ic:SymbolIcon Symbol="Folder" FontSize="15"/>
+                    <TextBlock Text="{Binding Folder}" MaxWidth="115" TextTrimming="CharacterEllipsis"/>
+                    <ic:SymbolIcon Symbol="ChevronDown" FontSize="11"/>
+                  </StackPanel>
+                </Button>
+                <Button Classes="compact" x:Name="PermissionsButton" Click="Permissions" ToolTip.Tip="Tool permissions">
+                  <StackPanel Orientation="Horizontal" Spacing="5">
+                    <ic:SymbolIcon Symbol="ShieldCheckmark" FontSize="15"/>
+                    <TextBlock x:Name="AccessLabel" Text="Ask"/>
+                    <ic:SymbolIcon Symbol="ChevronDown" FontSize="11"/>
+                  </StackPanel>
+                </Button>
+              </StackPanel>
+              <Button Grid.Column="1" Classes="compact" IsVisible="{Binding !IsGroup}" HorizontalAlignment="Right" Click="Model" x:Name="ModelButton" ToolTip.Tip="Provider and model">
+                <Grid ColumnDefinitions="*,Auto" ColumnSpacing="5">
+                  <TextBlock Text="{Binding ModelLabel}" TextTrimming="CharacterEllipsis" Foreground="{DynamicResource Text}"/>
+                  <ic:SymbolIcon Symbol="ChevronDown" Grid.Column="1" FontSize="11"/>
+                </Grid>
+              </Button>
+            </Grid>
+            <ItemsControl ItemsSource="{Binding Files}" x:Name="Attachments">
+              <ItemsControl.ItemsPanel>
+                <ItemsPanelTemplate><WrapPanel/></ItemsPanelTemplate>
+              </ItemsControl.ItemsPanel>
+              <ItemsControl.ItemTemplate>
+                <DataTemplate x:DataType="core:ChatAttachment">
+                  <StackPanel Orientation="Horizontal" Margin="3">
+                    <Button Classes="outline" Click="PreviewFile" ToolTip.Tip="Preview attachment">
+                      <TextBlock Text="{Binding Name}" MaxWidth="150" TextTrimming="CharacterEllipsis"/>
+                    </Button>
+                    <Button Classes="compact" Click="RemoveFile" ToolTip.Tip="Remove attachment" AutomationProperties.Name="Remove attachment">
+                      <ic:SymbolIcon Symbol="Dismiss" FontSize="14"/>
+                    </Button>
+                  </StackPanel>
+                </DataTemplate>
+              </ItemsControl.ItemTemplate>
+            </ItemsControl>
+            <TextBox x:Name="Composer" Classes="editor" Margin="6,0" Text="{Binding Draft}" MinHeight="52" MaxHeight="172"
+                     AutomationProperties.Name="Message Hermes" PlaceholderText="Start with a goal"/>
+            <Popup x:Name="Completions" Placement="TopEdgeAlignedLeft" VerticalOffset="-6"
+                   ShouldUseOverlayLayer="True" PlacementTarget="{Binding #Composer}">
+              <Border Background="{DynamicResource Solid}" BorderBrush="{DynamicResource Stroke}" BorderThickness="1"
+                      CornerRadius="10" Padding="8" BoxShadow="0 6 22 0 #38000010">
+                <StackPanel Spacing="6">
+                  <TextBlock Text="COMMANDS   //   ↑ ↓ SELECT    TAB COMPLETE" TextTrimming="CharacterEllipsis" Classes="signal" Margin="8,4"/>
+                  <StackPanel x:Name="Choices" Spacing="2"/>
+                </StackPanel>
+              </Border>
+            </Popup>
+            <Grid ColumnDefinitions="Auto,Auto,Auto,*,Auto,Auto" ColumnSpacing="2">
+              <Button Classes="icon" Click="Attach" IsVisible="{Binding !IsGroup}" ToolTip.Tip="Attach files" AutomationProperties.Name="Attach files">
+                <ic:SymbolIcon Symbol="Add" FontSize="22"/>
+              </Button>
+              <Button Grid.Column="1" Classes="icon" Click="Transcribe" ToolTip.Tip="Record or transcribe a voice note" AutomationProperties.Name="Voice notes">
+                <ic:SymbolIcon Symbol="Mic" FontSize="18"/>
+              </Button>
+              <Button Grid.Column="2" Classes="icon" Click="Commands" IsVisible="{Binding !IsGroup}" ToolTip.Tip="Commands and skills" AutomationProperties.Name="Commands and skills">
+                <ic:SymbolIcon Symbol="SlashForward" FontSize="18"/>
+              </Button>
+              <Button Grid.Column="3" x:Name="QueueButton" Classes="compact" HorizontalAlignment="Right"
+                      Click="ShowQueue" ToolTip.Tip="Manage follow-ups" Content="{Binding QueueLabel}"/>
+              <Button Grid.Column="4" Classes="compact" x:Name="SteerButton" Click="Steer" Content="Steer"
+                      ToolTip.Tip="Add this text to the active turn  ·  Ctrl+G"/>
+              <Button Grid.Column="5" Classes="compact" IsVisible="{Binding !Busy}" Click="Send" x:Name="SendButton">
+                <StackPanel Orientation="Horizontal" Spacing="6">
+                  <TextBlock Text="Send"/>
+                  <ic:SymbolIcon Symbol="ArrowEnterLeft" FontSize="16"/>
+                </StackPanel>
+              </Button>
+              <Button Grid.Column="5" Classes="outline" IsVisible="{Binding Busy}" IsEnabled="{Binding CanStop}" Click="Stop" x:Name="StopButton">
+                <StackPanel Orientation="Horizontal" Spacing="6">
+                  <ic:SymbolIcon Symbol="Stop" FontSize="14"/>
+                  <TextBlock Text="Stop"/>
+                </StackPanel>
+              </Button>
+            </Grid>
+          </StackPanel>
+        </Border>
+        <Border Grid.Row="1" Background="{DynamicResource Spectrum}" Height="2"/>
+      </Grid>
+      <WrapPanel x:Name="GettingStarted" IsVisible="False" HorizontalAlignment="Center">
+        <Button Classes="primary" Content="Set up a model" Click="Model" Margin="3"/>
+        <Button Classes="outline" Content="Connect to Hermes" Click="Connect" Margin="3"/>
+        <Button Classes="outline" Content="Import a profile" Click="ImportProfile" Margin="3"/>
+      </WrapPanel>
+      <WrapPanel x:Name="Suggestions" IsVisible="False" HorizontalAlignment="Center">
+        <Button Classes="outline" Content="Explore a project" Click="SuggestProject" Margin="3"/>
+        <Button Classes="outline" Content="Summarize a document" Click="SuggestText" Margin="3"/>
+        <Button Classes="outline" Content="Plan a routine" Click="SuggestRoutine" Margin="3"/>
+      </WrapPanel>
+    </StackPanel>
+  </Grid>
+</UserControl>

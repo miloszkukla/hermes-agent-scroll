@@ -1,0 +1,9 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <ItemGroup>
+    <ProjectReference Include="../Hermes.Core/Hermes.Core.csproj" />
+    <ProjectReference Include="../Hermes.Context/Hermes.Context.csproj" />
+    <PackageReference Include="AngleSharp" Version="1.11.4" />
+    <ProjectReference Include="../Hermes.Documents/Hermes.Documents.csproj" />
+    <InternalsVisibleTo Include="Hermes.Web.Tests" />
+  </ItemGroup>
+</Project>

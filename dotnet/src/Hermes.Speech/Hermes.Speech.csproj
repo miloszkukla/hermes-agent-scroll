@@ -1,0 +1,7 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <ItemGroup>
+    <InternalsVisibleTo Include="Hermes.Speech.Tests" />
+    <InternalsVisibleTo Include="Hermes.Messaging.Tests" />
+    <InternalsVisibleTo Include="Hermes.Desktop.Tests" />
+  </ItemGroup>
+</Project>

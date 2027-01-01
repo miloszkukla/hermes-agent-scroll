@@ -1,0 +1,82 @@
+{
+  "challenge": "offline-example-challenge",
+  "proof": "92e027de09479f1e519933c785e8bdd62ef4e33b0881cb3441dff36fb62d5999",
+  "events": [
+    {
+      "messageId": "direct-event",
+      "chatId": "15550000001@s.whatsapp.net",
+      "senderId": "15550000001@s.whatsapp.net",
+      "senderName": "Sample user",
+      "chatName": "Sample user",
+      "isGroup": false,
+      "body": "hello direct",
+      "hasMedia": false,
+      "mediaType": "",
+      "mime": "",
+      "fileName": "",
+      "nativeType": "conversation",
+      "nativeMetadata": {},
+      "mediaUrls": [],
+      "mentionedIds": [],
+      "quotedMessageId": null,
+      "quotedParticipant": null,
+      "quotedRemoteJid": null,
+      "quotedText": "",
+      "quotedMediaUrls": [],
+      "quotedMediaType": "",
+      "hasQuotedMessage": false,
+      "isForwarded": false,
+      "botIds": [
+        "15551234567@s.whatsapp.net",
+        "88001@lid"
+      ],
+      "readReceiptKey": {
+        "remoteJid": "15550000001@s.whatsapp.net",
+        "id": "direct-event",
+        "participant": "15550000001@s.whatsapp.net",
+        "fromMe": false
+      },
+      "timestamp": 1700000000,
+      "fromOwner": false
+    },
+    {
+      "messageId": "group-event",
+      "chatId": "120363333333333@g.us",
+      "senderId": "15550000001@s.whatsapp.net",
+      "senderName": "Sample user",
+      "chatName": "120363333333333",
+      "isGroup": true,
+      "body": "@15551234567 hello group",
+      "hasMedia": false,
+      "mediaType": "",
+      "mime": "",
+      "fileName": "",
+      "nativeType": "extendedTextMessage",
+      "nativeMetadata": {},
+      "mediaUrls": [],
+      "mentionedIds": [
+        "15551234567@s.whatsapp.net"
+      ],
+      "quotedMessageId": null,
+      "quotedParticipant": null,
+      "quotedRemoteJid": null,
+      "quotedText": "",
+      "quotedMediaUrls": [],
+      "quotedMediaType": "",
+      "hasQuotedMessage": false,
+      "isForwarded": false,
+      "botIds": [
+        "15551234567@s.whatsapp.net",
+        "88001@lid"
+      ],
+      "readReceiptKey": {
+        "remoteJid": "120363333333333@g.us",
+        "id": "group-event",
+        "participant": "15550000001@s.whatsapp.net",
+        "fromMe": false
+      },
+      "timestamp": 1700000000,
+      "fromOwner": false
+    }
+  ]
+}

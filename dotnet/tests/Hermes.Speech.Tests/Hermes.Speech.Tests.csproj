@@ -1,0 +1,5 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <ItemGroup>
+    <ProjectReference Include="../../src/Hermes.Speech/Hermes.Speech.csproj" />
+  </ItemGroup>
+</Project>

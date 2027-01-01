@@ -1,0 +1,5 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <ItemGroup>
+    <ProjectReference Include="../../src/Hermes.Storage/Hermes.Storage.csproj" />
+  </ItemGroup>
+</Project>

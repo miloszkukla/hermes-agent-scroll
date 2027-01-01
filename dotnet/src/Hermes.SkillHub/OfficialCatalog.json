@@ -1,0 +1,2410 @@
+{
+  "revision": "3adeaf6889d7de273a430f43b72c1df0ed474d2e",
+  "skills": [
+    {
+      "source": "official",
+      "identifier": "official/autonomous-ai-agents/agent-merge-conflict-arbiter",
+      "repo": "NousResearch/hermes-agent",
+      "path": "optional-skills/autonomous-ai-agents/agent-merge-conflict-arbiter",
+      "name": "agent-merge-conflict-arbiter",
+      "description": "Neutral arbiter for merge conflicts between two agents.",
+      "tags": [
+        "Multi-Agent",
+        "Git",
+        "Merge-Conflict",
+        "Kanban",
+        "Arbitration"
+      ]
+    },
+    {
+      "source": "official",
+      "identifier": "official/autonomous-ai-agents/antigravity-cli",
+      "repo": "NousResearch/hermes-agent",
+      "path": "optional-skills/autonomous-ai-agents/antigravity-cli",
+      "name": "antigravity-cli",
+      "description": "Operate the Antigravity CLI (agy): plugins, auth, sandbox.",
+      "tags": [
+        "Coding-Agent",
+        "Antigravity",
+        "CLI",
+        "Auth",
+        "Plugins",
+        "Sandbox"
+      ]
+    },
+    {
+      "source": "official",
+      "identifier": "official/autonomous-ai-agents/blackbox",
+      "repo": "NousResearch/hermes-agent",
+      "path": "optional-skills/autonomous-ai-agents/blackbox",
+      "name": "blackbox",
+      "description": "Delegate coding tasks to the Blackbox AI multi-model CLI.",
+      "tags": [
+        "Coding-Agent",
+        "Blackbox",
+        "Multi-Agent",
+        "Judge",
+        "Multi-Model"
+      ]
+    },
+    {
+      "source": "official",
+      "identifier": "official/autonomous-ai-agents/dynamic-workflow",
+      "repo": "NousResearch/hermes-agent",
+      "path": "optional-skills/autonomous-ai-agents/dynamic-workflow",
+      "name": "dynamic-workflow",
+      "description": "Plan-in-code fan-outs, adversarial verification, waves.",
+      "tags": [
+        "orchestration",
+        "fan-out",
+        "subagents",
+        "delegation",
+        "verification",
+        "migration",
+        "audit",
+        "research",
+        "campaign"
+      ]
+    },
+    {
+      "source": "official",
+      "identifier": "official/autonomous-ai-agents/grok",
+      "repo": "NousResearch/hermes-agent",
+      "path": "optional-skills/autonomous-ai-agents/grok",
+      "name": "grok",
+      "description": "Delegate coding to xAI Grok Build CLI (features, PRs).",
+      "tags": [
+        "Coding-Agent",
+        "Grok",
+        "xAI",
+        "Code-Review",
+        "Refactoring",
+        "Automation"
+      ]
+    },
+    {
+      "source": "official",
+      "identifier": "official/autonomous-ai-agents/opencode",
+      "repo": "NousResearch/hermes-agent",
+      "path": "optional-skills/autonomous-ai-agents/opencode",
+      "name": "opencode",
+      "description": "Delegate coding to OpenCode CLI (features, PR review).",
+      "tags": [
+        "Coding-Agent",
+        "OpenCode",
+        "Autonomous",
+        "Refactoring",
+        "Code-Review"
+      ]
+    },
+    {
+      "source": "official",
+      "identifier": "official/autonomous-ai-agents/openhands",
+      "repo": "NousResearch/hermes-agent",
+      "path": "optional-skills/autonomous-ai-agents/openhands",
+      "name": "openhands",
+      "description": "Delegate coding to OpenHands CLI (model-agnostic, LiteLLM).",
+      "tags": [
+        "Coding-Agent",
+        "OpenHands",
+        "Model-Agnostic",
+        "LiteLLM"
+      ]
+    },
+    {
+      "source": "official",
+      "identifier": "official/blockchain/evm",
+      "repo": "NousResearch/hermes-agent",
+      "path": "optional-skills/blockchain/evm",
+      "name": "evm",
+      "description": "Read-only EVM client: wallets, tokens, gas across 8 chains.",
+      "tags": [
+        "EVM",
+        "Ethereum",
+        "BNB",
+        "BSC",
+        "Base",
+        "Arbitrum",
+        "Polygon",
+        "Optimism",
+        "Avalanche",
+        "zkSync",
+        "Blockchain",
+        "Crypto",
+        "Web3",
+        "DeFi",
+        "NFT",
+        "ENS",
+        "Whale",
+        "Security"
+      ]
+    },
+    {
+      "source": "official",
+      "identifier": "official/blockchain/hyperliquid",
+      "repo": "NousResearch/hermes-agent",
+      "path": "optional-skills/blockchain/hyperliquid",
+      "name": "hyperliquid",
+      "description": "Hyperliquid market data, account history, trade review.",
+      "tags": [
+        "Hyperliquid",
+        "Blockchain",
+        "Crypto",
+        "Trading",
+        "Perpetuals",
+        "Spot",
+        "DeFi"
+      ]
+    },
+    {
+      "source": "official",
+      "identifier": "official/blockchain/solana",
+      "repo": "NousResearch/hermes-agent",
+      "path": "optional-skills/blockchain/solana",
+      "name": "solana",
+      "description": "Query Solana wallets, tokens, txs, and NFTs in USD.",
+      "tags": [
+        "Solana",
+        "Blockchain",
+        "Crypto",
+        "Web3",
+        "RPC",
+        "DeFi",
+        "NFT"
+      ]
+    },
+    {
+      "source": "official",
+      "identifier": "official/communication/one-three-one-rule",
+      "repo": "NousResearch/hermes-agent",
+      "path": "optional-skills/communication/one-three-one-rule",
+      "name": "one-three-one-rule",
+      "description": "1-3-1 decision briefs: problem, three options, one pick.",
+      "tags": [
+        "communication",
+        "decision-making",
+        "proposals",
+        "trade-offs"
+      ]
+    },
+    {
+      "source": "official",
+      "identifier": "official/creative/ai-presenter-video",
+      "repo": "NousResearch/hermes-agent",
+      "path": "optional-skills/creative/ai-presenter-video",
+      "name": "ai-presenter-video",
+      "description": "Make a verified AI presenter video from script + image.",
+      "tags": [
+        "video",
+        "presenter",
+        "avatar",
+        "lipsync",
+        "tts",
+        "captions",
+        "creative"
+      ]
+    },
+    {
+      "source": "official",
+      "identifier": "official/creative/anatomy",
+      "repo": "NousResearch/hermes-agent",
+      "path": "optional-skills/creative/anatomy",
+      "name": "anatomy",
+      "description": "Explain an idea as an interactive isometric machine figure.",
+      "tags": [
+        "isometric",
+        "svg",
+        "webgl",
+        "3d",
+        "diagram",
+        "explainer",
+        "illustration",
+        "docs",
+        "html",
+        "react"
+      ]
+    },
+    {
+      "source": "official",
+      "identifier": "official/creative/archify",
+      "repo": "tt-a1i/archify",
+      "path": "archify",
+      "name": "archify",
+      "description": "Validated interactive HTML diagrams, upstream-maintained.",
+      "tags": [
+        "diagram",
+        "architecture",
+        "workflow",
+        "sequence",
+        "dataflow",
+        "state-machine",
+        "mermaid",
+        "html",
+        "svg"
+      ]
+    },
+    {
+      "source": "official",
+      "identifier": "official/creative/ascii-art",
+      "repo": "NousResearch/hermes-agent",
+      "path": "optional-skills/creative/ascii-art",
+      "name": "ascii-art",
+      "description": "ASCII art: pyfiglet, cowsay, boxes, image-to-ascii.",
+      "tags": [
+        "ASCII",
+        "Art",
+        "Banners",
+        "Creative",
+        "Unicode",
+        "Text-Art",
+        "pyfiglet",
+        "figlet",
+        "cowsay",
+        "boxes"
+      ]
+    },
+    {
+      "source": "official",
+      "identifier": "official/creative/auteur",
+      "repo": "NousResearch/hermes-agent",
+      "path": "optional-skills/creative/auteur",
+      "name": "auteur",
+      "description": "Design and build cinematic, award-level web pages.",
+      "tags": [
+        "web-design",
+        "cinematic",
+        "scroll-animation",
+        "design-system",
+        "anti-slop",
+        "frontend"
+      ]
+    },
+    {
+      "source": "official",
+      "identifier": "official/creative/baoyu-article-illustrator",
+      "repo": "NousResearch/hermes-agent",
+      "path": "optional-skills/creative/baoyu-article-illustrator",
+      "name": "baoyu-article-illustrator",
+      "description": "Article illustrations: type × style × palette consistency.",
+      "tags": [
+        "article-illustration",
+        "creative",
+        "image-generation"
+      ]
+    },
+    {
+      "source": "official",
+      "identifier": "official/creative/baoyu-comic",
+      "repo": "NousResearch/hermes-agent",
+      "path": "optional-skills/creative/baoyu-comic",
+      "name": "baoyu-comic",
+      "description": "Knowledge comics (知识漫画): educational, biography, tutorial.",
+      "tags": [
+        "comic",
+        "knowledge-comic",
+        "creative",
+        "image-generation"
+      ]
+    },
+    {
+      "source": "official",
+      "identifier": "official/creative/brag-slim",
+      "repo": "latent-spaces/brag",
+      "path": "skills/brag-slim",
+      "name": "brag-slim",
+      "description": "Launch video from a project or URL, upstream-maintained.",
+      "tags": [
+        "video",
+        "launch-video",
+        "marketing",
+        "motion-graphics",
+        "share-copy"
+      ]
+    },
+    {
+      "source": "official",
+      "identifier": "official/creative/brag",
+      "repo": "latent-spaces/brag",
+      "path": "skills/brag",
+      "name": "brag",
+      "description": "Project launch video via Hyperframes, upstream-maintained.",
+      "tags": [
+        "video",
+        "launch-video",
+        "marketing",
+        "hyperframes",
+        "motion-graphics",
+        "share-copy"
+      ]
+    },
+    {
+      "source": "official",
+      "identifier": "official/creative/comfyui",
+      "repo": "NousResearch/hermes-agent",
+      "path": "optional-skills/creative/comfyui",
+      "name": "comfyui",
+      "description": "Generate images, video, and audio via diffusion workflows.",
+      "tags": [
+        "comfyui",
+        "image-generation",
+        "stable-diffusion",
+        "flux",
+        "sd3",
+        "wan-video",
+        "hunyuan-video",
+        "creative",
+        "generative-ai",
+        "video-generation"
+      ]
+    },
+    {
+      "source": "official",
+      "identifier": "official/creative/concept-diagrams",
+      "repo": "NousResearch/hermes-agent",
+      "path": "optional-skills/creative/concept-diagrams",
+      "name": "concept-diagrams",
+      "description": "Generate flat, minimal educational SVG visuals as HTML.",
+      "tags": [
+        "diagrams",
+        "svg",
+        "visualization",
+        "education",
+        "physics",
+        "chemistry",
+        "engineering"
+      ]
+    },
+    {
+      "source": "official",
+      "identifier": "official/creative/creative-ideation",
+      "repo": "NousResearch/hermes-agent",
+      "path": "optional-skills/creative/creative-ideation",
+      "name": "creative-ideation",
+      "description": "Generate ideas via named methods from creative practice.",
+      "tags": [
+        "Creative",
+        "Ideation",
+        "Brainstorming",
+        "Methods",
+        "Inspiration"
+      ]
+    },
+    {
+      "source": "official",
+      "identifier": "official/creative/design-md",
+      "repo": "NousResearch/hermes-agent",
+      "path": "optional-skills/creative/design-md",
+      "name": "design-md",
+      "description": "Author/validate/export Google's DESIGN.md token spec files.",
+      "tags": [
+        "design",
+        "design-system",
+        "tokens",
+        "ui",
+        "accessibility",
+        "wcag",
+        "tailwind",
+        "dtcg",
+        "google"
+      ]
+    },
+    {
+      "source": "official",
+      "identifier": "official/creative/draw-your-font",
+      "repo": "NousResearch/hermes-agent",
+      "path": "optional-skills/creative/draw-your-font",
+      "name": "draw-your-font",
+      "description": "Turn a handwriting photo into an installable TTF font.",
+      "tags": [
+        "font",
+        "handwriting",
+        "typography",
+        "ttf",
+        "woff",
+        "vision",
+        "creative"
+      ]
+    },
+    {
+      "source": "official",
+      "identifier": "official/creative/dream-loop",
+      "repo": "NousResearch/hermes-agent",
+      "path": "optional-skills/creative/dream-loop",
+      "name": "dream-loop",
+      "description": "Build stunning 3D scenes via a concept-art fidelity loop.",
+      "tags": [
+        "3d",
+        "games",
+        "webgl",
+        "threejs",
+        "image-generation",
+        "visual-fidelity",
+        "creative"
+      ]
+    },
+    {
+      "source": "official",
+      "identifier": "official/creative/excalidraw",
+      "repo": "NousResearch/hermes-agent",
+      "path": "optional-skills/creative/excalidraw",
+      "name": "excalidraw",
+      "description": "Hand-drawn Excalidraw JSON diagrams (arch, flow, seq).",
+      "tags": [
+        "Excalidraw",
+        "Diagrams",
+        "Flowcharts",
+        "Architecture",
+        "Visualization",
+        "JSON"
+      ]
+    },
+    {
+      "source": "official",
+      "identifier": "official/creative/heartmula",
+      "repo": "NousResearch/hermes-agent",
+      "path": "optional-skills/creative/heartmula",
+      "name": "heartmula",
+      "description": "HeartMuLa: Suno-like song generation from lyrics + tags.",
+      "tags": [
+        "music",
+        "audio",
+        "generation",
+        "ai",
+        "heartmula",
+        "heartcodec",
+        "lyrics",
+        "songs"
+      ]
+    },
+    {
+      "source": "official",
+      "identifier": "official/creative/hyperframes",
+      "repo": "NousResearch/hermes-agent",
+      "path": "optional-skills/creative/hyperframes",
+      "name": "hyperframes",
+      "description": "Render MP4/WebM videos from HTML compositions.",
+      "tags": [
+        "creative",
+        "video",
+        "animation",
+        "html",
+        "gsap",
+        "motion-graphics"
+      ]
+    },
+    {
+      "source": "official",
+      "identifier": "official/creative/impeccable",
+      "repo": "pbakaus/impeccable",
+      "path": ".hermes/skills/impeccable",
+      "name": "impeccable",
+      "description": "Frontend design guidance, upstream-maintained (impeccable).",
+      "tags": [
+        "design",
+        "frontend",
+        "ui",
+        "ux",
+        "web-design",
+        "anti-slop"
+      ]
+    },
+    {
+      "source": "official",
+      "identifier": "official/creative/ip-as-logo",
+      "repo": "NousResearch/hermes-agent",
+      "path": "optional-skills/creative/ip-as-logo",
+      "name": "ip-as-logo",
+      "description": "Design minimal cute IP mascot marks readable at 32px.",
+      "tags": [
+        "logo",
+        "mascot",
+        "branding",
+        "ip-character",
+        "image-generation",
+        "creative"
+      ]
+    },
+    {
+      "source": "official",
+      "identifier": "official/creative/kanban-video-orchestrator",
+      "repo": "NousResearch/hermes-agent",
+      "path": "optional-skills/creative/kanban-video-orchestrator",
+      "name": "kanban-video-orchestrator",
+      "description": "Plan and run multi-agent video production pipelines.",
+      "tags": [
+        "video",
+        "kanban",
+        "multi-agent",
+        "orchestration",
+        "production-pipeline"
+      ]
+    },
+    {
+      "source": "official",
+      "identifier": "official/creative/meme-generation",
+      "repo": "NousResearch/hermes-agent",
+      "path": "optional-skills/creative/meme-generation",
+      "name": "meme-generation",
+      "description": "Create meme PNGs from templates with Pillow text overlay.",
+      "tags": [
+        "creative",
+        "memes",
+        "humor",
+        "images"
+      ]
+    },
+    {
+      "source": "official",
+      "identifier": "official/creative/mono-color",
+      "repo": "NousResearch/hermes-agent",
+      "path": "optional-skills/creative/mono-color",
+      "name": "mono-color",
+      "description": "Generate one- or two-ink editorial print poster images.",
+      "tags": [
+        "design",
+        "poster",
+        "print",
+        "duotone",
+        "risograph",
+        "editorial",
+        "image-generation"
+      ]
+    },
+    {
+      "source": "official",
+      "identifier": "official/creative/pixel-art",
+      "repo": "NousResearch/hermes-agent",
+      "path": "optional-skills/creative/pixel-art",
+      "name": "pixel-art",
+      "description": "Pixel art w/ era palettes (NES, Game Boy, PICO-8).",
+      "tags": [
+        "creative",
+        "pixel-art",
+        "arcade",
+        "snes",
+        "nes",
+        "gameboy",
+        "retro",
+        "image",
+        "video"
+      ]
+    },
+    {
+      "source": "official",
+      "identifier": "official/creative/pretext",
+      "repo": "NousResearch/hermes-agent",
+      "path": "optional-skills/creative/pretext",
+      "name": "pretext",
+      "description": "Build creative browser demos with DOM-free text layout.",
+      "tags": [
+        "creative-coding",
+        "typography",
+        "pretext",
+        "ascii-art",
+        "canvas",
+        "generative",
+        "text-layout",
+        "kinetic-typography"
+      ]
+    },
+    {
+      "source": "official",
+      "identifier": "official/creative/simple-english",
+      "repo": "NousResearch/hermes-agent",
+      "path": "optional-skills/creative/simple-english",
+      "name": "simple-english",
+      "description": "Rewrite text to ASD-STE100 Simplified Technical English.",
+      "tags": [
+        "writing",
+        "documentation",
+        "ste",
+        "asd-ste100",
+        "technical-writing",
+        "editing",
+        "anti-ai-slop"
+      ]
+    },
+    {
+      "source": "official",
+      "identifier": "official/creative/sketch",
+      "repo": "NousResearch/hermes-agent",
+      "path": "optional-skills/creative/sketch",
+      "name": "sketch",
+      "description": "Throwaway HTML mockups: 2-3 design variants to compare.",
+      "tags": [
+        "sketch",
+        "mockup",
+        "design",
+        "ui",
+        "prototype",
+        "html",
+        "variants",
+        "exploration",
+        "wireframe",
+        "comparison"
+      ]
+    },
+    {
+      "source": "official",
+      "identifier": "official/creative/social-media-content-calendar",
+      "repo": "NousResearch/hermes-agent",
+      "path": "optional-skills/creative/social-media-content-calendar",
+      "name": "social-media-content-calendar",
+      "description": "Plan multi-platform social campaigns: briefs to posting.",
+      "tags": [
+        "Social-Media",
+        "Content-Calendar",
+        "Campaigns",
+        "Publishing"
+      ]
+    },
+    {
+      "source": "official",
+      "identifier": "official/creative/system-atlas",
+      "repo": "NousResearch/hermes-agent",
+      "path": "optional-skills/creative/system-atlas",
+      "name": "system-atlas",
+      "description": "Build explorable isometric architecture atlases as HTML.",
+      "tags": [
+        "architecture",
+        "diagrams",
+        "isometric",
+        "documentation"
+      ]
+    },
+    {
+      "source": "official",
+      "identifier": "official/creative/tldraw-offline",
+      "repo": "NousResearch/hermes-agent",
+      "path": "optional-skills/creative/tldraw-offline",
+      "name": "tldraw-offline",
+      "description": "Drive and script tldraw offline canvases with an agent.",
+      "tags": [
+        "tldraw",
+        "canvas",
+        "whiteboard",
+        "document-script",
+        "diagramming"
+      ]
+    },
+    {
+      "source": "official",
+      "identifier": "official/creative/unreal-mcp",
+      "repo": "NousResearch/hermes-agent",
+      "path": "optional-skills/creative/unreal-mcp",
+      "name": "unreal-mcp",
+      "description": "Automate Unreal Engine editor scenes, actors, and renders.",
+      "tags": [
+        "unreal",
+        "unreal-engine",
+        "ue5",
+        "3d",
+        "mcp",
+        "scenes",
+        "cinematics",
+        "lighting",
+        "gamedev"
+      ]
+    },
+    {
+      "source": "official",
+      "identifier": "official/data-science/jupyter-notebook",
+      "repo": "NousResearch/hermes-agent",
+      "path": "optional-skills/data-science/jupyter-notebook",
+      "name": "jupyter-notebook",
+      "description": "Iterative Python via live Jupyter kernel (hamelnb).",
+      "tags": [
+        "jupyter",
+        "notebook",
+        "repl",
+        "data-science",
+        "exploration",
+        "iterative"
+      ]
+    },
+    {
+      "source": "official",
+      "identifier": "official/devops/actual-setup",
+      "repo": "NousResearch/hermes-agent",
+      "path": "optional-skills/devops/actual-setup",
+      "name": "actual-setup",
+      "description": "Set up Actual Computer (actual.inc) inference in Hermes.",
+      "tags": [
+        "actual",
+        "actual-inc",
+        "provider",
+        "local-inference",
+        "relay",
+        "gguf",
+        "setup"
+      ]
+    },
+    {
+      "source": "official",
+      "identifier": "official/devops/docker-management",
+      "repo": "NousResearch/hermes-agent",
+      "path": "optional-skills/devops/docker-management",
+      "name": "docker-management",
+      "description": "Manage Docker containers, images, volumes, and Compose.",
+      "tags": [
+        "docker",
+        "containers",
+        "devops",
+        "infrastructure",
+        "compose",
+        "images",
+        "volumes",
+        "networks",
+        "debugging"
+      ]
+    },
+    {
+      "source": "official",
+      "identifier": "official/devops/hermes-s6-container-supervision",
+      "repo": "NousResearch/hermes-agent",
+      "path": "optional-skills/devops/hermes-s6-container-supervision",
+      "name": "hermes-s6-container-supervision",
+      "description": "Modify or debug s6 services in the Hermes Docker image.",
+      "tags": [
+        "docker",
+        "s6",
+        "supervision",
+        "gateway",
+        "profiles"
+      ]
+    },
+    {
+      "source": "official",
+      "identifier": "official/devops/inference-sh-cli",
+      "repo": "NousResearch/hermes-agent",
+      "path": "optional-skills/devops/inference-sh-cli",
+      "name": "inference-sh-cli",
+      "description": "Run 150+ AI apps (image, video, LLM) via inference.sh CLI.",
+      "tags": [
+        "AI",
+        "image-generation",
+        "video",
+        "LLM",
+        "search",
+        "inference",
+        "FLUX",
+        "Veo",
+        "Claude"
+      ]
+    },
+    {
+      "source": "official",
+      "identifier": "official/devops/pinggy-tunnel",
+      "repo": "NousResearch/hermes-agent",
+      "path": "optional-skills/devops/pinggy-tunnel",
+      "name": "pinggy-tunnel",
+      "description": "Zero-install localhost tunnels over SSH via Pinggy.",
+      "tags": [
+        "Pinggy",
+        "Tunnel",
+        "Networking",
+        "SSH",
+        "Webhook",
+        "Localhost"
+      ]
+    },
+    {
+      "source": "official",
+      "identifier": "official/devops/setup-wizard-generator",
+      "repo": "NousResearch/hermes-agent",
+      "path": "optional-skills/devops/setup-wizard-generator",
+      "name": "setup-wizard-generator",
+      "description": "Generate a bash wizard guiding a human through manual setup.",
+      "tags": [
+        "wizard",
+        "setup",
+        "onboarding",
+        "credentials",
+        "secrets",
+        "migration",
+        "bash",
+        "human-in-the-loop"
+      ]
+    },
+    {
+      "source": "official",
+      "identifier": "official/devops/watchers",
+      "repo": "NousResearch/hermes-agent",
+      "path": "optional-skills/devops/watchers",
+      "name": "watchers",
+      "description": "Poll RSS, JSON APIs, and GitHub with watermark dedup.",
+      "tags": [
+        "cron",
+        "polling",
+        "rss",
+        "github",
+        "http",
+        "automation",
+        "monitoring"
+      ]
+    },
+    {
+      "source": "official",
+      "identifier": "official/dogfood/adversarial-ux-test",
+      "repo": "NousResearch/hermes-agent",
+      "path": "optional-skills/dogfood/adversarial-ux-test",
+      "name": "adversarial-ux-test",
+      "description": "Roleplay a hostile user to find and triage UX pain points.",
+      "tags": [
+        "qa",
+        "ux",
+        "testing",
+        "adversarial",
+        "dogfood",
+        "personas",
+        "user-testing"
+      ]
+    },
+    {
+      "source": "official",
+      "identifier": "official/email/agentmail",
+      "repo": "NousResearch/hermes-agent",
+      "path": "optional-skills/email/agentmail",
+      "name": "agentmail",
+      "description": "Use when an agent needs AgentMail CLI email inboxes.",
+      "tags": [
+        "Email",
+        "CLI",
+        "AgentMail",
+        "Communication"
+      ]
+    },
+    {
+      "source": "official",
+      "identifier": "official/finance/3-statement-model",
+      "repo": "NousResearch/hermes-agent",
+      "path": "optional-skills/finance/3-statement-model",
+      "name": "3-statement-model",
+      "description": "Build integrated IS/BS/CF financial workbooks in Excel.",
+      "tags": [
+        "finance",
+        "three-statement",
+        "income-statement",
+        "balance-sheet",
+        "cash-flow",
+        "excel",
+        "openpyxl",
+        "modeling"
+      ]
+    },
+    {
+      "source": "official",
+      "identifier": "official/finance/comps-analysis",
+      "repo": "NousResearch/hermes-agent",
+      "path": "optional-skills/finance/comps-analysis",
+      "name": "comps-analysis",
+      "description": "Build comparable-company valuation workbooks in Excel.",
+      "tags": [
+        "finance",
+        "valuation",
+        "comps",
+        "excel",
+        "openpyxl",
+        "modeling",
+        "investment-banking"
+      ]
+    },
+    {
+      "source": "official",
+      "identifier": "official/finance/dcf-model",
+      "repo": "NousResearch/hermes-agent",
+      "path": "optional-skills/finance/dcf-model",
+      "name": "dcf-model",
+      "description": "Build discounted cash flow valuation workbooks in Excel.",
+      "tags": [
+        "finance",
+        "valuation",
+        "dcf",
+        "excel",
+        "openpyxl",
+        "modeling",
+        "investment-banking"
+      ]
+    },
+    {
+      "source": "official",
+      "identifier": "official/finance/excel-author",
+      "repo": "NousResearch/hermes-agent",
+      "path": "optional-skills/finance/excel-author",
+      "name": "excel-author",
+      "description": "Build auditable financial workbooks headless via openpyxl.",
+      "tags": [
+        "excel",
+        "openpyxl",
+        "finance",
+        "spreadsheet",
+        "modeling"
+      ]
+    },
+    {
+      "source": "official",
+      "identifier": "official/finance/lbo-model",
+      "repo": "NousResearch/hermes-agent",
+      "path": "optional-skills/finance/lbo-model",
+      "name": "lbo-model",
+      "description": "Build leveraged buyout workbooks with IRR/MOIC in Excel.",
+      "tags": [
+        "finance",
+        "valuation",
+        "lbo",
+        "private-equity",
+        "excel",
+        "openpyxl",
+        "modeling"
+      ]
+    },
+    {
+      "source": "official",
+      "identifier": "official/finance/merger-model",
+      "repo": "NousResearch/hermes-agent",
+      "path": "optional-skills/finance/merger-model",
+      "name": "merger-model",
+      "description": "Build M&A accretion/dilution workbooks in Excel.",
+      "tags": [
+        "finance",
+        "m-and-a",
+        "merger",
+        "accretion-dilution",
+        "excel",
+        "openpyxl",
+        "modeling",
+        "investment-banking"
+      ]
+    },
+    {
+      "source": "official",
+      "identifier": "official/finance/polymarket",
+      "repo": "NousResearch/hermes-agent",
+      "path": "optional-skills/finance/polymarket",
+      "name": "polymarket",
+      "description": "Query Polymarket: markets, prices, orderbooks, history.",
+      "tags": [
+        "polymarket",
+        "prediction-markets",
+        "market-data",
+        "trading"
+      ]
+    },
+    {
+      "source": "official",
+      "identifier": "official/finance/pptx-author",
+      "repo": "NousResearch/hermes-agent",
+      "path": "optional-skills/finance/pptx-author",
+      "name": "pptx-author",
+      "description": "Build PowerPoint decks headless with python-pptx.",
+      "tags": [
+        "powerpoint",
+        "pptx",
+        "python-pptx",
+        "presentation",
+        "finance"
+      ]
+    },
+    {
+      "source": "official",
+      "identifier": "official/finance/stocks",
+      "repo": "NousResearch/hermes-agent",
+      "path": "optional-skills/finance/stocks",
+      "name": "stocks",
+      "description": "Stock quotes, history, search, compare, crypto via Yahoo.",
+      "tags": [
+        "Stocks",
+        "Finance",
+        "Market",
+        "Crypto",
+        "Investing"
+      ]
+    },
+    {
+      "source": "official",
+      "identifier": "official/gaming/minecraft-modpack-server",
+      "repo": "NousResearch/hermes-agent",
+      "path": "optional-skills/gaming/minecraft-modpack-server",
+      "name": "minecraft-modpack-server",
+      "description": "Host modded Minecraft servers (CurseForge, Modrinth).",
+      "tags": [
+        "minecraft",
+        "gaming",
+        "server",
+        "neoforge",
+        "forge",
+        "modpack"
+      ]
+    },
+    {
+      "source": "official",
+      "identifier": "official/gaming/pokemon-player",
+      "repo": "NousResearch/hermes-agent",
+      "path": "optional-skills/gaming/pokemon-player",
+      "name": "pokemon-player",
+      "description": "Play Pokemon via headless emulator + RAM reads.",
+      "tags": [
+        "gaming",
+        "pokemon",
+        "emulator",
+        "pyboy",
+        "gameplay",
+        "gameboy"
+      ]
+    },
+    {
+      "source": "official",
+      "identifier": "official/health/fitness-nutrition",
+      "repo": "NousResearch/hermes-agent",
+      "path": "optional-skills/health/fitness-nutrition",
+      "name": "fitness-nutrition",
+      "description": "Workout planning, macros, and body metrics via wger/USDA.",
+      "tags": [
+        "health",
+        "fitness",
+        "nutrition",
+        "gym",
+        "workout",
+        "diet",
+        "exercise"
+      ]
+    },
+    {
+      "source": "official",
+      "identifier": "official/health/neuroskill-bci",
+      "repo": "NousResearch/hermes-agent",
+      "path": "optional-skills/health/neuroskill-bci",
+      "name": "neuroskill-bci",
+      "description": "Use live BCI cognitive and mood state from NeuroSkill.",
+      "tags": [
+        "BCI",
+        "neurofeedback",
+        "health",
+        "focus",
+        "EEG",
+        "cognitive-state",
+        "biometrics",
+        "neuroskill"
+      ]
+    },
+    {
+      "source": "official",
+      "identifier": "official/mcp/fastmcp",
+      "repo": "NousResearch/hermes-agent",
+      "path": "optional-skills/mcp/fastmcp",
+      "name": "fastmcp",
+      "description": "Build, test, and deploy Python MCP servers.",
+      "tags": [
+        "MCP",
+        "FastMCP",
+        "Python",
+        "Tools",
+        "Resources",
+        "Prompts",
+        "Deployment"
+      ]
+    },
+    {
+      "source": "official",
+      "identifier": "official/mcp/mcp-oauth-remote-gateway",
+      "repo": "NousResearch/hermes-agent",
+      "path": "optional-skills/mcp/mcp-oauth-remote-gateway",
+      "name": "mcp-oauth-remote-gateway",
+      "description": "Manual OAuth for remote MCP servers on headless gateways.",
+      "tags": [
+        "MCP",
+        "OAuth",
+        "PKCE",
+        "Remote-Deployment"
+      ]
+    },
+    {
+      "source": "official",
+      "identifier": "official/mcp/mcporter",
+      "repo": "NousResearch/hermes-agent",
+      "path": "optional-skills/mcp/mcporter",
+      "name": "mcporter",
+      "description": "List, auth, and call MCP servers/tools from the terminal.",
+      "tags": [
+        "MCP",
+        "Tools",
+        "API",
+        "Integrations",
+        "Interop"
+      ]
+    },
+    {
+      "source": "official",
+      "identifier": "official/media/gif-search",
+      "repo": "NousResearch/hermes-agent",
+      "path": "optional-skills/media/gif-search",
+      "name": "gif-search",
+      "description": "Search/download GIFs from Tenor via curl + jq.",
+      "tags": [
+        "GIF",
+        "Media",
+        "Search",
+        "Tenor",
+        "API"
+      ]
+    },
+    {
+      "source": "official",
+      "identifier": "official/media/songsee",
+      "repo": "NousResearch/hermes-agent",
+      "path": "optional-skills/media/songsee",
+      "name": "songsee",
+      "description": "Audio spectrograms/features (mel, chroma, MFCC) via CLI.",
+      "tags": [
+        "Audio",
+        "Visualization",
+        "Spectrogram",
+        "Music",
+        "Analysis"
+      ]
+    },
+    {
+      "source": "official",
+      "identifier": "official/mlops/accelerate",
+      "repo": "NousResearch/hermes-agent",
+      "path": "optional-skills/mlops/accelerate",
+      "name": "accelerate",
+      "description": "Run PyTorch training across GPUs with minimal changes.",
+      "tags": [
+        "Distributed Training",
+        "HuggingFace",
+        "Accelerate",
+        "DeepSpeed",
+        "FSDP",
+        "Mixed Precision",
+        "PyTorch",
+        "DDP",
+        "Unified API",
+        "Simple"
+      ]
+    },
+    {
+      "source": "official",
+      "identifier": "official/mlops/chroma",
+      "repo": "NousResearch/hermes-agent",
+      "path": "optional-skills/mlops/chroma",
+      "name": "chroma",
+      "description": "Embedding database for RAG and semantic search.",
+      "tags": [
+        "RAG",
+        "Chroma",
+        "Vector Database",
+        "Embeddings",
+        "Semantic Search",
+        "Open Source",
+        "Self-Hosted",
+        "Document Retrieval",
+        "Metadata Filtering"
+      ]
+    },
+    {
+      "source": "official",
+      "identifier": "official/mlops/evaluation/evaluating-llms-harness",
+      "repo": "NousResearch/hermes-agent",
+      "path": "optional-skills/mlops/evaluation/evaluating-llms-harness",
+      "name": "evaluating-llms-harness",
+      "description": "lm-eval-harness: benchmark LLMs (MMLU, GSM8K, etc.).",
+      "tags": [
+        "Evaluation",
+        "LM Evaluation Harness",
+        "Benchmarking",
+        "MMLU",
+        "HumanEval",
+        "GSM8K",
+        "EleutherAI",
+        "Model Quality",
+        "Academic Benchmarks",
+        "Industry Standard"
+      ]
+    },
+    {
+      "source": "official",
+      "identifier": "official/mlops/faiss",
+      "repo": "NousResearch/hermes-agent",
+      "path": "optional-skills/mlops/faiss",
+      "name": "faiss",
+      "description": "Fast vector similarity search at billion scale.",
+      "tags": [
+        "RAG",
+        "FAISS",
+        "Similarity Search",
+        "Vector Search",
+        "Facebook AI",
+        "GPU Acceleration",
+        "Billion-Scale",
+        "K-NN",
+        "HNSW",
+        "High Performance",
+        "Large Scale"
+      ]
+    },
+    {
+      "source": "official",
+      "identifier": "official/mlops/flash-attention",
+      "repo": "NousResearch/hermes-agent",
+      "path": "optional-skills/mlops/flash-attention",
+      "name": "flash-attention",
+      "description": "Speed up long-sequence transformer training and inference.",
+      "tags": [
+        "Optimization",
+        "Flash Attention",
+        "Attention Optimization",
+        "Memory Efficiency",
+        "Speed Optimization",
+        "Long Context",
+        "PyTorch",
+        "SDPA",
+        "H100",
+        "FP8",
+        "Transformers"
+      ]
+    },
+    {
+      "source": "official",
+      "identifier": "official/mlops/inference/llama-cpp",
+      "repo": "NousResearch/hermes-agent",
+      "path": "optional-skills/mlops/inference/llama-cpp",
+      "name": "llama-cpp",
+      "description": "llama.cpp local GGUF inference + HF Hub model discovery.",
+      "tags": [
+        "llama.cpp",
+        "GGUF",
+        "Quantization",
+        "Hugging Face Hub",
+        "CPU Inference",
+        "Apple Silicon",
+        "Edge Deployment",
+        "AMD GPUs",
+        "Intel GPUs",
+        "NVIDIA",
+        "URL-first"
+      ]
+    },
+    {
+      "source": "official",
+      "identifier": "official/mlops/inference/serving-llms-vllm",
+      "repo": "NousResearch/hermes-agent",
+      "path": "optional-skills/mlops/inference/serving-llms-vllm",
+      "name": "serving-llms-vllm",
+      "description": "vLLM: high-throughput LLM serving, OpenAI API, quantization.",
+      "tags": [
+        "vLLM",
+        "Inference Serving",
+        "PagedAttention",
+        "Continuous Batching",
+        "High Throughput",
+        "Production",
+        "OpenAI API",
+        "Quantization",
+        "Tensor Parallelism"
+      ]
+    },
+    {
+      "source": "official",
+      "identifier": "official/mlops/lambda-labs",
+      "repo": "NousResearch/hermes-agent",
+      "path": "optional-skills/mlops/lambda-labs",
+      "name": "lambda-labs",
+      "description": "On-demand GPU cloud instances for ML training.",
+      "tags": [
+        "Infrastructure",
+        "GPU Cloud",
+        "Training",
+        "Inference",
+        "Lambda Labs"
+      ]
+    },
+    {
+      "source": "official",
+      "identifier": "official/mlops/modal",
+      "repo": "NousResearch/hermes-agent",
+      "path": "optional-skills/mlops/modal",
+      "name": "modal",
+      "description": "Serverless GPU cloud for ML jobs and model APIs.",
+      "tags": [
+        "Infrastructure",
+        "Serverless",
+        "GPU",
+        "Cloud",
+        "Deployment",
+        "Modal"
+      ]
+    },
+    {
+      "source": "official",
+      "identifier": "official/mlops/models/segment-anything-model",
+      "repo": "NousResearch/hermes-agent",
+      "path": "optional-skills/mlops/models/segment-anything-model",
+      "name": "segment-anything-model",
+      "description": "SAM: zero-shot image segmentation via points, boxes, masks.",
+      "tags": [
+        "Multimodal",
+        "Image Segmentation",
+        "Computer Vision",
+        "SAM",
+        "Zero-Shot"
+      ]
+    },
+    {
+      "source": "official",
+      "identifier": "official/mlops/nemo-curator",
+      "repo": "NousResearch/hermes-agent",
+      "path": "optional-skills/mlops/nemo-curator",
+      "name": "nemo-curator",
+      "description": "Curate LLM training data: dedupe, filter, PII redaction.",
+      "tags": [
+        "Data Processing",
+        "NeMo Curator",
+        "Data Curation",
+        "GPU Acceleration",
+        "Deduplication",
+        "Quality Filtering",
+        "NVIDIA",
+        "RAPIDS",
+        "PII Redaction",
+        "Multimodal",
+        "LLM Training Data"
+      ]
+    },
+    {
+      "source": "official",
+      "identifier": "official/mlops/obliteratus",
+      "repo": "NousResearch/hermes-agent",
+      "path": "optional-skills/mlops/obliteratus",
+      "name": "obliteratus",
+      "description": "OBLITERATUS: abliterate LLM refusals (diff-in-means).",
+      "tags": [
+        "Abliteration",
+        "Uncensoring",
+        "Refusal-Removal",
+        "LLM",
+        "Weight-Projection",
+        "SVD",
+        "Mechanistic-Interpretability",
+        "HuggingFace",
+        "Model-Surgery"
+      ]
+    },
+    {
+      "source": "official",
+      "identifier": "official/mlops/peft",
+      "repo": "NousResearch/hermes-agent",
+      "path": "optional-skills/mlops/peft",
+      "name": "peft",
+      "description": "Fine-tune large LLMs with LoRA on limited GPU memory.",
+      "tags": [
+        "Fine-Tuning",
+        "PEFT",
+        "LoRA",
+        "QLoRA",
+        "Parameter-Efficient",
+        "Adapters",
+        "Low-Rank",
+        "Memory Optimization",
+        "Multi-Adapter"
+      ]
+    },
+    {
+      "source": "official",
+      "identifier": "official/mlops/pytorch-fsdp",
+      "repo": "NousResearch/hermes-agent",
+      "path": "optional-skills/mlops/pytorch-fsdp",
+      "name": "pytorch-fsdp",
+      "description": "Fully sharded data-parallel training for large models.",
+      "tags": [
+        "Distributed Training",
+        "PyTorch",
+        "FSDP",
+        "Data Parallel",
+        "Sharding",
+        "Mixed Precision",
+        "CPU Offloading",
+        "FSDP2",
+        "Large-Scale Training"
+      ]
+    },
+    {
+      "source": "official",
+      "identifier": "official/mlops/pytorch-lightning",
+      "repo": "NousResearch/hermes-agent",
+      "path": "optional-skills/mlops/pytorch-lightning",
+      "name": "pytorch-lightning",
+      "description": "Clean training loops with built-in distributed support.",
+      "tags": [
+        "PyTorch Lightning",
+        "Training Framework",
+        "Distributed Training",
+        "DDP",
+        "FSDP",
+        "DeepSpeed",
+        "High-Level API",
+        "Callbacks",
+        "Best Practices",
+        "Scalable"
+      ]
+    },
+    {
+      "source": "official",
+      "identifier": "official/mlops/research/dspy",
+      "repo": "NousResearch/hermes-agent",
+      "path": "optional-skills/mlops/research/dspy",
+      "name": "dspy",
+      "description": "DSPy: declarative LM programs, auto-optimize prompts, RAG.",
+      "tags": [
+        "Prompt Engineering",
+        "DSPy",
+        "Declarative Programming",
+        "RAG",
+        "Agents",
+        "Prompt Optimization",
+        "LM Programming",
+        "Stanford NLP",
+        "Automatic Optimization",
+        "Modular AI"
+      ]
+    },
+    {
+      "source": "official",
+      "identifier": "official/mlops/saelens",
+      "repo": "NousResearch/hermes-agent",
+      "path": "optional-skills/mlops/saelens",
+      "name": "saelens",
+      "description": "Train sparse autoencoders to interpret model features.",
+      "tags": [
+        "Sparse Autoencoders",
+        "SAE",
+        "Mechanistic Interpretability",
+        "Feature Discovery",
+        "Superposition"
+      ]
+    },
+    {
+      "source": "official",
+      "identifier": "official/mlops/simpo",
+      "repo": "NousResearch/hermes-agent",
+      "path": "optional-skills/mlops/simpo",
+      "name": "simpo",
+      "description": "Reference-free preference alignment, simpler than DPO.",
+      "tags": [
+        "Post-Training",
+        "SimPO",
+        "Preference Optimization",
+        "Alignment",
+        "DPO Alternative",
+        "Reference-Free",
+        "LLM Alignment",
+        "Efficient Training"
+      ]
+    },
+    {
+      "source": "official",
+      "identifier": "official/mlops/slime",
+      "repo": "NousResearch/hermes-agent",
+      "path": "optional-skills/mlops/slime",
+      "name": "slime",
+      "description": "RL post-training for LLMs with Megatron and SGLang.",
+      "tags": [
+        "Reinforcement Learning",
+        "Megatron-LM",
+        "SGLang",
+        "GRPO",
+        "Post-Training",
+        "GLM"
+      ]
+    },
+    {
+      "source": "official",
+      "identifier": "official/mlops/tensorrt-llm",
+      "repo": "NousResearch/hermes-agent",
+      "path": "optional-skills/mlops/tensorrt-llm",
+      "name": "tensorrt-llm",
+      "description": "High-throughput LLM inference on NVIDIA GPUs.",
+      "tags": [
+        "Inference Serving",
+        "TensorRT-LLM",
+        "NVIDIA",
+        "Inference Optimization",
+        "High Throughput",
+        "Low Latency",
+        "Production",
+        "FP8",
+        "INT4",
+        "In-Flight Batching",
+        "Multi-GPU"
+      ]
+    },
+    {
+      "source": "official",
+      "identifier": "official/mlops/torchtitan",
+      "repo": "NousResearch/hermes-agent",
+      "path": "optional-skills/mlops/torchtitan",
+      "name": "torchtitan",
+      "description": "Pretrain LLMs at scale with PyTorch 4D parallelism.",
+      "tags": [
+        "Model Architecture",
+        "Distributed Training",
+        "TorchTitan",
+        "FSDP2",
+        "Tensor Parallel",
+        "Pipeline Parallel",
+        "Context Parallel",
+        "Float8",
+        "Llama",
+        "Pretraining"
+      ]
+    },
+    {
+      "source": "official",
+      "identifier": "official/mlops/training/axolotl",
+      "repo": "NousResearch/hermes-agent",
+      "path": "optional-skills/mlops/training/axolotl",
+      "name": "axolotl",
+      "description": "Axolotl: YAML LLM fine-tuning (LoRA, DPO, GRPO).",
+      "tags": [
+        "Fine-Tuning",
+        "Axolotl",
+        "LLM",
+        "LoRA",
+        "QLoRA",
+        "DPO",
+        "KTO",
+        "ORPO",
+        "GRPO",
+        "YAML",
+        "HuggingFace",
+        "DeepSpeed",
+        "Multimodal"
+      ]
+    },
+    {
+      "source": "official",
+      "identifier": "official/mlops/training/unsloth",
+      "repo": "NousResearch/hermes-agent",
+      "path": "optional-skills/mlops/training/unsloth",
+      "name": "unsloth",
+      "description": "Unsloth: 2-5x faster LoRA/QLoRA fine-tuning, less VRAM.",
+      "tags": [
+        "Fine-Tuning",
+        "Unsloth",
+        "Fast Training",
+        "LoRA",
+        "QLoRA",
+        "Memory-Efficient",
+        "Optimization",
+        "Llama",
+        "Mistral",
+        "Gemma",
+        "Qwen"
+      ]
+    },
+    {
+      "source": "official",
+      "identifier": "official/payments/stripe-link-cli",
+      "repo": "NousResearch/hermes-agent",
+      "path": "optional-skills/payments/stripe-link-cli",
+      "name": "stripe-link-cli",
+      "description": "Agent payments via Stripe Link — cards, SPT, approvals.",
+      "tags": [
+        "Payments",
+        "Stripe",
+        "Link",
+        "Checkout",
+        "MPP"
+      ]
+    },
+    {
+      "source": "official",
+      "identifier": "official/payments/stripe-projects",
+      "repo": "NousResearch/hermes-agent",
+      "path": "optional-skills/payments/stripe-projects",
+      "name": "stripe-projects",
+      "description": "Provision SaaS services + sync creds via Stripe Projects.",
+      "tags": [
+        "Payments",
+        "Stripe",
+        "Projects",
+        "Provisioning",
+        "Infrastructure"
+      ]
+    },
+    {
+      "source": "official",
+      "identifier": "official/productivity/box",
+      "repo": "NousResearch/hermes-agent",
+      "path": "optional-skills/productivity/box",
+      "name": "box",
+      "description": "Box manages cloud files, sharing, search, and metadata.",
+      "tags": [
+        "Box",
+        "Productivity",
+        "Cloud Storage",
+        "Collaboration",
+        "Metadata",
+        "Content Extraction",
+        "CLI",
+        "SDK"
+      ]
+    },
+    {
+      "source": "official",
+      "identifier": "official/productivity/canvas",
+      "repo": "NousResearch/hermes-agent",
+      "path": "optional-skills/productivity/canvas",
+      "name": "canvas",
+      "description": "Fetch Canvas LMS courses and assignments via API token.",
+      "tags": [
+        "Canvas",
+        "LMS",
+        "Education",
+        "Courses",
+        "Assignments"
+      ]
+    },
+    {
+      "source": "official",
+      "identifier": "official/productivity/decision-questionnaire",
+      "repo": "NousResearch/hermes-agent",
+      "path": "optional-skills/productivity/decision-questionnaire",
+      "name": "decision-questionnaire",
+      "description": "Turn an unanswerable decision into a questionnaire doc.",
+      "tags": [
+        "questionnaire",
+        "decision",
+        "async",
+        "stakeholder",
+        "discovery",
+        "communication"
+      ]
+    },
+    {
+      "source": "official",
+      "identifier": "official/productivity/google-workspace",
+      "repo": "NousResearch/hermes-agent",
+      "path": "optional-skills/productivity/google-workspace",
+      "name": "google-workspace",
+      "description": "Gmail, Calendar, Drive, Docs, Sheets via gws CLI or Python.",
+      "tags": [
+        "Google",
+        "Gmail",
+        "Calendar",
+        "Drive",
+        "Sheets",
+        "Docs",
+        "Contacts",
+        "Email",
+        "OAuth"
+      ]
+    },
+    {
+      "source": "official",
+      "identifier": "official/productivity/here-now",
+      "repo": "NousResearch/hermes-agent",
+      "path": "optional-skills/productivity/here-now",
+      "name": "here-now",
+      "description": "Publish sites to {slug}.here.now and store files in Drives.",
+      "tags": [
+        "here.now",
+        "herenow",
+        "publish",
+        "deploy",
+        "hosting",
+        "static-site",
+        "web",
+        "share",
+        "URL",
+        "drive",
+        "storage"
+      ]
+    },
+    {
+      "source": "official",
+      "identifier": "official/productivity/live-dashboard",
+      "repo": "NousResearch/hermes-agent",
+      "path": "optional-skills/productivity/live-dashboard",
+      "name": "live-dashboard",
+      "description": "Build self-updating dashboards from live sources.",
+      "tags": [
+        "dashboards",
+        "monitoring",
+        "status",
+        "automation",
+        "reporting"
+      ]
+    },
+    {
+      "source": "official",
+      "identifier": "official/productivity/memento-flashcards",
+      "repo": "NousResearch/hermes-agent",
+      "path": "optional-skills/productivity/memento-flashcards",
+      "name": "memento-flashcards",
+      "description": "Spaced-repetition flashcards: create, review, quiz, export.",
+      "tags": [
+        "Education",
+        "Flashcards",
+        "Spaced Repetition",
+        "Learning",
+        "Quiz",
+        "YouTube"
+      ]
+    },
+    {
+      "source": "official",
+      "identifier": "official/productivity/property-listings",
+      "repo": "NousResearch/hermes-agent",
+      "path": "optional-skills/productivity/property-listings",
+      "name": "property-listings",
+      "description": "Present property and rental listings as desktop cards.",
+      "tags": [
+        "property",
+        "rental",
+        "real-estate",
+        "listings",
+        "desktop",
+        "cards"
+      ]
+    },
+    {
+      "source": "official",
+      "identifier": "official/productivity/shop",
+      "repo": "NousResearch/hermes-agent",
+      "path": "optional-skills/productivity/shop",
+      "name": "shop",
+      "description": "Shop catalog search, checkout, order tracking, returns.",
+      "tags": [
+        "Shopping",
+        "E-commerce",
+        "Shop",
+        "Products",
+        "Orders",
+        "Returns",
+        "Checkout",
+        "Reorder"
+      ]
+    },
+    {
+      "source": "official",
+      "identifier": "official/productivity/siyuan",
+      "repo": "NousResearch/hermes-agent",
+      "path": "optional-skills/productivity/siyuan",
+      "name": "siyuan",
+      "description": "Query and edit a SiYuan knowledge base via its API.",
+      "tags": [
+        "SiYuan",
+        "Notes",
+        "Knowledge Base",
+        "PKM",
+        "API"
+      ]
+    },
+    {
+      "source": "official",
+      "identifier": "official/productivity/telephony",
+      "repo": "NousResearch/hermes-agent",
+      "path": "optional-skills/productivity/telephony",
+      "name": "telephony",
+      "description": "Provision Twilio numbers, SMS/MMS, and AI outbound calls.",
+      "tags": [
+        "telephony",
+        "phone",
+        "sms",
+        "mms",
+        "voice",
+        "twilio",
+        "bland.ai",
+        "vapi",
+        "calling",
+        "texting"
+      ]
+    },
+    {
+      "source": "official",
+      "identifier": "official/research/bioinformatics",
+      "repo": "NousResearch/hermes-agent",
+      "path": "optional-skills/research/bioinformatics",
+      "name": "bioinformatics",
+      "description": "Gateway to 400+ genomics and computational biology skills.",
+      "tags": [
+        "bioinformatics",
+        "genomics",
+        "sequencing",
+        "biology",
+        "research",
+        "science"
+      ]
+    },
+    {
+      "source": "official",
+      "identifier": "official/research/blogwatcher",
+      "repo": "NousResearch/hermes-agent",
+      "path": "optional-skills/research/blogwatcher",
+      "name": "blogwatcher",
+      "description": "Monitor blogs and RSS/Atom feeds via blogwatcher-cli tool.",
+      "tags": [
+        "RSS",
+        "Blogs",
+        "Feed-Reader",
+        "Monitoring"
+      ]
+    },
+    {
+      "source": "official",
+      "identifier": "official/research/darwinian-evolver",
+      "repo": "NousResearch/hermes-agent",
+      "path": "optional-skills/research/darwinian-evolver",
+      "name": "darwinian-evolver",
+      "description": "Evolve prompts/regex/SQL/code with Imbue's evolution loop.",
+      "tags": [
+        "evolution",
+        "optimization",
+        "prompt-engineering",
+        "research"
+      ]
+    },
+    {
+      "source": "official",
+      "identifier": "official/research/domain-intel",
+      "repo": "NousResearch/hermes-agent",
+      "path": "optional-skills/research/domain-intel",
+      "name": "domain-intel",
+      "description": "Passive recon of subdomains, SSL certs, WHOIS, and DNS.",
+      "tags": [
+        "Domains",
+        "OSINT",
+        "DNS",
+        "Research"
+      ]
+    },
+    {
+      "source": "official",
+      "identifier": "official/research/drug-discovery",
+      "repo": "NousResearch/hermes-agent",
+      "path": "optional-skills/research/drug-discovery",
+      "name": "drug-discovery",
+      "description": "Drug discovery: ChEMBL search, drug-likeness, interactions.",
+      "tags": [
+        "science",
+        "chemistry",
+        "pharmacology",
+        "research",
+        "health"
+      ]
+    },
+    {
+      "source": "official",
+      "identifier": "official/research/gitnexus-explorer",
+      "repo": "NousResearch/hermes-agent",
+      "path": "optional-skills/research/gitnexus-explorer",
+      "name": "gitnexus-explorer",
+      "description": "Serve an interactive codebase knowledge graph web UI.",
+      "tags": [
+        "gitnexus",
+        "code-intelligence",
+        "knowledge-graph",
+        "visualization"
+      ]
+    },
+    {
+      "source": "official",
+      "identifier": "official/research/llm-wiki",
+      "repo": "NousResearch/hermes-agent",
+      "path": "optional-skills/research/llm-wiki",
+      "name": "llm-wiki",
+      "description": "Karpathy's LLM Wiki: build/query interlinked markdown KB.",
+      "tags": [
+        "wiki",
+        "knowledge-base",
+        "research",
+        "notes",
+        "markdown",
+        "rag-alternative"
+      ]
+    },
+    {
+      "source": "official",
+      "identifier": "official/research/osint-investigation",
+      "repo": "NousResearch/hermes-agent",
+      "path": "optional-skills/research/osint-investigation",
+      "name": "osint-investigation",
+      "description": "Follow the money via public records and sanctions data.",
+      "tags": [
+        "osint",
+        "investigation",
+        "public-records",
+        "sec",
+        "sanctions",
+        "corporate-registry",
+        "property",
+        "courts",
+        "due-diligence",
+        "journalism"
+      ]
+    },
+    {
+      "source": "official",
+      "identifier": "official/research/parallel-cli",
+      "repo": "NousResearch/hermes-agent",
+      "path": "optional-skills/research/parallel-cli",
+      "name": "parallel-cli",
+      "description": "Agent-native web search, deep research, and enrichment.",
+      "tags": [
+        "Research",
+        "Web",
+        "Search",
+        "Deep-Research",
+        "Enrichment",
+        "CLI"
+      ]
+    },
+    {
+      "source": "official",
+      "identifier": "official/research/qmd",
+      "repo": "NousResearch/hermes-agent",
+      "path": "optional-skills/research/qmd",
+      "name": "qmd",
+      "description": "Hybrid local search over notes, docs, and transcripts.",
+      "tags": [
+        "Search",
+        "Knowledge-Base",
+        "RAG",
+        "Notes",
+        "MCP",
+        "Local-AI"
+      ]
+    },
+    {
+      "source": "official",
+      "identifier": "official/research/research-paper-writing",
+      "repo": "NousResearch/hermes-agent",
+      "path": "optional-skills/research/research-paper-writing",
+      "name": "research-paper-writing",
+      "description": "Write ML papers for NeurIPS/ICML/ICLR: design→submit.",
+      "tags": [
+        "Research",
+        "Paper Writing",
+        "Experiments",
+        "ML",
+        "AI",
+        "NeurIPS",
+        "ICML",
+        "ICLR",
+        "ACL",
+        "AAAI",
+        "COLM",
+        "LaTeX",
+        "Citations",
+        "Statistical Analysis"
+      ]
+    },
+    {
+      "source": "official",
+      "identifier": "official/research/rss-feeds",
+      "repo": "NousResearch/hermes-agent",
+      "path": "optional-skills/research/rss-feeds",
+      "name": "rss-feeds",
+      "description": "Read RSS, Atom, JSON feeds; discover feeds behind a page.",
+      "tags": [
+        "RSS",
+        "Atom",
+        "Feeds",
+        "Monitoring",
+        "Research",
+        "Blogs",
+        "Releases"
+      ]
+    },
+    {
+      "source": "official",
+      "identifier": "official/research/scrapling",
+      "repo": "NousResearch/hermes-agent",
+      "path": "optional-skills/research/scrapling",
+      "name": "scrapling",
+      "description": "Scrape sites with stealth browsing and Cloudflare bypass.",
+      "tags": [
+        "Web Scraping",
+        "Browser",
+        "Cloudflare",
+        "Stealth",
+        "Crawling",
+        "Spider"
+      ]
+    },
+    {
+      "source": "official",
+      "identifier": "official/security/1password",
+      "repo": "NousResearch/hermes-agent",
+      "path": "optional-skills/security/1password",
+      "name": "1password",
+      "description": "Set up op CLI, sign in, and read or inject secrets.",
+      "tags": [
+        "security",
+        "secrets",
+        "1password",
+        "op",
+        "cli"
+      ]
+    },
+    {
+      "source": "official",
+      "identifier": "official/security/godmode",
+      "repo": "NousResearch/hermes-agent",
+      "path": "optional-skills/security/godmode",
+      "name": "godmode",
+      "description": "Jailbreak LLMs: Parseltongue, GODMODE, ULTRAPLINIAN.",
+      "tags": [
+        "jailbreak",
+        "red-teaming",
+        "G0DM0D3",
+        "Parseltongue",
+        "GODMODE",
+        "uncensoring",
+        "safety-bypass",
+        "prompt-engineering",
+        "L1B3RT4S"
+      ]
+    },
+    {
+      "source": "official",
+      "identifier": "official/security/oss-forensics",
+      "repo": "NousResearch/hermes-agent",
+      "path": "optional-skills/security/oss-forensics",
+      "name": "oss-forensics",
+      "description": "GitHub supply-chain forensics: recovery, IOCs, reporting.",
+      "tags": [
+        "Security",
+        "Forensics",
+        "GitHub",
+        "Supply-Chain"
+      ]
+    },
+    {
+      "source": "official",
+      "identifier": "official/security/sherlock",
+      "repo": "NousResearch/hermes-agent",
+      "path": "optional-skills/security/sherlock",
+      "name": "sherlock",
+      "description": "Find accounts for a username across 400+ platforms.",
+      "tags": [
+        "osint",
+        "security",
+        "username",
+        "social-media",
+        "reconnaissance"
+      ]
+    },
+    {
+      "source": "official",
+      "identifier": "official/security/unbroker",
+      "repo": "NousResearch/hermes-agent",
+      "path": "optional-skills/security/unbroker",
+      "name": "unbroker",
+      "description": "Remove your info from data-broker sites, by name or phone.",
+      "tags": [
+        "privacy",
+        "data-broker",
+        "opt-out",
+        "ccpa",
+        "gdpr",
+        "security",
+        "doxxing"
+      ]
+    },
+    {
+      "source": "official",
+      "identifier": "official/security/web-pentest",
+      "repo": "NousResearch/hermes-agent",
+      "path": "optional-skills/security/web-pentest",
+      "name": "web-pentest",
+      "description": "Authorized web pentest: recon, proof-based exploits, report.",
+      "tags": [
+        "Security",
+        "Pentest",
+        "Web",
+        "Recon"
+      ]
+    },
+    {
+      "source": "official",
+      "identifier": "official/smart-home/openhue",
+      "repo": "NousResearch/hermes-agent",
+      "path": "optional-skills/smart-home/openhue",
+      "name": "openhue",
+      "description": "Control Philips Hue lights, scenes, rooms via OpenHue CLI.",
+      "tags": [
+        "Smart-Home",
+        "Hue",
+        "Lights",
+        "IoT",
+        "Automation"
+      ]
+    },
+    {
+      "source": "official",
+      "identifier": "official/social-media/reddit-reading",
+      "repo": "NousResearch/hermes-agent",
+      "path": "optional-skills/social-media/reddit-reading",
+      "name": "reddit-reading",
+      "description": "Read Reddit: subreddits, search, threads, users. No browser.",
+      "tags": [
+        "Reddit",
+        "Social Media",
+        "Research",
+        "Discussions",
+        "Community"
+      ]
+    },
+    {
+      "source": "official",
+      "identifier": "official/software-development/ast-grep",
+      "repo": "NousResearch/hermes-agent",
+      "path": "optional-skills/software-development/ast-grep",
+      "name": "ast-grep",
+      "description": "AST-aware structural code search and rewrite via ast-grep.",
+      "tags": [
+        "ast",
+        "codemod",
+        "refactoring",
+        "structural-search",
+        "code-search",
+        "rewrite",
+        "tree-sitter"
+      ]
+    },
+    {
+      "source": "official",
+      "identifier": "official/software-development/code-wiki",
+      "repo": "NousResearch/hermes-agent",
+      "path": "optional-skills/software-development/code-wiki",
+      "name": "code-wiki",
+      "description": "Generate wiki docs + Mermaid diagrams for any codebase.",
+      "tags": [
+        "Documentation",
+        "Mermaid",
+        "Architecture",
+        "Diagrams",
+        "Wiki",
+        "Code-Analysis"
+      ]
+    },
+    {
+      "source": "official",
+      "identifier": "official/software-development/grill-me",
+      "repo": "NousResearch/hermes-agent",
+      "path": "optional-skills/software-development/grill-me",
+      "name": "grill-me",
+      "description": "Adversarial plan interview before implementation.",
+      "tags": [
+        "planning",
+        "adversarial",
+        "interview",
+        "decision-tree",
+        "pre-implementation",
+        "review",
+        "alignment"
+      ]
+    },
+    {
+      "source": "official",
+      "identifier": "official/software-development/hermes-agent-skill-authoring",
+      "repo": "NousResearch/hermes-agent",
+      "path": "optional-skills/software-development/hermes-agent-skill-authoring",
+      "name": "hermes-agent-skill-authoring",
+      "description": "Author in-repo SKILL.md files: frontmatter and structure.",
+      "tags": [
+        "skills",
+        "authoring",
+        "hermes-agent",
+        "conventions",
+        "skill-md"
+      ]
+    },
+    {
+      "source": "official",
+      "identifier": "official/software-development/inspecting-hermes-desktop-dom",
+      "repo": "NousResearch/hermes-agent",
+      "path": "optional-skills/software-development/inspecting-hermes-desktop-dom",
+      "name": "inspecting-hermes-desktop-dom",
+      "description": "Read the live Hermes desktop DOM/CSS over CDP.",
+      "tags": [
+        "desktop",
+        "electron",
+        "cdp",
+        "dom",
+        "ui-verification",
+        "self-inspection"
+      ]
+    },
+    {
+      "source": "official",
+      "identifier": "official/software-development/node-inspect-debugger",
+      "repo": "NousResearch/hermes-agent",
+      "path": "optional-skills/software-development/node-inspect-debugger",
+      "name": "node-inspect-debugger",
+      "description": "Debug Node.js via --inspect + Chrome DevTools Protocol CLI.",
+      "tags": [
+        "debugging",
+        "nodejs",
+        "node-inspect",
+        "cdp",
+        "breakpoints",
+        "ui-tui"
+      ]
+    },
+    {
+      "source": "official",
+      "identifier": "official/software-development/pr-lens",
+      "repo": "NousResearch/hermes-agent",
+      "path": "optional-skills/software-development/pr-lens",
+      "name": "pr-lens",
+      "description": "Draw code changes as animated architecture/data-flow SVGs.",
+      "tags": [
+        "diagrams",
+        "pull-requests",
+        "code-review",
+        "svg"
+      ]
+    },
+    {
+      "source": "official",
+      "identifier": "official/software-development/python-debugpy",
+      "repo": "NousResearch/hermes-agent",
+      "path": "optional-skills/software-development/python-debugpy",
+      "name": "python-debugpy",
+      "description": "Debug Python: pdb REPL + debugpy remote (DAP).",
+      "tags": [
+        "debugging",
+        "python",
+        "pdb",
+        "debugpy",
+        "breakpoints",
+        "dap",
+        "post-mortem"
+      ]
+    },
+    {
+      "source": "official",
+      "identifier": "official/software-development/rest-graphql-debug",
+      "repo": "NousResearch/hermes-agent",
+      "path": "optional-skills/software-development/rest-graphql-debug",
+      "name": "rest-graphql-debug",
+      "description": "Debug REST/GraphQL APIs: status codes, auth, schemas, repro.",
+      "tags": [
+        "api",
+        "rest",
+        "graphql",
+        "http",
+        "debugging",
+        "testing",
+        "curl",
+        "integration"
+      ]
+    },
+    {
+      "source": "official",
+      "identifier": "official/software-development/subagent-driven-development",
+      "repo": "NousResearch/hermes-agent",
+      "path": "optional-skills/software-development/subagent-driven-development",
+      "name": "subagent-driven-development",
+      "description": "Execute plans via delegate_task subagents (2-stage review).",
+      "tags": [
+        "delegation",
+        "subagent",
+        "implementation",
+        "workflow",
+        "parallel"
+      ]
+    },
+    {
+      "source": "official",
+      "identifier": "official/web-development/cloudflare-temporary-deploy",
+      "repo": "NousResearch/hermes-agent",
+      "path": "optional-skills/web-development/cloudflare-temporary-deploy",
+      "name": "cloudflare-temporary-deploy",
+      "description": "Deploy a Worker live, no account, via wrangler --temporary.",
+      "tags": [
+        "cloudflare",
+        "workers",
+        "wrangler",
+        "deploy",
+        "temporary",
+        "agent",
+        "serverless",
+        "web-development"
+      ]
+    },
+    {
+      "source": "official",
+      "identifier": "official/web-development/har-derived-api-client",
+      "repo": "NousResearch/hermes-agent",
+      "path": "optional-skills/web-development/har-derived-api-client",
+      "name": "har-derived-api-client",
+      "description": "Record a site's XHR into a HAR, derive an HTTP client.",
+      "tags": [
+        "Browser",
+        "HAR",
+        "API",
+        "Reverse-Engineering",
+        "Playwright"
+      ]
+    },
+    {
+      "source": "official",
+      "identifier": "official/web-development/page-agent",
+      "repo": "NousResearch/hermes-agent",
+      "path": "optional-skills/web-development/page-agent",
+      "name": "page-agent",
+      "description": "Embed an in-page natural-language GUI copilot in web apps.",
+      "tags": [
+        "web",
+        "javascript",
+        "agent",
+        "browser",
+        "gui",
+        "alibaba",
+        "embed",
+        "copilot",
+        "saas"
+      ]
+    },
+    {
+      "source": "official",
+      "identifier": "official/web-development/publish-site",
+      "repo": "NousResearch/hermes-agent",
+      "path": "optional-skills/web-development/publish-site",
+      "name": "publish-site",
+      "description": "Versioned site deploys to GitHub/Cloudflare/Netlify Pages.",
+      "tags": [
+        "publish",
+        "deploy",
+        "hosting",
+        "github-pages",
+        "cloudflare-pages",
+        "netlify",
+        "static-site",
+        "versioning",
+        "rollback",
+        "web-development"
+      ]
+    },
+    {
+      "source": "official",
+      "identifier": "official/web-development/scrollcraft",
+      "repo": "NousResearch/hermes-agent",
+      "path": "optional-skills/web-development/scrollcraft",
+      "name": "scrollcraft",
+      "description": "Premium scroll-driven landing pages; scroll = timeline.",
+      "tags": [
+        "web-development",
+        "landing-page",
+        "scrollytelling",
+        "animation",
+        "design",
+        "frontend"
+      ]
+    }
+  ]
+}

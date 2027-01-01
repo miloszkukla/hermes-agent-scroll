@@ -1,0 +1,16 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <AssemblyName>hermes-dotnet</AssemblyName>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="../Hermes.Application/Hermes.Application.csproj" />
+    <ProjectReference Include="..\Hermes.Gateway\Hermes.Gateway.csproj" />
+    <ProjectReference Include="..\Hermes.Messaging\Hermes.Messaging.csproj" />
+    <ProjectReference Include="..\Hermes.Server\Hermes.Server.csproj" />
+    <ProjectReference Include="..\Hermes.Board\Hermes.Board.csproj" />
+    <ProjectReference Include="..\Hermes.Migration\Hermes.Migration.csproj" />
+    <ProjectReference Include="..\Hermes.SkillHub\Hermes.SkillHub.csproj" />
+    <ProjectReference Include="..\Hermes.Backup\Hermes.Backup.csproj" />
+  </ItemGroup>
+</Project>
