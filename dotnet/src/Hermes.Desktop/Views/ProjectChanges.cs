@@ -1,6 +1,7 @@
 using Avalonia.Controls;
 using Avalonia.Layout;
 using Hermes.Application;
+using Hermes.Core;
 using Hermes.Desktop.ViewModels;
 
 namespace Hermes.Desktop.Views;
@@ -79,9 +80,19 @@ public sealed partial class MainWindow
             status.Text = "Reading changes…";
             try
             {
-                string report = await Task.Run(() => host.WorkspaceDiffAsync(session, workspace, choice, token), token);
-                if (token.IsCancellationRequested || _host != host || chat != _current || chat.Workspace != workspace ||
-                    session != chat.Id) return;
+                bool Current() => !token.IsCancellationRequested && _host == host && chat == _current && !_closing &&
+                    !chat.Removed && _gateway == null && chat.Workspace == workspace && session == chat.Id;
+                Task<bool> Review(ApprovalRequest permission, CancellationToken ct) => OnDispatcherAsync(async () =>
+                {
+                    if (!Current()) return false;
+                    var review = new Sheet("Review shared Git metadata", "Read once", 720, 510);
+                    review.Form.Children.Add(Ui.Label(permission.Description));
+                    review.Form.Children.Add(CodeText(permission.Details));
+                    review.Form.Children.Add(Ui.Label("This review is local. No changes will be sent to a model.", "muted"));
+                    return await review.OpenAsync(this, review.Cancel, ct) && Current();
+                }, ct);
+                string report = await Task.Run(() => host.WorkspaceDiffAsync(session, workspace, choice, token, Review), token);
+                if (!Current()) return;
                 output.Text = report;
                 copy.IsEnabled = !string.IsNullOrEmpty(report);
                 status.Text = choice.Scope == DiffScope.Session ? "Edits retained in this chat, in order." :

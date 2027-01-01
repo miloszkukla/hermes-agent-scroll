@@ -9,7 +9,6 @@ namespace Hermes.Application;
 /// <summary>A text conversation with one explicitly launched server. Its credential and transport never enter a profile.</summary>
 public sealed class LocalModelSession : IAsyncDisposable
 {
-    internal const string InitialTitle = "Local model";
     internal const string Prompt = "You are Hermes, a helpful assistant in a private local text chat. No tools are available.";
     private readonly AgentHost _owner;
     private readonly LocalServer _server;
@@ -43,7 +42,7 @@ public sealed class LocalModelSession : IAsyncDisposable
             var options = new ProviderOptions(ProviderKind.ChatCompletions, server.BaseUrl, Model, server.GetApiKey(), OutputTokens)
                 { AllowRequestRetries = false };
             Provider = new LocalTextProvider(new HttpChatProvider(_client, options), server.GetApiKey());
-            SessionId = owner.Store.CreateBound(InitialTitle, null, Model, Route).Id;
+            SessionId = owner.Store.CreateBound(null, null, Model, Route, localModel: true).Id;
         }
         catch
         {
@@ -222,14 +221,10 @@ public sealed partial class AgentHost
 
         var saved = Store.ActiveMessages(id);
         List<ChatMessage> input = [];
-        if (saved.Count == 0)
-        {
-            input.Add(new("system", LocalModelSession.Prompt));
-            if (chat.Title == LocalModelSession.InitialTitle) Store.Rename(id, TitleFrom(text));
-        }
+        if (saved.Count == 0) input.Add(new("system", LocalModelSession.Prompt));
         input.Add(new("user", text));
         token.ThrowIfCancellationRequested();
-        var committed = Store.AppendBatch(id, input);
+        var committed = Store.AppendBatch(id, input, null, null, saved.Count == 0 ? TitleFrom(text) : null);
         callbacks.Committed?.Invoke(committed[^1]);
         var transcript = ContextCompressor.Resume([.. saved, .. committed]);
         var compressor = new ContextCompressor(local.ContextLength, local.OutputTokens);

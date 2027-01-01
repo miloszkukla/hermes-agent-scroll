@@ -16,6 +16,24 @@ Use `hermes-dotnet -p work sessions list` to find a chat and `hermes-dotnet -p w
 
 Hermes commits a turn in steps. A saved user message proves that the input was recorded. After an interruption, check the last saved reply and the actual state of any external action before retrying. An interrupted tool can have performed work before its result reached the database.
 
+## Names and private chat selection
+
+Use `/new Release notes` to create a named chat and `/title Release checklist` to rename the current chat. These commands do not call a model. Titles can contain up to 100 Unicode characters. Hermes folds repeated whitespace, rejects hidden controls and checks names without regard to case. Archived private chats keep their names. Restore or rename the existing chat if a name is taken.
+
+An unnamed chat gets a title from its first committed message. Hermes adds a suffix such as `#2` when the suggested name is taken. An explicit `/new New chat` keeps that literal name, even after a restart or a [profile restore](Backup.md). An older database cannot distinguish a previously unnamed placeholder from that same literal title before its first message.
+
+Use `/resume` to browse active private chats, `/resume search release` to search titles and visible dialogue, or `/resume latest` to open the most recently active one. You can also supply a full ID, a unique ID prefix or an exact name. A full ID always selects by ID, even when a chat has a matching title. When old or imported titles overlap, choose a displayed entry or use the full ID. The picker excludes archived and API-managed chats, drafts, held inputs, hidden summaries, system instructions and attachment data.
+
+The private picker orders chats by recent activity. Numbers refer to entries on the displayed page. If a chat changes while the picker is open, refresh the list before choosing it again. A saved draft alone keeps the choice valid and opening it reads the latest draft. In another terminal, `hermes-dotnet -p work chat -c "Release checklist" --create-if-missing` opens that name or creates it once, even if a second client asks at the same time.
+
+## Named branches
+
+`/branch Alternative` and `/fork Alternative` create an independent chat from the current conversation. Omit the name to get a numbered title. A leading `--here` is accepted. For a specific cutoff, use `hermes-dotnet -p work sessions branch SESSION_ID --through SEQUENCE --name Alternative`.
+
+A named branch retains the visible messages, attachments, model, workspace and compacted replay through the selected point. If a cutoff falls inside a summary, the branch replays the original messages up to the cutoff. This keeps later information out of earlier branches. A cutoff cannot split a tool exchange. The source keeps its draft, queue, usage, goals and jobs. The new chat has its own IDs, empty draft and independent usage totals.
+
+Private branches keep the original provider binding. A local copy of a shared chat requires a separate provider review before sending. Private chats cannot become API-managed branches.
+
 ## Standing goals
 
 A goal belongs to one active private chat. Resuming uses the remaining turns unless the budget ran out or you approve a new limit. Each turn counts before dispatch, so an interrupted turn still contributes to the lifetime total. Changing the budget resets the current count and preserves the total and the last saved answer.

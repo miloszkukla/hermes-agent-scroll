@@ -38,14 +38,27 @@ internal static class ApiInput
     internal static string Hash(string value) =>
         Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(value)));
 
-    internal static async Task<JsonElement> BodyAsync(this HttpContext context, bool optional = false)
+    internal static async Task<JsonElement> BodyAsync(this HttpContext context, bool optional = false, int? limit = null)
     {
         if (optional && context.Features.Get<IHttpRequestBodyDetectionFeature>()?.CanHaveBody == false)
             return JsonSerializer.SerializeToElement(new { });
         if (!context.Request.HasJsonContentType())
             throw new ApiError("Use application/json.", 415, "unsupported_media_type");
         var options = new JsonDocumentOptions { MaxDepth = 32, AllowDuplicateProperties = false };
-        using var document = await JsonDocument.ParseAsync(context.Request.Body, options, context.RequestAborted);
+        JsonDocument document;
+        if (limit is { } maximum)
+        {
+            // Read at most one byte past the application limit. Exceeding a transport limit
+            // can reset a chunked upload before the caller receives the 413 response.
+            if (context.Request.ContentLength > maximum) throw new ApiError("Request body too large.", 413);
+            var buffer = new byte[maximum + 1];
+            int count = await context.Request.Body.ReadAtLeastAsync(buffer, buffer.Length,
+                throwOnEndOfStream: false, cancellationToken: context.RequestAborted);
+            if (count > maximum) throw new ApiError("Request body too large.", 413);
+            document = JsonDocument.Parse(buffer.AsMemory(0, count), options);
+        }
+        else document = await JsonDocument.ParseAsync(context.Request.Body, options, context.RequestAborted);
+        using var owner = document;
         var body = document.RootElement;
         if (body.ValueKind != JsonValueKind.Object)
             throw new ApiError("Expected a JSON object.");

@@ -175,6 +175,7 @@ public sealed partial class MainWindow
     private void ResetViews()
     {
         HideInspector();
+        _resumeList = null;
         CollapseSplit();
         ResetRemoteJobs();
         _jobLabels.Clear();
@@ -209,11 +210,11 @@ public sealed partial class MainWindow
     // Post the baseline before the gateway releases queued events to the UI dispatcher.
     // Await the UI operation separately, without holding the gateway's projection lock.
     private async Task<ChatViewModel?> MountChatAsync(GatewayClient client, string id, Func<bool>? current = null,
-        bool resetHistory = false)
+        bool resetHistory = false, Func<Action<GatewaySnapshot>, Task<GatewaySnapshot>>? open = null)
     {
         var token = _lifetime.Token;
         var installed = new TaskCompletionSource<ChatViewModel?>(TaskCreationOptions.RunContinuationsAsynchronously);
-        await client.ResumeRecentAsync(id, cancellationToken: token, beforeEvents: snapshot =>
+        void Install(GatewaySnapshot snapshot) =>
             Dispatcher.UIThread.Post(() =>
             {
                 try
@@ -231,7 +232,9 @@ public sealed partial class MainWindow
                     installed.TrySetResult(Apply(snapshot));
                 }
                 catch (Exception ex) { installed.TrySetException(ex); }
-            }));
+            });
+        if (open != null) await open(Install);
+        else await client.ResumeRecentAsync(id, cancellationToken: token, beforeEvents: Install);
         return await installed.Task.WaitAsync(token);
     }
 
@@ -436,7 +439,6 @@ public sealed partial class MainWindow
                 chat.Busy = true;
                 chat.Activity = "Thinking…";
                 if (item.Text.Length > 0) chat.Commit(new("user", item.Text));
-                if (chat.Title == "New chat") chat.Title = AgentHost.TitleFrom(item.Text);
                 break;
             case "status.update":
                 if (item.Payload.TryGetProperty("submission_id", out var failed) && failed.ValueKind == JsonValueKind.String &&

@@ -95,7 +95,7 @@ public sealed partial class CliApplication
                 await PrivateJobAsync(chat, command, argument, lifetime.Token, active: true);
                 return;
             }
-            if (command is "/plan" or "/init")
+            if (command is "/plan" or "/init" or "/prompt" or "/compose" or "/save" or "/diff" || IsSessionCommand(command))
             {
                 diagnostics.WriteLine($"Wait for this reply and the pending queue to finish before using {command}.");
                 return;
@@ -181,7 +181,9 @@ public sealed partial class CliApplication
                 else if (ready == key)
                 {
                     var pressed = await editor.NextKeyAsync(lifetime.Token);
-                    if (pressed.Key == ConsoleKey.T && pressed.Modifiers.HasFlag(ConsoleModifiers.Control))
+                    if (pressed.Paste is { } paste)
+                        editor.StagePaste(paste);
+                    else if (pressed.Key == ConsoleKey.T && pressed.Modifiers.HasFlag(ConsoleModifiers.Control))
                         Workers("watch");
                     else if (pressed.KeyChar == '/' || pressed.Key == ConsoleKey.G && pressed.Modifiers.HasFlag(ConsoleModifiers.Control))
                         await ComposeAsync(pressed.KeyChar);

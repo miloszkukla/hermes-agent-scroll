@@ -76,16 +76,27 @@ public sealed partial class TerminalReferenceTests
         Assert.Contains("Review @file:snippet.md", row.Content);
     }
 
+    [Fact]
+    public async Task WorkspaceDraftIsScopedToItsModel()
+    {
+        using var f = new CliFixture();
+        Put(f, "one.md", "original");
+        var result = await f.RunWith("Review @file:one.md\nno\n/model other\n/draft\n/quit\n", true, "chat");
+        Assert.Contains("no unsent workspace draft", result.Error);
+        Assert.Empty(f.Requests);
+    }
+
     [Theory]
-    [InlineData("/model other")]
     [InlineData("/clear")]
     [InlineData("/workspace {workspace}")]
     public async Task WorkspaceDraftIsScopedToItsSessionAndDestination(string change)
     {
         using var f = new CliFixture();
         Put(f, "one.md", "original");
-        var input = "Review @file:one.md\nno\n" + change.Replace("{workspace}", f.Workspace) + "\n/draft\n/quit\n";
+        var input = "Review @file:one.md\nno\n" + change.Replace("{workspace}", f.Workspace) + "\n/draft discard\n/draft\n/quit\n";
         var result = await f.RunWith(input, true, "chat");
+        Assert.Contains("Resolve the pending /draft", result.Error);
+        Assert.Contains("Discarded the unsent draft", result.Error);
         Assert.Contains("no unsent workspace draft", result.Error);
         Assert.Empty(f.Requests);
     }

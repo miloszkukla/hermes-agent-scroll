@@ -10,6 +10,7 @@ using Hermes.Application;
 using Hermes.Context;
 using Hermes.Core;
 using Hermes.Desktop.ViewModels;
+using Hermes.Gateway;
 using Hermes.Runtime;
 using Hermes.Storage;
 
@@ -51,10 +52,15 @@ public sealed partial class MainWindow
         if (sender is Button { DataContext: ChatRow row }) Run(() => OpenAsync(row.Id));
     }
 
-    internal async Task OpenAsync(string id)
+    internal async Task OpenAsync(string id, SessionChoice? choice = null)
     {
         var request = ++_openRequest;
         await SaveDraftAsync(_current);
+        if (choice != null)
+        {
+            if (_gateway != null || id != choice.Id) throw new InvalidOperationException("Reopen the list in this profile.");
+            _host.Sessions.Open(choice);
+        }
         if (OtherPane?.DataContext is ChatViewModel next && next.Id == id)
         {
             Select(next);
@@ -75,6 +81,7 @@ public sealed partial class MainWindow
                 var snapshot = await Task.Run(() => host.Store.HistoryPage(id, token: _lifetime.Token) ??
                     throw new KeyNotFoundException("The selected conversation is unavailable."));
                 if (request != _openRequest || host != _host) return;
+                if (choice != null) host.Sessions.Open(choice);
                 var info = snapshot.Session;
                 var local = _ownedModel?.SessionId == id ? _ownedModel : null;
                 chat = new ChatViewModel
@@ -443,13 +450,21 @@ public sealed partial class MainWindow
         Ui.Menu(control, actions);
     }
 
-    private async Task RenameAsync(string id)
+    private async Task RenameAsync(string id, string? requested = null)
     {
-        var title = _gateway == null ? _host.Store.Get(id)?.Title : _open.GetValueOrDefault(id)?.Title;
-        var name = await PromptAsync("Rename chat", "Title", title);
-        if (name == null) return;
-        if (_gateway != null) await _gateway.RenameAsync(id, name, _lifetime.Token);
-        else _host.Store.Rename(id, name);
+        var host = _host;
+        var client = _gateway;
+        var token = _lifetime.Token;
+        if (client != null && !_open.ContainsKey(id)) await client.ResumeRecentAsync(id, cancellationToken: token);
+        var local = client == null ? host.Sessions.Capture(id) : null;
+        var remote = client?.PrepareRename(id);
+        var title = local?.Title ?? _open.GetValueOrDefault(id)?.Title;
+        var name = requested ?? await PromptAsync("Rename chat", "Title", title);
+        if (name == null || _closing || _host != host || _gateway != client) return;
+        name = SessionTitles.Validate(name);
+        if (client != null) await client.RenameAsync(remote!, name, token);
+        else host.Sessions.Rename(local!, name);
+        if (_closing || _host != host || _gateway != client) return;
         if (_open.TryGetValue(id, out var chat)) chat.Title = name;
         RefreshHeader();
         await RefreshAsync();
@@ -466,7 +481,7 @@ public sealed partial class MainWindow
     internal Task BranchAsync(ChatMessage message, bool edit = false) => _current.Id == null
         ? Task.CompletedTask : BranchByIdAsync(_current.Id, message, edit);
 
-    internal async Task BranchByIdAsync(string id, ChatMessage? message = null, bool edit = false)
+    internal async Task BranchByIdAsync(string id, ChatMessage? message = null, bool edit = false, string? title = null)
     {
         if (edit && message != null && _gateway == null)
         {
@@ -478,13 +493,17 @@ public sealed partial class MainWindow
         if (_gateway != null)
         {
             if (edit) throw new InvalidOperationException("Use Branch from here on the previous gateway response.");
-            if (!_open.ContainsKey(id)) await _gateway.ResumeRecentAsync(id, cancellationToken: _lifetime.Token);
-            branch = await _gateway.BranchAsync(id, throughMessageId: message?.Sequence > 0 ? message.Sequence : null,
-                cancellationToken: _lifetime.Token);
+            var client = _gateway;
+            var request = _openRequest;
+            if (!_open.ContainsKey(id)) await client.ResumeRecentAsync(id, cancellationToken: _lifetime.Token);
+            if (_closing || client != _gateway || request != _openRequest) return;
+            GatewayBranch choice = client.PrepareBranch(id, message?.Sequence > 0 ? message.Sequence : null);
+            branch = await client.BranchAsync(choice, title, _lifetime.Token);
+            if (_closing || client != _gateway || request != _openRequest) return;
         }
         else
         {
-            branch = _host.Store.Branch(id, message?.Sequence).Id;
+            branch = _host.Sessions.Branch(id, message?.Sequence, title).Id;
         }
         await OpenAsync(branch);
     }

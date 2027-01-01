@@ -32,6 +32,34 @@ The API database keeps durable ownership, revision and admission records. After 
 
 These recovery rules apply to WebSocket submissions. [Detached HTTP runs](../../docs/Server.md#submit-to-a-busy-chat) keep queued prompts in memory and persist their receipts. While an HTTP queue owns the session, WebSocket submissions return `session_busy`. The two interfaces share the chat and its execution generation. Each interface controls its own waiting inputs.
 
+## Session selection and names
+
+`dotnet-session-selection-v1` in `runtime.describe` identifies the native owner’s create-only option, selection tokens and mount checks. Every lookup is restricted to the active API registry, profile and authorized workspace. A scheduled delivery can appear as a picker row. It cannot be adopted by a named chat lookup. A private profile chat, unregistered row or moved workspace cannot be returned by these selectors.
+
+| Request | Result |
+| --- | --- |
+| `session.list` with `scope: "stored"`, optional literal `query`, `limit` and `cursor` | A page of registered chats with `selection_token` per row and optional `next_cursor`. Live chats are included. |
+| `session.list` with `title` alone | Zero or one row without attaching the viewer |
+| `session.resume` with `session_id` and the selected row’s `selection_token` | Opens only that reviewed row. A stale selection returns `selection_changed`. |
+| `session.resume` with `title` | Resolves the exact ID first, then the newest numbered continuation or the exact title. `Bot Chat` resolves only its exact name. |
+| `session.resume` with `latest: "cli"` or `latest: "tui"` | Opens the most recently active matching conversation. CLI includes one-shot turns. Empty launch stubs are skipped. The owner never widens the authorized workspace. |
+
+Use one selector at a time. Search cursors expire when the process, profile, query, scope or page size changes. The owner reads bounded metadata pages without loading drafts or transcripts. The selected row is checked again inside the registry lock. Native names use case-insensitive comparison after normalization. Duplicate eligible names can return `title_ambiguous`. Open an exact ID in that case.
+
+```json
+{"jsonrpc":"2.0","id":1,"method":"session.create","params":{"title":"Field notes","source":"cli","request_id":"CREATE_ID","create_only":true}}
+```
+
+`create_only: true` refuses a collision with `title_conflict`. Without it, a named create may return an existing chat. Inspect `named_created` before sending. A placeholder `New chat` is separate from the deliberately chosen name `New chat`. Archived names remain reserved. Explicit retries of a create request cannot silently adopt a later holder of its title.
+
+```json
+{"jsonrpc":"2.0","id":2,"method":"session.mutate","params":{"operation":"branch","session_id":"CHAT_ID","request_id":"BRANCH_ID","expected_revision":7,"expected_generation":3,"expected_subscription_id":"SUBSCRIPTION","payload":{"title":"Alternative","through_message_id":42}}}
+```
+
+The optional message ID is an inclusive visible boundary. Leave it out to copy the entire conversation. An empty chat or an incomplete tool exchange cannot be branched. The owner validates the name and inserts the child, its title and its copied history in one transcript transaction. The new rows have fresh IDs. The owner records the request before copying and returns the same `branched_session_id` on an exact retry. A crash between the transcript and receipt commits can return `outcome_unknown`. Inspect the list before choosing another action.
+
+A rename uses `operation: "rename"` and `payload.title`. The current revision and, when supplied, subscription must match. A previous receipt can still be retrieved after a remount. A new edit using the old subscription is refused.
+
 ## Transcript pages
 
 When `runtime.describe` advertises `session-transcript-v1`, read a stored chat with `session.transcript`. A preview does not attach a viewer or start a turn. Each read checks the requested profile, the API registry and the original workspace. The owner returns `session_id`, chronological `rows`, `next_cursor` and `reset`.
@@ -228,7 +256,7 @@ Pass the reviewed `execution_generation`, `active_admission_id` and `expected_qu
 
 The owner checks its profile and root pause before admitting or starting work. Only the local operator can lift that pause. New submissions, queued edits, steering and queue releases return `dispatch_paused` without the operator’s private reason. Current turns can finish. Approvals, clarification replies, interrupts, cancellations, history, receipts and exact retries of accepted submissions remain available.
 
-When the owner observes a pause, it holds waiting inputs in their original order. After the operator resumes, reconnect or call `session.resume` to review `pending`. Use `prompt.resume_queue` to release the queue, `prompt.send_queued_next` to choose the next entry or `prompt.cancel` to discard one. Reconnecting and lifting the pause never start these held inputs automatically. Existing manual holds retain their usual controls.
+When the owner observes a pause, it holds waiting inputs in their original order. A turn ending during the pause publishes that hold in `session.info` before `turn.finishing` and `message.complete`, including when the provider fails. After the operator resumes, reconnect or call `session.resume` to review `pending`. Use `prompt.resume_queue` to release the queue, `prompt.send_queued_next` to choose the next entry or `prompt.cancel` to discard one. Reconnecting and lifting the pause never start these held inputs automatically. Existing manual holds retain their usual controls.
 
 ## Optional local groups
 

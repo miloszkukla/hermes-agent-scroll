@@ -138,14 +138,15 @@ public sealed partial class CliApplication
             if (!local.IsRunning || local.Completion.IsCompleted) break;
             if (line == null) return 0;
             if (string.IsNullOrWhiteSpace(line)) continue;
-            if (line.Trim().Equals("/draft", StringComparison.OrdinalIgnoreCase) && held != null)
+            bool controls = _editor?.LiteralInput != true;
+            if (controls && line.Trim().Equals("/draft", StringComparison.OrdinalIgnoreCase) && held != null)
                 line = held;
-            else if (QueueCommand.IsCommand(line))
+            else if (controls && QueueCommand.IsCommand(line))
             {
                 if (LocalQueueCommand(line, held != null, active: false, out _) is not { } text) continue;
                 line = text;
             }
-            else if (line.TrimStart().StartsWith('/'))
+            else if (controls && line.TrimStart().StartsWith('/'))
             {
                 var (command, argument) = SplitCommand(line);
                 if (BackgroundCommand.IsCommand(command))
@@ -157,6 +158,11 @@ public sealed partial class CliApplication
                 {
                     try { PauseSlash(argument); }
                     catch (Exception ex) when (ex is not OutOfMemoryException) { diagnostics.WriteLine(SafeError(ex)); }
+                    continue;
+                }
+                if (command is "/prompt" or "/compose")
+                {
+                    diagnostics.WriteLine(LocalComposeUnavailable);
                     continue;
                 }
                 if (command is "/plan" or "/init")

@@ -6,46 +6,32 @@ namespace Hermes.Gateway;
 
 public sealed partial class GatewayClient
 {
-    sealed record PendingEdit(string RequestId, long Revision, long? Generation, string Operation, string Payload);
+    sealed record PendingEdit(string RequestId, long Revision, long? Generation, string Operation, string Payload,
+        GatewayRewindOwner Owner, string? Subscription)
+    {
+        internal int InFlight;
+    }
 
     /// <summary>Live canonical sessions and stored/closed sessions are disjoint feeds in Hermes.</summary>
     public async Task<IReadOnlyList<GatewaySession>> ListAsync(string? query = null, CancellationToken cancellationToken = default)
     {
-        query = string.IsNullOrWhiteSpace(query) ? null : query.Trim();
-        if (query?.Length > 200)
-            throw new ArgumentOutOfRangeException(nameof(query), "Session search is limited to 200 characters.");
-        var client = Connection;
-        var live = await client.RequestAsync("session.list",
-            new { scope = "live", limit = 200, picker = _picker ? true : (bool?)null }, cancellationToken).ConfigureAwait(false);
-        var sessions = new Dictionary<string, GatewaySession>();
-        foreach (var item in live.Items("sessions").Select(GatewayJson.Session))
-        {
-            if (query is null || item.Title.Contains(query, StringComparison.OrdinalIgnoreCase) ||
-                item.Id.Contains(query, StringComparison.OrdinalIgnoreCase))
-                sessions.TryAdd(item.Id, item);
-        }
-        string? cursor = null;
-        var cursors = new HashSet<string>();
+        var sessions = new List<GatewaySession>();
+        GatewaySessionCursor? cursor = null;
         do
         {
-            var stored = await client.RequestAsync("session.list",
-                new { scope = "stored", limit = 200, picker = _picker ? true : (bool?)null, query, cursor },
-                cancellationToken).ConfigureAwait(false);
-            foreach (var item in stored.Items("sessions").Select(GatewayJson.Session))
-                sessions.TryAdd(item.Id, item);
-            cursor = stored.String("next_cursor");
-            if (cursor != null && !cursors.Add(cursor))
-                throw new InvalidDataException("Repeated gateway session list cursor.");
+            var page = await BrowseAsync(query, 200, cursor, cancellationToken).ConfigureAwait(false);
+            sessions.AddRange(page.Sessions);
+            cursor = page.NextCursor;
         }
         while (cursor != null);
-        return sessions.Values.OrderByDescending(row => row.IsPinned).ThenByDescending(row => row.LastActiveAt).ToArray();
+        return sessions.OrderByDescending(row => row.IsPinned).ThenByDescending(row => row.LastActiveAt).ToArray();
     }
 
     public Task<GatewaySnapshot> CreateAsync(string? cwd = null, string? model = null, string? requestId = null,
-        CancellationToken cancellationToken = default) =>
+        CancellationToken cancellationToken = default, string source = "gui") =>
         MountAsync("session.create", new
         {
-            source = "gui",
+            source = CreationSource(source),
             request_id = requestId ?? Guid.NewGuid().ToString("N"),
             cwd,
             model,
@@ -69,33 +55,47 @@ public sealed partial class GatewayClient
     // Events can precede a snapshot on the wire. Hold projection until the snapshot installs its
     // baseline, then release only events beyond the advertised sequence number.
     async Task<GatewaySnapshot> MountAsync(string method, object parameters, CancellationToken cancellationToken,
-        string? summaryId = null, int pageLimit = 0, Action<GatewaySnapshot>? beforeEvents = null, string? requestedId = null)
+        string? summaryId = null, int pageLimit = 0, Action<GatewaySnapshot>? beforeEvents = null, string? requestedId = null,
+        GatewayConnection? requiredConnection = null, Func<JsonElement, bool?>? verify = null)
     {
-        var connection = Connection;
+        var connection = requiredConnection ?? Connection;
         await _projection.WaitAsync(cancellationToken).ConfigureAwait(false);
         try
         {
-            var result = await connection.RequestAsync(method, parameters, cancellationToken).ConfigureAwait(false);
+            var result = await connection.RequestAsync(method, parameters, cancellationToken, () =>
+            {
+                CheckSelectionOwner(connection);
+                // The target of a title/latest request is unknown until the owner replies.
+                if (verify != null) Volatile.Write(ref _selecting, true);
+            }).ConfigureAwait(false);
+            CheckSelectionOwner(connection);
+            if (verify != null) CheckSelectionIdentity(connection, result);
+            var namedCreated = verify?.Invoke(result);
             if ((requestedId ?? summaryId) is { } sourceId && result.String("session_id") != sourceId)
                 InvalidateEdits(sourceId);
-            var snapshot = await InstallAsync(connection, result, cancellationToken, summaryId, pageLimit).ConfigureAwait(false);
+            var snapshot = await InstallAsync(connection, result, cancellationToken, summaryId, pageLimit,
+                verifySelection: verify != null).ConfigureAwait(false);
+            if (namedCreated != null) snapshot = snapshot with { NamedCreated = namedCreated };
             if (requestedId != null && snapshot.Id != requestedId)
             {
                 if (_sessions.TryRemove(requestedId, out var old)) RetireSideQuestions(state: old);
                 ClearPrompts(requestedId);
                 InvalidateEdits(requestedId);
             }
+            Volatile.Write(ref _selecting, false);
             beforeEvents?.Invoke(snapshot);
             return snapshot;
         }
         finally
         {
+            Volatile.Write(ref _selecting, false);
             _projection.Release();
         }
     }
 
     async Task<GatewaySnapshot> InstallAsync(GatewayConnection connection, JsonElement result, CancellationToken cancellationToken,
-        string? summaryId = null, int pageLimit = 0, bool retryReset = true, SessionState? rewindObserver = null, bool rewound = false)
+        string? summaryId = null, int pageLimit = 0, bool retryReset = true, SessionState? rewindObserver = null, bool rewound = false,
+        bool verifySelection = false)
     {
         if (connection != _connection)
             throw new IOException("Gateway changed while opening a chat.");
@@ -130,6 +130,13 @@ public sealed partial class GatewayClient
                 {
                     session_id = id, source = "desktop", omit_messages = page != null ? true : (bool?)null
                 }, cancellationToken).ConfigureAwait(false);
+                if (verifySelection)
+                {
+                    CheckSelectionIdentity(connection, refreshed);
+                    if (refreshed.String("session_id") != id || RewindOwner(refreshed) != RewindOwner(result) ||
+                        refreshed.Get("info").String("title") != result.Get("info").String("title"))
+                        throw StaleSelection();
+                }
                 return await InstallAsync(connection, refreshed, cancellationToken, pageLimit: page == null ? 0 : pageLimit,
                     retryReset: false, rewindObserver: rewindObserver, rewound: rewound).ConfigureAwait(false);
             }
@@ -393,27 +400,35 @@ public sealed partial class GatewayClient
         RequestAsync("slash.exec", new { session_id = sessionId, command }, cancellationToken);
 
     public Task<JsonElement> RenameAsync(string sessionId, string title, CancellationToken cancellationToken = default) =>
-        MutateAsync(sessionId, "rename", new { title }, cancellationToken: cancellationToken);
+        MutateAsync(sessionId, "rename", new { title = SessionTitles.Validate(title) }, cancellationToken: cancellationToken);
 
     public Task<JsonElement> ArchiveAsync(string sessionId, bool archived, CancellationToken cancellationToken = default) =>
         MutateAsync(sessionId, "archive", new { archived }, cancellationToken: cancellationToken);
 
-    public async Task<string> BranchAsync(string sessionId, string? title = null, long? throughMessageId = null,
-        CancellationToken cancellationToken = default)
+    public Task<string> BranchAsync(string sessionId, string? title = null, long? throughMessageId = null,
+        CancellationToken cancellationToken = default) =>
+        BranchCoreAsync(sessionId, title, throughMessageId, null, cancellationToken);
+
+    async Task<string> BranchCoreAsync(string sessionId, string? title, long? throughMessageId, GatewayBranch? reviewed,
+        CancellationToken cancellationToken)
     {
         if (throughMessageId is <= 0)
             throw new ArgumentOutOfRangeException(nameof(throughMessageId));
         var payload = new Dictionary<string, object>();
         if (title != null)
-            payload["title"] = title;
+            payload["title"] = SessionTitles.Validate(title);
         if (throughMessageId != null)
             payload["through_message_id"] = throughMessageId.Value;
-        var response = await MutateAsync(sessionId, "branch", payload, cancellationToken: cancellationToken).ConfigureAwait(false);
+        var response = await MutateCoreAsync(sessionId, "branch", payload, null, reviewed, cancellationToken).ConfigureAwait(false);
         return response.Require("branched_session_id");
     }
 
-    public async Task<JsonElement> MutateAsync(string sessionId, string operation, object payload,
-        string? requestId = null, CancellationToken cancellationToken = default)
+    public Task<JsonElement> MutateAsync(string sessionId, string operation, object payload,
+        string? requestId = null, CancellationToken cancellationToken = default) =>
+        MutateCoreAsync(sessionId, operation, payload, requestId, null, cancellationToken);
+
+    async Task<JsonElement> MutateCoreAsync(string sessionId, string operation, object payload,
+        string? requestId, GatewaySessionEdit? reviewed, CancellationToken cancellationToken)
     {
         if (operation == "rewind")
             throw new InvalidOperationException("Prepare and confirm a saved prompt with PrepareRewindAsync and RewindAsync.");
@@ -422,26 +437,46 @@ public sealed partial class GatewayClient
         var state = Session(sessionId);
         var json = JsonSerializer.SerializeToElement(payload);
         var encoded = json.GetRawText();
-        PendingEdit edit;
+        PendingEdit edit, fresh;
         lock (state)
         {
-            BeforeSessionWrite(connection, state);
+            CheckSessionEdit(connection, state, reviewed);
             var generation = operation is "rename" or "archive" or "sidebar" ? null : (long?)state.Generation;
-            var fresh = new PendingEdit(requestId ?? Guid.NewGuid().ToString("N"), state.Revision, generation, operation, encoded);
+            fresh = new PendingEdit(requestId ?? Guid.NewGuid().ToString("N"), state.Revision, generation, operation, encoded,
+                state.Owner, reviewed != null && connection.NativeSelection ? state.Subscription : null);
             // A lost ACK must retry the exact edit at the original fences, even after reattachment.
             edit = _edits.GetOrAdd(sessionId, fresh);
-            if (edit.Operation != operation || edit.Payload != encoded || requestId != null && requestId != edit.RequestId)
+            if (edit.Operation != operation || edit.Payload != encoded || edit.Owner != state.Owner ||
+                requestId != null && requestId != edit.RequestId || Interlocked.Exchange(ref edit.InFlight, 1) != 0)
                 throw UnresolvedEdit();
+        }
+        bool sent = false;
+        void Send()
+        {
+            lock (state)
+            {
+                CheckSessionEdit(connection, state, reviewed);
+                if (!ReferenceEquals(_edits.GetValueOrDefault(sessionId), edit)) throw StaleSelection();
+                BeforeSessionWrite(connection, state);
+                sent = true;
+            }
         }
         try
         {
             var result = await connection.RequestAsync("session.mutate", new
             {
                 session_id = sessionId, request_id = edit.RequestId, operation, payload = json,
-                expected_revision = edit.Revision, expected_generation = edit.Generation
-            }, cancellationToken).ConfigureAwait(false);
+                expected_revision = edit.Revision, expected_generation = edit.Generation, expected_subscription_id = edit.Subscription
+            }, cancellationToken, Send).ConfigureAwait(false);
             if (result.String("status") == "outcome_unknown") throw UnresolvedEdit();
-            if (result.String("session_id") != sessionId || result.String("operation") != operation)
+            if (connection != _connection || _sessions.GetValueOrDefault(sessionId) != state ||
+                result.String("session_id") != sessionId || result.String("operation") != operation ||
+                !MatchesSideOwner(result, state) ||
+                operation is "branch" or "rename" && result.Long("revision") != edit.Revision + 1 ||
+                operation == "branch" && (!SubagentWire.ValidId(result.String("branched_session_id")) ||
+                    result.String("branched_session_id") == sessionId || result.String("branched_session_id") == state.Owner.StoredId ||
+                    result.TryGetProperty("execution_generation", out _) && result.Long("execution_generation") != edit.Generation) ||
+                operation == "rename" && result.String("title") != json.String("title"))
                 throw new InvalidDataException("Gateway mutation receipt does not match the request.");
             state.Advance(null, result.Long("revision"));
             _edits.TryRemove(new KeyValuePair<string, PendingEdit>(sessionId, edit));
@@ -451,6 +486,12 @@ public sealed partial class GatewayClient
         {
             _edits.TryRemove(new KeyValuePair<string, PendingEdit>(sessionId, edit));
             throw;
+        }
+        finally
+        {
+            if (!sent && ReferenceEquals(edit, fresh))
+                _edits.TryRemove(new KeyValuePair<string, PendingEdit>(sessionId, edit));
+            Volatile.Write(ref edit.InFlight, 0);
         }
     }
 }

@@ -65,7 +65,7 @@ public sealed partial class CliApplication
         {
             if (loop != null && !await ConfirmOnceAsync("Replace the current loop?\n" + LoopText(loop), token)) return;
             _host.ValidateGoal(command.Prompt, command.Until == null ? [] : [command.Until]);
-            chat.Session ??= _host.CreateChat(_args.Get("name") ?? AgentHost.TitleFrom(command.Prompt), chat.Workspace, chat.Model);
+            chat.Session ??= _host.CreateChat(AgentHost.TitleFrom(command.Prompt), chat.Workspace, chat.Model);
             loop = _host.SaveLoop(chat.Session.Id, loop?.Revision ?? 0, command);
         }
         string id = loop!.SessionId;

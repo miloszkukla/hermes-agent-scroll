@@ -1,5 +1,6 @@
 using System.Text;
 using Hermes.Context;
+using Hermes.Core;
 using Hermes.Tools;
 
 namespace Hermes.Application;
@@ -70,17 +71,19 @@ public sealed partial class AgentHost
 {
     /// <summary>Read local changes without giving the model or the terminal any extra authority.</summary>
     public async Task<string> WorkspaceDiffAsync(string? sessionId, string? workspace, WorkspaceDiff request,
-        CancellationToken token = default)
+        CancellationToken token = default, ApprovalHandler? approve = null)
     {
         token.ThrowIfCancellationRequested();
         string[] secrets;
+        Preferences settings;
         lock (_settingsLock)
         {
             if (_settings.Access == AccessMode.Chat || !_settings.Allows(Toolset.Files))
                 throw new InvalidOperationException("Enable project file access to inspect changes.");
             if (_settings.Ssh != null || _settings.Docker != null)
                 throw new InvalidOperationException("Local Git review is unavailable in an SSH or Docker workspace.");
-            secrets = KnownSecrets(_settings, _temporaryKey);
+            settings = _settings;
+            secrets = KnownSecrets(settings, _temporaryKey);
         }
         if (workspace == null) throw new InvalidOperationException("Select a local project first.");
         if (sessionId != null && (Store.Get(sessionId) is not { ApiManaged: false } chat || chat.Workspace != workspace))
@@ -98,8 +101,32 @@ public sealed partial class AgentHost
             DiffScope.All => GitChangeMode.All,
             _ => throw new ArgumentException("Choose working, staged, all or session.")
         };
+        void CheckSelection()
+        {
+            token.ThrowIfCancellationRequested();
+            if (sessionId != null && (Store.Get(sessionId) is not { ApiManaged: false } row || row.Workspace != workspace))
+                throw new InvalidOperationException("The selected conversation or project changed. Reopen it before reviewing changes.");
+            lock (_settingsLock)
+            {
+                if (_settings with { LastSession = settings.LastSession } != settings ||
+                    Profile.Load() with { LastSession = _persisted.LastSession } != _persisted ||
+                    !secrets.SequenceEqual(KnownSecrets(_settings, _temporaryKey)))
+                    throw new InvalidOperationException("Project access settings changed. Review them before trying again.");
+            }
+        }
+
+        async Task<bool> ReviewLinkedRepository(ApprovalRequest permission, CancellationToken ct)
+        {
+            if (approve == null || permission.ToolName != "inspect_worktree") return false;
+            CheckSelection();
+            if (!await approve(permission, ct).ConfigureAwait(false)) return false;
+            CheckSelection();
+            return true;
+        }
+
         var changes = await GitChanges.ReadAsync(workspace, mode, request.Paths, request.StatOnly,
-            Profile.Home, secrets, token).ConfigureAwait(false);
+            Profile.Home, secrets, token, ReviewLinkedRepository).ConfigureAwait(false);
+        CheckSelection();
         var report = new StringBuilder();
         if (changes.Truncated) report.AppendLine("Partial results. Some files or changes were omitted.");
         if (changes.Empty && !changes.Truncated) return "No matching changes.";

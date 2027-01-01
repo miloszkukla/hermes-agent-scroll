@@ -20,7 +20,7 @@ public sealed class QueueOrderTests : IDisposable
     {
         _store = new SessionStore(Database);
         _peer = new SessionStore(Database);
-        _id = _store.Create("Chat", "workspace", "model").Id;
+        _id = _store.Create(workspace: "workspace", model: "model").Id;
         _review =
         [
             _store.EnqueueInput(_id, "first", [Photo, Document], expectedOrder: []).Id,
@@ -167,7 +167,6 @@ public sealed class QueueOrderTests : IDisposable
     [InlineData(false)]
     public void QueuedTitleCommitsOnlyWithItsReviewedFirstMessage(bool peerRenames)
     {
-        _store.Rename(_id, "New chat");
         var claim = new QueueClaim(_review[0], "model", "workspace", _review);
         var input = _store.QueuedMessage(_id, claim.InputId, _review);
         void Send() => _store.AppendBatch(_id, [new("system", "start"), input], claim, null, "first");

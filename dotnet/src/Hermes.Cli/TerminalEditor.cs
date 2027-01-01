@@ -5,11 +5,13 @@ using Hermes.Application;
 namespace Hermes.Cli;
 
 /// <summary>Interactive terminal input only. Protocol streams, redirected input and approval prompts bypass history.</summary>
-internal sealed class TerminalEditor(TextWriter terminal, IReadOnlyList<string> commands)
+internal sealed class TerminalEditor(TextWriter terminal, IReadOnlyList<string> commands) : IDisposable
 {
     internal sealed record Frame(string[] Lines, int Row, int Column);
     private readonly List<string> _history = [];
-    private Task<ConsoleKeyInfo>? _pending;
+    private readonly TerminalPaste _keys = new(() => Console.ReadKey(intercept: true), () => Console.KeyAvailable);
+    private Task<TerminalInput>? _pending;
+    private bool _bracketed;
 
     internal static bool Supported =>
         !Console.IsInputRedirected && !Console.IsErrorRedirected &&
@@ -19,9 +21,26 @@ internal sealed class TerminalEditor(TextWriter terminal, IReadOnlyList<string> 
     private bool _steeringDraft;
     internal TerminalSideQuestions? Questions { get; init; }
     internal bool RestoredSteering { get; private set; }
-    internal Task<ConsoleKeyInfo> PendingKey => _pending ??= Task.Run(() => Console.ReadKey(intercept: true));
+    internal bool LiteralInput { get; private set; }
+    internal Task<TerminalInput> PendingKey => _pending ??= Task.Run(_keys.Read);
 
-    internal async Task<ConsoleKeyInfo> NextKeyAsync(CancellationToken token)
+    internal void EnableBracketedPaste()
+    {
+        if (_bracketed) return;
+        _bracketed = true;
+        terminal.Write("\u001b[?2004h");
+        terminal.Flush();
+    }
+
+    public void Dispose()
+    {
+        if (!_bracketed) return;
+        _bracketed = false;
+        terminal.Write("\u001b[?2004l");
+        terminal.Flush();
+    }
+
+    internal async Task<TerminalInput> NextKeyAsync(CancellationToken token)
     {
         var key = await PendingKey.WaitAsync(token);
         _pending = null;
@@ -32,14 +51,25 @@ internal sealed class TerminalEditor(TextWriter terminal, IReadOnlyList<string> 
     {
         if (_pending is { IsCompletedSuccessfully: true })
             _pending = null;
-        while (_pending == null && Console.KeyAvailable)
-            Console.ReadKey(intercept: true);
+        if (_pending == null) _keys.DiscardAvailable();
     }
 
     internal void SaveDraft(string text, bool steering = false)
     {
         _draft = text;
         _steeringDraft = steering;
+    }
+
+    internal void StagePaste(string text)
+    {
+        DiscardTypeahead();
+        if (_draft.Length != 0 || text.Length == 0)
+        {
+            terminal.WriteLine("\nPaste ignored. Check the existing draft, size and control characters.");
+            return;
+        }
+        SaveDraft(text, steering: true);
+        terminal.WriteLine("\nPaste held for the next prompt as message text. Review before sending.");
     }
 
     internal async Task<string?> ReadAsync(CancellationToken token, string purpose = "you", string? seed = null,
@@ -54,6 +84,7 @@ internal sealed class TerminalEditor(TextWriter terminal, IReadOnlyList<string> 
         if (purpose == "you")
         {
             seed = _draft;
+            LiteralInput = _draft.Length != 0;
             RestoredSteering = _steeringDraft;
             if (RestoredSteering) rewind = false;
             if (RestoredSteering) suggest = null;
@@ -83,13 +114,26 @@ internal sealed class TerminalEditor(TextWriter terminal, IReadOnlyList<string> 
             for (int batch = 0; batch < 256; batch++)
             {
                 token.ThrowIfCancellationRequested();
-                ConsoleKeyInfo key;
+                TerminalInput input;
                 if (batch == 0)
-                    key = await NextKeyAsync(token);
-                else if (Console.KeyAvailable)
-                    key = Console.ReadKey(intercept: true);
-                else
+                    input = await NextKeyAsync(token);
+                else if (!_keys.TryRead(out input)) break;
+                if (input.Paste is { } paste)
+                {
+                    // Enter after the terminator must be a fresh keystroke. Never answer a question with a paste.
+                    DiscardTypeahead();
+                    Draw(previous, new Frame([""], 0, 0), true);
+                    previous = null;
+                    if (purpose is not ("you" or "edit") || !buffer.Paste(paste))
+                        terminal.WriteLine("Paste ignored. Use ordinary text in the message editor only.");
+                    else
+                    {
+                        if (purpose == "you") LiteralInput = true;
+                        terminal.WriteLine("Pasted message text. Review, then Enter to send literally or Esc to clear.");
+                    }
                     break;
+                }
+                var key = input.KeyInfo;
                 if (key.Key == ConsoleKey.Escape && purpose is "edit" or "pick" or "command" or "local")
                 {
                     DiscardTypeahead();
@@ -98,9 +142,8 @@ internal sealed class TerminalEditor(TextWriter terminal, IReadOnlyList<string> 
                     break;
                 }
                 // Some Unix terminals encode Alt+Enter as two adjacent keys, ESC then CR.
-                if (key.Key == ConsoleKey.Escape && Console.KeyAvailable)
+                if (key.Key == ConsoleKey.Escape && _keys.TryFollowingEscape(out var following))
                 {
-                    var following = Console.ReadKey(intercept: true);
                     if (following.Key == ConsoleKey.Enter || following.KeyChar is '\r' or '\n')
                         key = new ConsoleKeyInfo('\r', ConsoleKey.Enter, false, true, false);
                     else
@@ -126,6 +169,7 @@ internal sealed class TerminalEditor(TextWriter terminal, IReadOnlyList<string> 
                     await buffer.CompleteReferenceAsync(suggest, key.Modifiers.HasFlag(ConsoleModifiers.Shift), token))
                     continue;
                 action = buffer.Handle(key);
+                if (purpose == "you" && buffer.Text.Length == 0) LiteralInput = false;
                 if (action != EditorAction.Continue)
                     break;
             }
@@ -134,7 +178,7 @@ internal sealed class TerminalEditor(TextWriter terminal, IReadOnlyList<string> 
             Draw(previous, Layout(buffer.Text, buffer.Text.Length, Console.WindowWidth, Console.WindowHeight, purpose), true);
             if (action == EditorAction.End)
                 return null;
-            if (purpose == "you" && !string.IsNullOrWhiteSpace(buffer.Text) && _history.LastOrDefault() != buffer.Text &&
+            if (purpose == "you" && !LiteralInput && !string.IsNullOrWhiteSpace(buffer.Text) && _history.LastOrDefault() != buffer.Text &&
                 !IsPrivateCommand(buffer.Text))
             {
                 if (_history.Count >= 100)
@@ -152,7 +196,8 @@ internal sealed class TerminalEditor(TextWriter terminal, IReadOnlyList<string> 
         int length = 1;
         while (length < text.Length && !char.IsWhiteSpace(text[length])) length++;
         string command = text[..length].ToString().ToLowerInvariant();
-        return command is "/btw" or "/plan" or "/init" || BackgroundCommand.IsCommand(command);
+        return command is "/btw" or "/plan" or "/init" or "/prompt" or "/compose" or "/save" ||
+            BackgroundCommand.IsCommand(command) || CliApplication.IsSessionCommand(command);
     }
 
     private void Draw(Frame? previous, Frame current, bool submit)

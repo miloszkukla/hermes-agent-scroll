@@ -76,18 +76,11 @@ public sealed partial class SessionStore
         AppendBatch(id, messages, queued, null);
 
     internal IReadOnlyList<ChatMessage> AppendBatch(string id, IReadOnlyList<ChatMessage> messages, QueueClaim? queued,
-        PromptPolicy? policy, string? queuedTitle = null) => Write(tx =>
+        PromptPolicy? policy, string? initialTitle = null) => Write(tx =>
     {
         if (queued != null) messages = ConsumeQueuedInput(tx, id, queued, messages);
-        if (queued != null && queuedTitle != null)
-        {
-            // A rejected input must not expose its text in an otherwise empty chat's title.
-            using var rename = Command(tx, """
-                UPDATE sessions SET title=$title WHERE id=$id AND profile=$profile AND title='New chat'
-                    AND NOT EXISTS (SELECT 1 FROM messages WHERE session_id=$id)
-                """, ("title", CleanTitle(queuedTitle)), ("id", id), ("profile", Profile));
-            rename.ExecuteNonQuery();
-        }
+        // A rejected input must not expose its text in an otherwise empty chat's title.
+        if (initialTitle != null && messages.Count != 0) SuggestTitle(tx, id, initialTitle);
         using var update = Command(tx, "UPDATE sessions SET updated=$now WHERE id=$id AND profile=$profile",
             ("now", DateTimeOffset.UtcNow.UtcTicks), ("id", id), ("profile", Profile));
         if (update.ExecuteNonQuery() != 1)
@@ -157,6 +150,7 @@ public sealed partial class SessionStore
     private SessionInfo Fork(SqliteTransaction tx, string id, long? boundary, bool before, bool apiManaged = false)
     {
         var source = Require(tx, id);
+        if (apiManaged && !source.ApiManaged) throw Missing();
         if (boundary is long sequence)
         {
             if (before)
@@ -170,8 +164,9 @@ public sealed partial class SessionStore
             else
                 CheckBoundary(tx, id, sequence, active: false);
         }
-        var copy = InsertSession(tx, BranchTitle(tx, source.Title), source.Workspace, source.Model, id, apiManaged: apiManaged);
-        if (!apiManaged && Route(tx, id) is { } route) Bind(tx, copy.Id, route);
+        var title = BranchTitle(tx, source.Title, apiManaged, source.Workspace);
+        var copy = InsertSession(tx, title, source.Workspace, source.Model, id, apiManaged: apiManaged);
+        if (!apiManaged && !source.ApiManaged && Route(tx, id) is { } route) Bind(tx, copy.Id, route);
         using var clone = Command(tx, """
             INSERT INTO messages(session_id, role, content, timestamp, tool_calls, tool_call_id, tool_name,
                                  is_error, attachments, reasoning, active, visible, summary_for)
@@ -186,14 +181,14 @@ public sealed partial class SessionStore
     private static void CheckBoundary(SqliteTransaction tx, string id, long sequence, bool active)
     {
         using var check = Command(tx, $"""
-            SELECT COALESCE(summary_for,id), role, tool_calls FROM messages
+            SELECT COALESCE(summary_for,id), role, COALESCE(tool_calls<>'[]',0) FROM messages
             WHERE session_id=$id AND {(active ? "active" : "visible")}=1 AND COALESCE(summary_for,id)>=$sequence
             ORDER BY COALESCE(summary_for,id) LIMIT 2
             """, ("id", id), ("sequence", sequence));
         using var rows = check.ExecuteReader();
         if (!rows.Read() || rows.GetInt64(0) != sequence)
             throw new ArgumentException("The selected message is no longer available.", nameof(sequence));
-        bool awaitingTool = Text(rows, 2) is not (null or "[]");
+        bool awaitingTool = rows.GetBoolean(2);
         if (awaitingTool || (rows.Read() && rows.GetString(1) == "tool"))
             throw new ArgumentException("The selection splits a tool call from its result.", nameof(sequence));
     }
@@ -201,11 +196,14 @@ public sealed partial class SessionStore
     [GeneratedRegex(@" #[0-9]+$")]
     private static partial Regex NumberedTitle();
 
-    private string BranchTitle(SqliteTransaction tx, string parentTitle)
+    private string BranchTitle(SqliteTransaction tx, string parentTitle, bool apiManaged = false, string? workspace = null)
     {
         string stem = NumberedTitle().Replace(parentTitle, "");
-        using var taken = Command(tx, "SELECT 1 FROM sessions WHERE profile=$profile AND title=$title LIMIT 1",
-            ("profile", Profile), ("title", ""));
+        using var taken = Command(tx, """
+            SELECT 1 FROM sessions s WHERE s.profile=$profile AND s.title=$title COLLATE chat_title
+              AND EXISTS(SELECT 1 FROM api_managed WHERE session_id=s.id)=$api
+              AND ($api=0 OR s.workspace IS $workspace) LIMIT 1
+            """, ("profile", Profile), ("title", ""), ("api", apiManaged), ("workspace", workspace));
         for (int number = 2; ; number++)
         {
             string suffix = " #" + number;

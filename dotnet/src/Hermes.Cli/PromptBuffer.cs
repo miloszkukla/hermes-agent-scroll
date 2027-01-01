@@ -156,6 +156,15 @@ internal sealed class PromptBuffer(IReadOnlyList<string> history, IReadOnlyList<
 
     private void Insert(string value) => Replace(Cursor, Cursor, value);
 
+    internal bool Paste(string text)
+    {
+        if (text.Length == 0 || text.Length > TerminalPaste.Limit - Text.Length) return false;
+        _references = null;
+        _completions = null;
+        Insert(text);
+        return true;
+    }
+
     private void Replace(int start, int end, string value)
     {
         Text = string.Concat(Text.AsSpan(0, start), value, Text.AsSpan(end));

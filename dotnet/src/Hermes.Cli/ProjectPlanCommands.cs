@@ -29,7 +29,7 @@ public sealed partial class CliApplication
         if (task.Length > 16_000 || WorkspaceReferences.HasReferences(task))
             throw new ArgumentException("Enter a plain-text task of up to 16,000 characters. Name project files by relative path.");
         _host.Pause.EnsureRunning();
-        chat.Session ??= _host.CreateChat(_args.Get("name"), chat.Workspace, chat.Model);
+        chat.Session ??= _host.CreateChat(null, chat.Workspace, chat.Model);
         string id = chat.Session.Id;
         if (_host.Store.Get(id)?.Workspace != chat.Workspace)
             throw new InvalidOperationException("The selected project changed. Resume the chat before continuing.");

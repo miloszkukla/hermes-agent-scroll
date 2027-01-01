@@ -8,7 +8,7 @@ namespace Hermes.Runtime;
 internal sealed class ProviderResponse(ProviderKind kind, Action<string> onText, ReasoningCapture? capture = null)
 {
     private readonly StringBuilder _text = new();
-    private readonly InlineReasoning? _inline = kind == ProviderKind.ChatCompletions ? new() : null;
+    private readonly Context.InlineReasoning? _inline = kind == ProviderKind.ChatCompletions ? new() : null;
     private readonly StringBuilder _reasoning = new();
     private readonly SortedDictionary<int, Call> _calls = [];
     private readonly ResponseSequence _outputItems = new();

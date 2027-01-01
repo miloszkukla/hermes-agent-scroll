@@ -55,7 +55,8 @@ public sealed partial class MainWindow
         if (line.Length < 2 || line[0] != '/') return false;
         return Matches(line, "/pause") || Matches(line, "/agents") || Matches(line, "/tasks") ||
             Matches(line, "/btw") || Matches(line, "/diff") || Matches(line, "/plan") || Matches(line, "/init") ||
-            BackgroundDraft(line) || QueueCommand.IsCommand(text);
+            BackgroundDraft(line) || ComposeCommand(line) || Matches(line, "/save") || SessionCommand(line) ||
+            QueueCommand.IsCommand(text);
     }
 
     private static bool Matches(ReadOnlySpan<char> line, string name) =>
@@ -66,11 +67,16 @@ public sealed partial class MainWindow
         Matches(line, "/bg") || Matches(line, "/background") || Matches(line, "/review");
 
     private static bool SideDraft(string draft) =>
-        Matches(draft.AsSpan().TrimStart(), "/btw") || BackgroundDraft(draft.AsSpan().TrimStart());
+        Matches(draft.AsSpan().TrimStart(), "/btw") || BackgroundDraft(draft.AsSpan().TrimStart()) ||
+        ComposeCommand(draft.AsSpan().TrimStart()) || Matches(draft.AsSpan().TrimStart(), "/save") ||
+        SessionCommand(draft.AsSpan().TrimStart());
 
     private Task OperatorCommandAsync(ChatViewModel chat)
     {
         string text = chat.Draft.Trim();
+        if (SessionCommand(text)) return SessionCommandAsync(chat, text, chat.Draft);
+        if (ComposeCommand(text)) return ComposeAsync(chat, true);
+        if (Matches(text, "/save")) return SaveTranscriptAsync(chat, chat.Draft);
         if (text.StartsWith("/pause", StringComparison.OrdinalIgnoreCase)) return DispatchCommandAsync(chat, text);
         if (BackgroundDraft(text)) return BackgroundCommandAsync(chat, chat.Draft);
         if (SideDraft(text)) return OpenSideQuestionAsync(chat, chat.Draft);

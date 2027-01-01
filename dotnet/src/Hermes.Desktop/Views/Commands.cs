@@ -48,6 +48,7 @@ public sealed partial class MainWindow
             case Key.H when e.KeyModifiers.HasFlag(KeyModifiers.Shift): Run(() => RecallAsync()); break;
             case Key.F: Find(null, e); break;
             case Key.K: Palette(null, e); break;
+            case Key.E: Run(() => ComposeAsync(_current)); break;
             case Key.O: Run(() => PickProjectAsync()); break;
             case Key.V when e.KeyModifiers.HasFlag(KeyModifiers.Shift): Run(PasteImageAsync); break;
             case Key.OemComma: ShowSettings(null, e); break;
@@ -60,6 +61,9 @@ public sealed partial class MainWindow
     private IReadOnlyList<(string Title, Func<Task> Run)> CommandsList() =>
     [
         ("New chat", FreshAsync),
+        ("Resume a chat", () => SessionCommandAsync(_current, "/resume", null)),
+        ("Compose a prompt", () => ComposeAsync(_current)),
+        ("Save transcript", () => SaveTranscriptAsync(_current)),
         ("Close current tab", CloseCurrentTabAsync),
         (SplitOpen ? "Keep focused chat" : "Split chats", () => SplitAsync()),
         ("Chat personality", () => ChoosePersonalityAsync()),
@@ -150,6 +154,11 @@ public sealed partial class MainWindow
 
     private async Task<bool> SlashAsync(ChatViewModel chat, string text)
     {
+        if (SessionCommand(text))
+        {
+            await SessionCommandAsync(chat, text, chat.Draft == "/" || chat.Draft.Trim() == text ? chat.Draft : null);
+            return true;
+        }
         string[] fields = text.Split((char[]?)null, 2, StringSplitOptions.RemoveEmptyEntries);
         string command = fields[0].ToLowerInvariant();
         string? value = fields.Length > 1 ? fields[1] : null;
@@ -183,7 +192,7 @@ public sealed partial class MainWindow
         }
         switch (command)
         {
-            case "/new": case "/reset": case "/clear": await FreshAsync(); break;
+            case "/clear": await FreshAsync(); break;
             case "/local": await ManageLocalModelAsync(); break;
             case "/help": await HelpAsync(); break;
             case "/status": case "/usage": await UsageAsync(); break;
@@ -230,9 +239,6 @@ public sealed partial class MainWindow
             case "/inbox": await InboxAsync(); break;
             case "/kanban": case "/board": await BoardAsync(); break;
             case "/compress": case "/compact": await CompressAsync(value); break;
-            case "/branch": case "/fork":
-                if (chat.Id != null) await BranchByIdAsync(chat.Id);
-                break;
             case "/retry":
                 var store = _host.Store;
                 var prompt = chat.Id == null ? null : await Task.Run(() => store.LatestUserMessage(chat.Id), _lifetime.Token);
@@ -246,17 +252,6 @@ public sealed partial class MainWindow
                     break;
                 }
                 await RetryPromptAsync(chat, prompt);
-                break;
-            case "/title": case "/rename":
-                if (chat.Id == null) throw new InvalidOperationException("Send a message before naming this chat.");
-                if (value == null) await RenameAsync(chat.Id);
-                else
-                {
-                    _host.Store.Rename(chat.Id, value);
-                    chat.Title = value;
-                    RefreshHeader();
-                    await RefreshAsync();
-                }
                 break;
             case "/export":
                 if (chat.Id != null) await ExportAsync(chat.Id, value == "json");
@@ -338,6 +333,7 @@ public sealed partial class MainWindow
         Ctrl+Shift+S       Split chats or keep focused chat
         Ctrl+G             Steer an active turn
         Ctrl+K             Command center
+        Ctrl+E             Compose a prompt
         Ctrl+B             Toggle conversation list
         Ctrl+Shift+F       Search history
         Ctrl+Shift+H       Recall earlier chats
@@ -353,11 +349,14 @@ public sealed partial class MainWindow
 
         On macOS, use Command in place of Ctrl.
 
-        /new  /model  /local  /title  /status  /tools  /projects  /skin
+        /new [NAME]  /model  /local  /title [NAME]  /status  /tools  /projects  /skin
+        /resume [NAME | ID | N]  /resume search TEXT  /branch [--here] [NAME]
+        /prompt [TEXT] or /compose [TEXT]  ·  edit or send a multiline prompt
+        /save [md | html | json] [FILENAME] [redact]  ·  review a transcript
         /skills  /hub [query]  /memory  /cron  /inbox  /kanban  /messaging  /settings
         /learn [focus]  /journey  /soul  /checkpoints  /file-history  /rollback [ID]  /activity
         /context  /compress [--preview] [--keep N | focus]  /insights [days]  /usage  /api  /webhooks
-        /branch  /retry  /undo [N]  /rewind [N | fork N]  /split  /personality
+        /retry  /undo [N]  /rewind [N | fork N]  /split  /personality
         /goal [OBJECTIVE]  /goal resume [N]  /subgoal add TEXT
         /agents or /tasks  ·  inspect, steer or stop a subagent
         /btw QUESTION  ·  ask separately about this conversation

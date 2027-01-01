@@ -1,9 +1,13 @@
+using System.Diagnostics;
 using System.Text;
 using Hermes.Context;
+using Hermes.Core;
 
 namespace Hermes.Tools;
 
 public enum GitChangeMode { Working, Staged, All }
+
+public sealed class GitWorktreeDeclinedException() : InvalidOperationException("Linked Git metadata review was declined.");
 
 public sealed record GitChangesReport(string Stat, string Diff, IReadOnlyList<string> Untracked, bool Empty, bool Truncated)
 {
@@ -15,7 +19,7 @@ public static class GitChanges
 {
     public static async Task<GitChangesReport> ReadAsync(string workspace, GitChangeMode mode = GitChangeMode.Working,
         IReadOnlyList<string>? paths = null, bool statOnly = false, string? profileHome = null,
-        IReadOnlyList<string>? knownSecrets = null, CancellationToken token = default)
+        IReadOnlyList<string>? knownSecrets = null, CancellationToken token = default, ApprovalHandler? approve = null)
     {
         token.ThrowIfCancellationRequested();
         ArgumentException.ThrowIfNullOrWhiteSpace(workspace);
@@ -26,18 +30,33 @@ public static class GitChanges
         var selected = paths?.ToArray() ?? [];
         var secrets = knownSecrets?.ToArray() ?? [];
         using var limit = CancellationTokenSource.CreateLinkedTokenSource(token);
-        limit.CancelAfter(TimeSpan.FromSeconds(15));
+        var budget = TimeSpan.FromSeconds(15);
+        var elapsed = Stopwatch.StartNew();
+        limit.CancelAfter(budget);
         try
         {
+            using var inspection = await Task.Run(() =>
+                new GitInspection(workspace, mode, selected, statOnly, profileHome, secrets, limit.Token, approve != null),
+                limit.Token).ConfigureAwait(false);
+            if (inspection.Worktree is { } linked)
+            {
+                // A human review is not part of the bounded Git read.
+                limit.CancelAfter(Timeout.InfiniteTimeSpan);
+                limit.Token.ThrowIfCancellationRequested();
+                var remaining = budget - elapsed.Elapsed;
+                if (remaining <= TimeSpan.Zero)
+                    throw new TimeoutException("The Git preview reached its time limit. Select a smaller set of paths.");
+                await linked.ApproveAsync(approve!, token).ConfigureAwait(false);
+                limit.CancelAfter(remaining);
+            }
             return await Task.Run(() =>
             {
-                var inspection = new GitInspection(workspace, mode, selected, statOnly, profileHome, secrets, limit.Token);
                 var result = inspection.Read();
                 limit.Token.ThrowIfCancellationRequested();
                 return result;
             }, limit.Token).ConfigureAwait(false);
         }
-        catch (OperationCanceledException) when (!token.IsCancellationRequested)
+        catch (OperationCanceledException) when (limit.IsCancellationRequested && !token.IsCancellationRequested)
         {
             throw new TimeoutException("The Git preview reached its time limit. Select a smaller set of paths.");
         }
@@ -49,7 +68,7 @@ public static class GitChanges
     }
 }
 
-internal sealed partial class GitInspection
+internal sealed partial class GitInspection : IDisposable
 {
     private static readonly UTF8Encoding Utf8 = new(false, true);
     private readonly FileAccessPolicy _work;
@@ -59,9 +78,10 @@ internal sealed partial class GitInspection
     private readonly bool _statOnly;
     private readonly string[] _secrets;
     private readonly CancellationToken _token;
+    internal GitWorktree? Worktree { get; }
 
     internal GitInspection(string workspace, GitChangeMode mode, string[] paths, bool statOnly, string? profileHome,
-        string[] secrets, CancellationToken token)
+        string[] secrets, CancellationToken token, bool canReview)
     {
         if (!Path.IsPathFullyQualified(workspace) || workspace.StartsWith("//", StringComparison.Ordinal) ||
             workspace.StartsWith(@"\\", StringComparison.Ordinal) || workspace.Any(FileAccessPolicy.UnsafeControl))
@@ -81,12 +101,22 @@ internal sealed partial class GitInspection
         FileAccessPolicy.RejectLinkedAncestors(root);
         _work.Resolve(".");
         _git.Resolve(".");
-        if (!Directory.Exists(_git.Root))
-            throw new InvalidOperationException("Select a repository root with its own .git directory. Linked worktrees are unsupported.");
-        GitSource.Require(FileAccessPolicy.Stamp(_work.Root, directory: true).Device ==
-            FileAccessPolicy.Stamp(_git.Root, directory: true).Device);
         _paths = paths.Select(ValidateSelection).Distinct(StringComparer.Ordinal).ToArray();
+        if (Directory.Exists(_git.Root))
+            GitSource.Require(FileAccessPolicy.Stamp(_work.Root, directory: true).Device ==
+                FileAccessPolicy.Stamp(_git.Root, directory: true).Device);
+        else
+        {
+            if (!File.Exists(_git.Root))
+                throw new InvalidOperationException("Select a local Git repository or linked worktree root.");
+            if (!canReview)
+                throw new InvalidOperationException("Linked Git metadata requires an interactive review for this preview.");
+            Worktree = new GitWorktree(_work, excluded, secrets, token);
+            _git = Worktree.Common;
+        }
     }
+
+    public void Dispose() => Worktree?.Dispose();
 
     private string ValidateSelection(string path)
     {
@@ -120,7 +150,7 @@ internal sealed partial class GitInspection
         char.GetUnicodeCategory(c) is System.Globalization.UnicodeCategory.Format or
             System.Globalization.UnicodeCategory.LineSeparator or System.Globalization.UnicodeCategory.ParagraphSeparator;
 
-    private static bool PrivateName(string part)
+    internal static bool PrivateName(string part)
     {
         var name = part.ToLowerInvariant();
         if (name is ".authinfo" or ".htpasswd" or ".password-store" or ".secrets" or "secrets" or
@@ -140,7 +170,8 @@ internal sealed partial class GitInspection
 
     internal GitChangesReport Read()
     {
-        var data = new GitSource(_git, _token);
+        Worktree?.Verify();
+        var data = new GitSource(_git, _token, Worktree?.Admin);
         var catalog = new GitCatalog(data);
         var patch = new GitPatch(_statOnly, _secrets, _token);
         var index = catalog.Index();
@@ -167,6 +198,11 @@ internal sealed partial class GitInspection
             }
             try
             {
+                if (Worktree != null && !Worktree.OwnPath(path))
+                {
+                    patch.Omitted = true;
+                    continue;
+                }
                 _work.Resolve(path);
                 byte[]? right = null;
                 string? mode = null;
@@ -204,6 +240,7 @@ internal sealed partial class GitInspection
             }
         }
         data.Recheck();
+        Worktree?.Verify();
         return patch.Report();
     }
 

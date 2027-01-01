@@ -37,7 +37,7 @@ public sealed partial class CliApplication
             if (chat.Session == null && kind == SideJobKind.Review)
                 throw new InvalidOperationException("Send a message or resume a chat before asking for a review.");
             _host.Pause.EnsureRunning();
-            chat.Session ??= _host.CreateChat(_args.Get("name"), chat.Workspace, chat.Model);
+            chat.Session ??= _host.CreateChat(null, chat.Workspace, chat.Model);
             var handle = await _host.StartSideJobAsync(chat.Session.Id, kind, request.Value,
                 (proposal, ct) => proposal.ToolName == (kind == SideJobKind.Review ? "review" : "background")
                     ? ApproveTerminalSelectionAsync(proposal, ct) : Task.FromResult(false), token, chat.Model);

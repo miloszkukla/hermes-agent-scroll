@@ -54,6 +54,14 @@ Import and preview now inspect an isolated snapshot and honor logical display or
 | [Messaging resume](https://github.com/miloszkukla/hermes-agent-scroll/blob/3adeaf6889d7de273a430f43b72c1df0ed474d2e/tests/gateway/test_resume_command.py) | The native adapters kept only the current route selection. Named conversations, a recent list, resume and private branches now use the same sender, room and thread as the original chat. | Restart the bot, switch by title or number and try another sender or topic. Check `Messaging/ConversationControlTests.cs` and `Messaging/ConversationIndexTests.cs`. Old journals can restore only the selection they actually recorded. |
 | [Profile notes](https://github.com/miloszkukla/hermes-agent-scroll/blob/3adeaf6889d7de273a430f43b72c1df0ed474d2e/tools/memory_tool_store.py) | Prompt notes could remain stale after a reviewed memory change. Eligible native chats receive updated notes on the next request while preserving earlier messages. Large skill catalogs retain names before descriptions. | Change notes, compact and restore a backup. Imported, shared and previously unenrolled histories must stay isolated. Check `Application/ConversationPromptTests.cs` and `Tools/MemoryPromptGuardTests.cs`. |
 
+## Selection, composition and saving
+
+Main’s [session handler](https://github.com/miloszkukla/hermes-agent-scroll/blob/3adeaf6889d7de273a430f43b72c1df0ed474d2e/hermes_cli/cli_commands_mixin.py#L649) can resume by title, ID or selection. The native [session selector](../src/Hermes.Application/SessionSelector.cs) checks the selected private chat again before opening it. A new entry above it cannot redirect a previously displayed number. Private titles are assigned inside the same transaction as creation or branching. A user title of `New chat` survives automatic naming. Connected clients use owner-issued session identities and keep the private list separate.
+
+The [terminal editor](TerminalComposer.md) and [Avalonia editor](Desktop.md#compose-a-longer-prompt) handle multiline text without reinterpreting a pasted slash command. Draft conflicts and refused file previews leave the message unsent. An editor failure cannot authorize a seeded prompt.
+
+Main’s [session exporter](https://github.com/miloszkukla/hermes-agent-scroll/blob/3adeaf6889d7de273a430f43b72c1df0ed474d2e/hermes_cli/session_export.py) distinguishes readable transcripts from restorable JSON. Native `/save` reviews one bounded snapshot of committed conversation text, checks it again at publication and refuses to replace an existing file. All three native `/save` formats are transcripts. The separate JSON backup includes more sensitive state. See [save a transcript](Desktop.md#save-a-transcript).
+
 ## Long conversations
 
 Main’s [history window](https://github.com/miloszkukla/hermes-agent-scroll/blob/3adeaf6889d7de273a430f43b72c1df0ed474d2e/apps/desktop/src/app/chat/history-window.test.tsx) and [stored reads](https://github.com/miloszkukla/hermes-agent-scroll/blob/3adeaf6889d7de273a430f43b72c1df0ed474d2e/gateway/session_stored_reads.py) treat display history separately from active model context. The first port read all visible local rows including attachments when opening a chat. A connected resume could also fetch the entire transcript. For a compacted chat the owner’s physical row count can differ from the length of the visible conversation.
@@ -139,6 +147,12 @@ Main [writes a project plan](https://github.com/miloszkukla/hermes-agent-scroll/
 [Project plans](Desktop.md#plan-project-work) use a separate read-only reader and at most eight tool rounds. The native clients keep the proposal out of chat history and require approval for a new file under `.hermes/plans/`. Read-only mode previews the result. [Local diffs](GitChanges.md) compare raw files against the index or HEAD without invoking repository helpers, filters or a shell. A separate session view reads retained checkpoints. Local-only scope, unsupported Git layouts and omitted paths are documented in the guide.
 
 **Check** · Attempt a model-requested write during planning. Decline a plan, swap the selected folder while reviewing another and approve one unchanged proposal. Only the final approved document should exist. Compare staged and unstaged edits to the same file, plus an untracked file. See [application planning tests](../tests/Hermes.Application.Tests/ProjectPlanTests.cs), [desktop workspace tests](../tests/Hermes.Desktop.Tests/ProjectChangesTests.cs) and [Git fixtures](../tests/Hermes.Tools.Tests/GitChangesTests.cs).
+
+### Linked worktrees
+
+In a [linked worktree](GitChanges.md#linked-worktrees), the index and HEAD belong to the selected checkout. Shared objects and refs belong to the common repository. The native reader verifies the reciprocal route and requests access to that specific metadata for each preview. A substituted pointer, including a replacement with identical bytes during approval, invalidates the operation. Creating and pruning worktrees remains separate from reading changes.
+
+![Review the selected checkout and the shared metadata paths](images/worktree-approval.png)
 
 ### Project instructions
 

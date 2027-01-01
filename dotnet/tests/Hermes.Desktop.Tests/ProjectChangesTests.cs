@@ -6,6 +6,43 @@ namespace Hermes.Desktop.Tests;
 
 public sealed partial class WindowTests
 {
+    [AvaloniaTheory]
+    [InlineData(true, false)]
+    [InlineData(false, false)]
+    [InlineData(true, true)]
+    public Task DesktopDiffRequestsSeparateConsentBeforeReadingLinkedMetadata(bool approve, bool revoke) =>
+        WithWindowAsync(async (window, _) =>
+        {
+            var chat = window.CurrentChat;
+            string project = chat.Workspace!;
+            var common = Path.Combine(window.Host.Profile.Root, "primary", ".git");
+            string admin = Directory.CreateDirectory(Path.Combine(common, "worktrees", "linked")).FullName;
+            Directory.CreateDirectory(Path.Combine(common, "objects"));
+            Directory.CreateDirectory(Path.Combine(common, "refs", "heads"));
+            File.WriteAllText(Path.Combine(admin, "commondir"), "../..\n");
+            File.WriteAllText(Path.Combine(admin, "HEAD"), "ref: refs/heads/test\n");
+            File.WriteAllText(Path.Combine(admin, "gitdir"), Path.Combine(project, ".git") + "\n");
+            File.WriteAllText(Path.Combine(project, ".git"), "gitdir: " + admin + "\n");
+            File.WriteAllText(Path.Combine(project, "only-here.md"), "Use this local worktree.");
+            chat.Draft = "/diff working";
+            var pending = window.SendAsync();
+            var sheet = await ModalAsync(window);
+            Assert.Equal("Read once", sheet.Accept.Content);
+            var details = Assert.Single(sheet.GetVisualDescendants().OfType<SelectableTextBlock>()).Text;
+            Assert.Contains(admin, details);
+            Assert.Contains(project, details);
+            Assert.DoesNotContain("only-here.md", details);
+            Assert.False(InspectorShows(window, "only-here.md"));
+            if (revoke) window.Host.Configure(window.Host.Settings with { Access = Hermes.Application.AccessMode.Chat });
+            else if (approve) Frame(sheet, "worktree-approval");
+            Click(approve ? sheet.Accept : sheet.Cancel);
+            await pending;
+            Assert.Equal(approve && !revoke, InspectorShows(window, "only-here.md"));
+            if (!approve) Assert.True(InspectorShows(window, "declined"));
+            if (revoke) Assert.True(InspectorShows(window, "settings changed"));
+            Assert.Empty(window.Host.Store.List());
+        }, ConfigureProject);
+
     [AvaloniaFact]
     public Task DesktopDiffSessionUsesRetainedFileHistoryWithoutMakingAnotherTurn() => WithWindowAsync(async (window, provider) =>
     {

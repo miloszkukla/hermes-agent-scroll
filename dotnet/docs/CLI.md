@@ -68,21 +68,24 @@ For a private `chat` session with a selected workspace, type `Review @file:READM
 
 | Commands | Effect |
 | --- | --- |
+| `/prompt [TEXT]`, `/compose [TEXT]` | [Edit a prompt in an external editor](TerminalComposer.md) before approving it for submission. |
+| `/save FORMAT [FILENAME] [redact]` | [Preview the exact Markdown, JSON or offline HTML transcript](TerminalSave.md) and create a new file. |
 | `/activity` | Read the latest saved task list for this chat, including a plan from a previous session. |
 | `/bg TASK`, `/review [FOCUS]` | [Start a separate task or review](TerminalBackground.md) with its own approval and stop control. |
 | `/init [NOTES]` | [Prepare project instructions](TerminalInit.md) and review the exact `AGENTS.md` update. |
 | `/plan [TASK]` | [Draft a project plan](TerminalPlan.md) and decide whether to save the Markdown. |
 | `/q`, `/q TEXT`, `/q drain` | [Inspect, edit and review](TerminalQueue.md) pending prompts. Leave chat with `/quit` or `/exit`. |
 | `/s TEXT`, `/stop` | Guide the current turn or interrupt it and hold pending private messages. |
-| `/diff [SCOPE] [--stat] [PATH ...]` | [Compare working, staged, all or session changes](GitChanges.md) on this device. |
+| `/diff [SCOPE] [--stat] [PATH ...]` | [Compare working, staged, all or session changes](GitChanges.md) on this device. [Review linked worktree access](TerminalDiff.md) for each preview. |
 | `/pause [REASON]`, `/pause status`, `/pause off` | Hold, inspect or resume new work on the local profile. |
 | `/goal`, `/goal set TEXT`, `/goal resume [N]`, `/subgoal add TEXT` | Inspect, save or run a [bounded goal](Goals.md) with optional success criteria. |
 | `/loop`, `/loop [INTERVAL] TASK [--times N] [--later] [--until CONDITION]` | View or review [recurring checks](Goals.md#check-for-a-change). Ctrl+C pauses the local timer. |
 | `/new [TITLE]`, `/reset [TITLE]`, `/clear` | Start another chat in the same workspace. `/clear` also clears the interactive terminal screen. |
-| `/resume [ID]`, `/sessions`, `/history`, `/search WORDS` | Select or inspect a chat. |
+| `/resume`, `/resume search WORDS`, `/resume NAME`, `/resume N` | [Browse saved chats](TerminalSessions.md) or select a specific chat by name, ID or displayed number. |
+| `/sessions`, `/history`, `/search WORDS` | List recent sessions, print the current transcript or search messages. |
 | `/recall [QUERY]`, `/recall @session:PROFILE/ID [#MESSAGE]` | Find and inspect earlier conversations locally. |
 | `/retry` | Resend the last saved user prompt in a separate branch. |
-| `/rename TITLE`, `/pin`, `/unpin`, `/branch` | Organize the current conversation or continue in a copy. |
+| `/title [NAME]`, `/rename NAME`, `/pin`, `/unpin`, `/branch [--here] [NAME]` | Organize the current conversation or continue in a named copy. |
 | `/compact [FOCUS]`, `/compress here [N] [--preview]` | Summarize older messages or estimate a change while keeping recent exchanges. |
 | `/usage`, `/export [FILE]` | Check recorded totals or export history. |
 | `/context [all]`, `/ctx [all]` | Estimate the active prompt, tool schemas, output reserve and remaining room. |
@@ -112,7 +115,7 @@ Checkpoints cover approved workspace file edits in this session and process. Res
 
 `/retry` copies the conversation up to the last saved user message and sends that message again, including its stored attachments. The CLI switches to the new branch and prints the original session ID. Its earlier answer and tool results remain in the original conversation, even if the retry fails. Pending files and guides wait for the next new prompt. Repeating a turn can incur charges and propose new tool actions. Earlier file changes stay in place. Review any new approval request carefully.
 
-`/reset` and `/new` create a fresh session immediately. They clear pending attachments, queued skills and the temporary reply style. The earlier session stays available through `/resume`. `/clear` also clears the visible screen on a supported terminal. Terminal command history stays available until the CLI exits.
+`/reset` and `/new` create a fresh session immediately with a fresh reply style. Staged files and skills stay in this terminal under the earlier private chat. Return with `/resume` and use `/draft` to restore them or `/draft discard` to drop them. Resolve held text before switching. `/clear` also clears the visible screen on a supported terminal. See [drafts, queues and paste](TerminalSessions.md#drafts-queues-and-paste).
 
 ### Reply styles and skill shortcuts
 

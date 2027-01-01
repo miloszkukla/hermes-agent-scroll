@@ -200,14 +200,14 @@ internal sealed partial class SessionAuthority : IAsyncDisposable
                     session_create = new
                     {
                         sources = new[] { "gui", "cli", "tui", "oneshot" },
-                        parameters = new[] { "request_id", "source", "cwd", "title", "model" }
+                        parameters = new[] { "request_id", "source", "cwd", "title", "model", "create_only" }
                     }
                 },
                 "session.create" => Create(viewer, p),
                 "inbox.list" => Inbox(p),
                 "inbox.read" => ReadInbox(p),
                 "session.list" => List(p),
-                "session.resume" => Mount(viewer, Find(p.Require("session_id")), p.Flag("omit_messages", false)),
+                "session.resume" => Resume(viewer, p),
                 "session.detach" => Detach(viewer, p),
                 "session.info" => Info(Find(p.Require("session_id"))),
                 "session.events.since" => Replay(p),
@@ -235,6 +235,7 @@ internal sealed partial class SessionAuthority : IAsyncDisposable
     IEnumerable<string> Capabilities()
     {
         yield return "session-list-picker-v1";
+        yield return "dotnet-session-selection-v1";
         yield return "session-transcript-v1";
         yield return "dotnet-session-btw-v1";
         if (_backgroundWorkspace != null)

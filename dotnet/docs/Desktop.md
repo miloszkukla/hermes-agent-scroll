@@ -130,6 +130,32 @@ The right rail opens the file browser, command runner, Git changes, web sources,
 
 Use `/file-history` or `/file-history src/App.cs` to inspect the differences for one file. Compare the earlier and later versions or save an older revision to a **new** project file. Review the approval before writing. If the file changed independently, Hermes can block a restore to protect your edits.
 
+## Compose a longer prompt
+
+Press **Ctrl+E** to edit the current composer in a larger window. Or type `/prompt Explain the failure` or `/compose`. **Use draft** returns to the composer without sending. **Send now** follows the regular checks for local files and model access. If another turn is running, use the draft option. Attached files stay with the chat.
+
+![An editable multiline prompt with separate draft and send actions](images/compose-prompt.png)
+
+A leading slash is literal inside this editor. An extra slash in the composer protects the saved draft against command interpretation. If another client saved different text during editing, choose **Compare drafts** and select the version to keep. Resolving a conflict never sends the prompt. See [the terminal editor](TerminalComposer.md) for the corresponding external-editor workflow.
+
+## Name and resume chats
+
+Use `/new Release planning` to start a named private chat. `/title` opens the rename dialog and `/title Publish checklist` applies the new title. `/branch Test on Linux` creates a named copy with the same project and saved messages. `/fork` is an alias. A branch starts without its parent's pending messages or ongoing work. Local chats already stay in this application, so `--here` has no further effect.
+
+Use `/resume` to browse active chats or `/resume search startup` to narrow the results. Open a row or close the list and enter `/resume 2` to select its second row. Numbers use the displayed order. If a selected row changed, refresh the list. `/resume Release planning` and `/resume ID` also work. A restored chat keeps its own draft and project. Check the provider before continuing.
+
+![Opening a private conversation by its displayed number](images/resume-chats.png)
+
+A connected chat uses the current gateway’s list and permissions. An original Hermes gateway may reopen an existing conversation when given a name. The desktop asks before using this operation. A native owner supports exclusive named creation. No prompt is sent by selecting a chat.
+
+## Save a transcript
+
+Enter `/save` to choose a format and a new filename. Use `/save html "release notes.html" redact` for an offline HTML file or `/save md` for a Markdown file in the profile's `sessions/saved` folder. A relative filename uses the selected local project. Existing files are protected.
+
+![Review the exact destination, omitted data and transcript text](images/transcript-preview.png)
+
+The preview includes saved user and assistant text. Review it for private information even with extra credential scanning enabled. The JSON transcript leaves out system instructions, private reasoning, tool contents, attachments and unsent drafts. For a full private copy use **Export JSON backup** from the chat menu. Connected chats cannot save through the private profile.
+
 ## Conversations, tabs and drafts
 
 Long conversations open at the latest page. Select **Earlier** to read further back. The initial local page is limited to 80 messages and 3 MiB of stored fields. For a very large local message, use **Load full message** before editing or copying. The model still gets its own [active context](Context.md). Display pages never trim a conversation on disk.
@@ -239,6 +265,7 @@ On macOS use Command in place of Ctrl. The command center and slash suggestions 
 
 | Keys | Action |
 | --- | --- |
+| Ctrl+E | Edit a prompt in a larger window |
 | Ctrl+K or Ctrl+Comma | Open the command center or settings |
 | Ctrl+N, Alt+N or Ctrl+T | New chat |
 | Ctrl+Tab, Ctrl+Shift+Tab, Ctrl+W | Next tab, previous tab, close tab |

@@ -8,6 +8,7 @@
     <InternalsVisibleTo Include="Hermes.Starmap" />
     <InternalsVisibleTo Include="Hermes.Learning" />
     <InternalsVisibleTo Include="Hermes.Application" />
+    <InternalsVisibleTo Include="hermes-dotnet" />
     <InternalsVisibleTo Include="Hermes.Server" />
     <InternalsVisibleTo Include="Hermes.Tools.Tests" />
     <ProjectReference Include="../Hermes.Core/Hermes.Core.csproj" />

@@ -254,6 +254,30 @@ public sealed partial class A2aRouteTests : IAsyncDisposable
     }
 
     [Theory]
+    [InlineData(false, 65536, HttpStatusCode.OK)]
+    [InlineData(true, 65536, HttpStatusCode.OK)]
+    [InlineData(false, 65537, HttpStatusCode.RequestEntityTooLarge)]
+    [InlineData(true, 65537, HttpStatusCode.RequestEntityTooLarge)]
+    public async Task PeerLimitCountsBytesForBothStreamingAndFixedLengthRequests(bool stream, int length, HttpStatusCode expected)
+    {
+        await _api.StartAsync(a2aConfig: Config);
+        _api.Client.DefaultRequestHeaders.Authorization = new("Bearer", Alice);
+        var value = new { x = new string('a', length - 8) };
+        var bytes = JsonSerializer.SerializeToUtf8Bytes(value);
+        Assert.Equal(length, bytes.Length);
+        using HttpContent content = stream ? JsonContent.Create(value) : new ByteArrayContent(bytes);
+        content.Headers.ContentType = new("application/json");
+        using var result = await _api.Client.PostAsync("a2a", content, Token);
+        Assert.Equal(expected, result.StatusCode);
+        if (expected == HttpStatusCode.OK)
+        {
+            using var body = JsonDocument.Parse(await result.Content.ReadAsStringAsync(Token));
+            Assert.Equal(-32600, body.RootElement.GetProperty("error").GetProperty("code").GetInt32());
+        }
+        Assert.Empty(_api.Provider.Calls);
+    }
+
+    [Theory]
     [InlineData("Origin")]
     [InlineData("X-Forwarded-Host")]
     [InlineData("Sec-Fetch-Site")]

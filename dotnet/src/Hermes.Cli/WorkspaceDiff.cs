@@ -10,7 +10,10 @@ public sealed partial class CliApplication
             ReferenceEquals(diagnostics, Console.Error) && Console.IsErrorRedirected)
             throw new InvalidOperationException("Review project changes in an interactive terminal with private output.");
         var request = WorkspaceDiff.Parse(arguments);
-        var text = await _host.WorkspaceDiffAsync(sessionId, workspace, request, token).ConfigureAwait(false);
+        var text = await _host.WorkspaceDiffAsync(sessionId, workspace, request, token,
+            (permission, ct) => permission.ToolName == "inspect_worktree" && CanReviewLocalInput && LocalTerminal &&
+                _editor?.RestoredSteering != true ? ApproveTerminalSelectionAsync(permission, ct) : Task.FromResult(false))
+            .ConfigureAwait(false);
         output.WriteLine(Clean(text));
     }
 }

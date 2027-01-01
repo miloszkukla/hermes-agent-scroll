@@ -37,9 +37,11 @@ public sealed partial class SessionStore
         bind.ExecuteNonQuery();
     }
 
-    internal SessionInfo CreateBound(string title, string? workspace, string? model, SessionRoute route) => Write(tx =>
+    internal SessionInfo CreateBound(string? title, string? workspace, string? model, SessionRoute route,
+        bool localModel = false) => Write(tx =>
     {
-        var row = InsertSession(tx, CleanTitle(title), workspace, model);
+        var row = InsertSession(tx, CleanTitle(title ?? (localModel ? "Local model" : "New chat")), workspace, model);
+        if (title != null) MarkTitle(tx, row.Id);
         Bind(tx, row.Id, route);
         return row;
     });

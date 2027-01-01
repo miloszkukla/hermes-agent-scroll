@@ -14,6 +14,8 @@ internal sealed partial class SessionAuthority
         if (operation == "rewind") return Rewind(state, p, payload, request);
         var signature = Wire.Digest(p);
         if (_registry.PreviousEdit(id, request, signature) is { } previous) return previous;
+        if (p.Text("expected_subscription_id") is { } subscription && subscription != state.Subscriptions[viewer])
+            throw new RpcFault("selection_changed");
         var meta = _registry.State(id);
         if (p.Number("expected_revision") != meta.Revision) throw new RpcFault("revision_conflict");
         if (operation is not ("rename" or "archive" or "sidebar") && p.Number("expected_generation") != state.Generation)
@@ -30,7 +32,7 @@ internal sealed partial class SessionAuthority
         {
             case "rename":
                 payload.Allow("title");
-                var title = payload.Require("title").Trim();
+                var title = AvailableName(payload.Require("title"), id);
                 result["title"] = title;
                 change = () => _host.Store.Rename(id, title);
                 break;
@@ -59,10 +61,13 @@ internal sealed partial class SessionAuthority
                 break;
             case "branch":
                 payload.Allow("title", "through_message_id");
-                var childTitle = payload.Text("title");
+                var parent = Find(id);
+                if (parent.Archived) throw new RpcFault("session_archived");
+                var childTitle = payload.Text("title") is { } supplied ? AvailableName(supplied) : NextBranchName(parent.Title);
                 long? through = payload.TryGetProperty("through_message_id", out _) ? payload.Number("through_message_id") : null;
-                if (through is 0 || (childTitle != null && string.IsNullOrWhiteSpace(childTitle)))
-                    throw new RpcFault("invalid_params");
+                try { _host.Store.ValidateApiBranch(id, parent.Workspace, through); }
+                catch (InvalidOperationException) { throw new RpcFault("incomplete_tool_call"); }
+                result["execution_generation"] = meta.Generation;
                 change = () => result["branched_session_id"] = _registry.Branch(id, through, childTitle).Id;
                 break;
             default:

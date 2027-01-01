@@ -91,13 +91,20 @@ public sealed class PauseChatTests
         Assert.Equal(["First", "Second"], f.Requests[^1].Messages.Where(m => m.Role == "user").Select(m => m.Content));
     }
 
-    [Theory]
-    [InlineData("/new")]
-    [InlineData("/model other")]
-    public async Task SwitchingDestinationForgetsTheHeldInput(string change)
+    [Fact]
+    public async Task HeldInputBlocksChatSwitchUntilExplicitlySubmittedToOriginal()
     {
         using var f = new CliFixture();
-        var result = await f.RunWith($"/pause\nPrivate prompt\n{change}\n/pause off\n/draft\n/quit\n", true, "chat");
+        var result = await f.RunWith("/pause\nPrivate prompt\n/new Other\n/pause off\n/draft\n/quit\n", true, "chat");
+        Assert.Contains("Resolve the pending /draft", result.Error);
+        Assert.Equal("Private prompt", Assert.Single(f.Requests).Messages[^1].Content);
+    }
+
+    [Fact]
+    public async Task SwitchingModelForgetsTheHeldInput()
+    {
+        using var f = new CliFixture();
+        var result = await f.RunWith("/pause\nPrivate prompt\n/model other\n/pause off\n/draft\n/quit\n", true, "chat");
         Assert.Contains("no unsent", result.Error);
         Assert.Empty(f.Requests);
     }

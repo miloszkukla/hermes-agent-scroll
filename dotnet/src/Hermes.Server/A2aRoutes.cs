@@ -1,7 +1,6 @@
 using System.Globalization;
 using Hermes.A2A;
 using Hermes.Application;
-using Microsoft.AspNetCore.Http.Features;
 using static Hermes.A2A.Protocol;
 
 namespace Hermes.Server;
@@ -68,14 +67,12 @@ internal sealed class A2aRoutes : IAsyncDisposable
         }
         if (!HttpMethods.IsPost(request.Method)) throw new ApiError("Use POST.", 405);
         if (request.ContentLength > 65536) throw new ApiError("A2A request exceeds 64 KiB.", 413);
-        if (context.Features.Get<IHttpMaxRequestBodySizeFeature>() is { IsReadOnly: false } size)
-            size.MaxRequestBodySize = 65536;
         object id = JsonSerializer.SerializeToElement<object?>(null);
         object Failure(int code, string message) => new { jsonrpc = "2.0", id, error = new { code, message } };
         object result;
         try
         {
-            var body = await context.BodyAsync();
+            var body = await context.BodyAsync(limit: 65536);
             var key = Field(body, "id");
             if (Optional(body, "jsonrpc", 8) != "2.0" || !(key.ValueKind == JsonValueKind.String &&
                 key.GetString() is { Length: > 0 and <= 128 } || key.ValueKind == JsonValueKind.Number && key.TryGetInt64(out _)))

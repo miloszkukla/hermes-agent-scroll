@@ -1,8 +1,8 @@
 using System.Text;
 
-namespace Hermes.Runtime;
+namespace Hermes.Context;
 
-/// <summary>One streaming Chat Completions reply. Only provider text passes through this filter.</summary>
+/// <summary>Recognizes thinking tags in a single assistant reply. Never run on user input.</summary>
 internal sealed class InlineReasoning
 {
     private static readonly string[] Names =
@@ -16,10 +16,30 @@ internal sealed class InlineReasoning
     private bool _discard;
     private StringBuilder? _mention;
     private bool _afterOpen;
+    private bool _transcript;
+    private char _attributeEnd;
 
     private bool _lineStart = true, _quoteLine, _escaped, _markAtStart;
     private char _quote, _mark, _fence, _last;
     private int _run, _inlineTicks, _fenceSize;
+
+    // Imported replies may contain inline reasoning even when the provider normally
+    // returns it in a separate field. Do not recover a possible prose mention at the
+    // end of an unclosed block when publishing an operator's transcript.
+    internal static string ForTranscript(string text, CancellationToken token)
+    {
+        if (!text.Contains('<')) return text;
+        var filter = new InlineReasoning { _transcript = true };
+        const int ChunkSize = 16 * 1024;
+        var visible = new StringBuilder(Math.Min(ChunkSize, text.Length));
+        for (int offset = 0; offset < text.Length && !filter._discard; offset += ChunkSize)
+        {
+            token.ThrowIfCancellationRequested();
+            visible.Append(filter.Feed(text.Substring(offset, Math.Min(ChunkSize, text.Length - offset))));
+        }
+        if (filter._hidden.Count == 0) visible.Append(filter.Finish());
+        return visible.ToString();
+    }
 
     internal string Feed(string text)
     {
@@ -28,6 +48,14 @@ internal sealed class InlineReasoning
         foreach (char ch in text)
         {
             if (_discard) break;
+            if (_attributeEnd != 0)
+            {
+                // Ignore closing tags and '>' inside a quoted attribute. If the opening
+                // tag is incomplete, the rest of this assistant message stays private.
+                if (ch == _attributeEnd) _attributeEnd = _attributeEnd == '>' ? '\0' : '>';
+                else if (_attributeEnd == '>' && ch is '"' or '\'') _attributeEnd = ch;
+                continue;
+            }
             if (_length != 0 && ContinueTag(ch)) continue;
             if (_length != 0)
             {
@@ -58,7 +86,10 @@ internal sealed class InlineReasoning
 
     private bool ContinueTag(char ch)
     {
-        _prefix[_length] = ch;
+        // Stored replies can include XML-style attributes. Only an exact name
+        // followed by whitespace starts one. The live provider matches literal tags.
+        bool delimiter = _transcript && _length > 1 && char.IsWhiteSpace(ch);
+        _prefix[_length] = delimiter ? '>' : ch;
         var probe = _prefix.AsSpan(0, _length + 1);
         for (int i = 0; i < Tags.Length; i++)
         {
@@ -66,7 +97,12 @@ internal sealed class InlineReasoning
             if (!tag.AsSpan().StartsWith(probe, StringComparison.OrdinalIgnoreCase)) continue;
             if (tag.Length == probe.Length)
             {
-                if (i < Names.Length) Open(i, probe);
+                if (i < Names.Length)
+                {
+                    if (delimiter) _attributeEnd = '>';
+                    Open(i, probe);
+                }
+                else if (delimiter) return true; // Allow whitespace before a closing '>'.
                 else if (_hidden.TryPeek(out int active) && active == i - Names.Length)
                 {
                     _hidden.Pop();

@@ -44,6 +44,7 @@ internal sealed class GatewayConnection : IAsyncDisposable
     internal volatile int BackgroundTasks;
     internal Action<GatewayConnection, string>? MountChanging { get; init; }
     internal bool NativeQueue { get; set; }
+    internal bool NativeSelection { get; set; }
     internal volatile int SideQuestions;
     internal Action<GatewayConnection, JsonElement>? SideArriving { get; init; }
     internal Action<GatewayConnection>? SideClosed { get; init; }

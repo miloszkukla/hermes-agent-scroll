@@ -154,8 +154,9 @@ public sealed class DispatchPauseTests
             queued = await viewer.SubmitAsync(id, "pending", cancellationToken: Token);
             api.Host.Pause.Engage(Reason, global: true);
             release.SetResult();
-            await events.NextAsync("message.complete");
+            var complete = await events.NextAsync("message.complete");
             Assert.True(api.Host.Pause.Resume(global: true));
+            Assert.Contains(events.All, e => e.Type == "session.info" && e.QueueHeld == true && e.Sequence < complete.Sequence);
             Assert.True((await viewer.ResumeAsync(id, Token)).QueueHeld);
             Assert.Single(api.Provider.Calls);
         }
@@ -167,6 +168,53 @@ public sealed class DispatchPauseTests
         Assert.Equal(queued.AdmissionId, Assert.Single(resumed.Pending).AdmissionId);
         Assert.Single(api.Provider.Calls);
         await next.SendQueuedNextAsync(queued, Token);
+        Assert.Equal(queued.AdmissionId, (await observed.NextAsync("message.complete")).ReceiptId);
+        Assert.Equal(2, api.Provider.Calls.Count);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task HeldQueuePrecedesTurnFinishingAndRequiresReviewedReleaseAfterRestart(bool fail)
+    {
+        await using var api = new LocalApi();
+        var release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        api.Provider.Script = async call =>
+        {
+            if (api.Provider.Calls.Count > 1) return new("assistant", "next");
+            call.Delta("active");
+            await release.Task.WaitAsync(call.Token);
+            if (fail) throw new InvalidOperationException("Synthetic failure");
+            return new("assistant", "finished");
+        };
+        await api.StartAsync();
+        GatewayReceipt queued;
+        await using (var viewer = await api.ConnectAsync())
+        {
+            var events = new Events(viewer);
+            var id = (await viewer.CreateAsync(cancellationToken: Token)).Id;
+            await viewer.SubmitAsync(id, "active", cancellationToken: Token);
+            await events.NextAsync("message.delta");
+            queued = await viewer.SubmitAsync(id, "hold this", cancellationToken: Token);
+            api.Host.Pause.Engage(Reason);
+            release.SetResult();
+            var finishing = await events.NextAsync("turn.finishing");
+            Assert.True(api.Host.Pause.Resume());
+            Assert.Contains(events.All, e => e.Type == "session.info" && e.QueueHeld == true && e.Sequence < finishing.Sequence);
+            var complete = await events.NextAsync("message.complete");
+            Assert.Equal(fail ? "error" : "complete", complete.Payload.GetProperty("status").GetString());
+            Assert.Single(api.Provider.Calls);
+        }
+        await api.StartAsync();
+        await using var next = await api.ConnectAsync();
+        var observed = new Events(next);
+        await next.ResumeAsync(queued.SessionId, Token);
+        await Refused(() => next.SubmitAsync(queued.SessionId, "unrelated", cancellationToken: Token), "queue_held");
+        var review = await next.ReadQueueAsync(queued.SessionId, Token);
+        Assert.True(review.QueueHeld);
+        Assert.Equal(queued.AdmissionId, Assert.Single(review.Queued).AdmissionId);
+        Assert.Single(api.Provider.Calls);
+        await next.ResumeQueueAsync(review, Token);
         Assert.Equal(queued.AdmissionId, (await observed.NextAsync("message.complete")).ReceiptId);
         Assert.Equal(2, api.Provider.Calls.Count);
     }

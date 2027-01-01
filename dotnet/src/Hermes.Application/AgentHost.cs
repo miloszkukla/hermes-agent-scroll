@@ -149,7 +149,7 @@ public sealed partial class AgentHost : IDisposable
     public SessionInfo CreateChat(string? title = null, string? workspace = null, string? model = null)
     {
         var settings = Settings;
-        return Store.CreateBound(title ?? "New chat", workspace, model ?? settings.Model, RouteFor(settings));
+        return Store.CreateBound(title, workspace, model ?? settings.Model, RouteFor(settings));
     }
 
     /// <summary>Preview an interactive turn's tools locally. MCP discovery requires separate consent.</summary>
@@ -440,16 +440,11 @@ public sealed partial class AgentHost : IDisposable
                 history = Store.ActiveMessages(sessionId);
             }
         }
-        string? queuedTitle = null;
-        if (session.Title == "New chat" && history.Count == 0)
-        {
-            string title = TitleFrom(string.IsNullOrWhiteSpace(text) ? attachments![0].Name : text);
-            if (queued == null) Store.Rename(sessionId, title);
-            else queuedTitle = title;
-        }
+        string? initialTitle = session.Title == "New chat" && history.Count == 0
+            ? TitleFrom(string.IsNullOrWhiteSpace(text) ? attachments![0].Name : text) : null;
         pending.Add(new ChatMessage("user", text, Attachments: attachments));
         cancellationToken.ThrowIfCancellationRequested();
-        var committed = Store.AppendBatch(sessionId, pending, queued, prompt?.Enrollment, queuedTitle);
+        var committed = Store.AppendBatch(sessionId, pending, queued, prompt?.Enrollment, initialTitle);
         callbacks.Committed?.Invoke(committed[^1]);
         ChatMessage[] replay = [.. history, .. committed];
         if (prompt != null) replay[0] = replay[0] with { Content = prompt.Effective };

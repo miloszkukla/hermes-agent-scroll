@@ -56,6 +56,7 @@ internal sealed class Arguments
     public bool Json => Has("json") || Get("format") == "json";
     public bool Quiet => Has("quiet") || Json || StreamJson;
     public string? Resume => Get("resume") ?? Get("continue");
+    public bool ContinueLatest { get; private set; }
 
     public static Arguments Parse(string[] args)
     {
@@ -85,6 +86,7 @@ internal sealed class Arguments
                     result.Put(key, "");
                     break;
                 case "continue":
+                    result.ContinueLatest = parts.Length == 1 && !nextIsValue;
                     result.Put(key, parts.Length == 2 ? parts[1] : nextIsValue ? args[++i] : "latest");
                     break;
                 case "oneshot":
@@ -123,6 +125,18 @@ internal sealed class Arguments
             (result.Has("unread") || result.Has("routine") || result.Has("offset")))
             throw new ArgumentException("Use inbox filters with routines inbox.");
         result.NormalizeProjectOptions();
+        bool chat = result.Command is "chat" or "ask" || result.Command == "gateway" && result.Action is "" or "chat";
+        if (result.Has("create-if-missing") && (!chat || !result.Has("continue") || result.ContinueLatest))
+            throw new ArgumentException("Use --create-if-missing with -c NAME.");
+        if (chat)
+        {
+            result.Exclusive("resume", "continue", "name");
+            if ((result.Resume ?? result.Get("name")) is { } selector && string.IsNullOrWhiteSpace(selector))
+                throw new ArgumentException("Choose a nonempty session name or ID.");
+            if ((result.Command == "gateway" || result.Has("gateway")) && (result.Has("name") || result.Has("create-if-missing")) &&
+                (result.Has("workspace") || result.Has("model")))
+                throw new ArgumentException("A named gateway conversation uses its owner's workspace and model.");
+        }
         if (result.Command != "serve" && !(result.Command == "gateway" && result.Action == "run"))
         {
             if (result.Has("webhooks")) throw new ArgumentException("Use --webhooks FILE with serve or gateway run.");
@@ -191,7 +205,7 @@ internal sealed class Arguments
             if (GatewayActivity && Action == "inbox" && key == "limit")
                 continue;
             if (chat && key is "oneshot" or "query" or "query-file" or "attach" or "resume" or "continue" or
-                "model" or "workspace" or "run-budget" or "no-stream" or "interactive")
+                "model" or "workspace" or "run-budget" or "no-stream" or "interactive" or "name" or "create-if-missing")
                 continue;
             throw new ArgumentException($"--{key} cannot be used with this SSH gateway command.");
         }

@@ -113,6 +113,7 @@ internal sealed partial class FileAccessPolicy
     {
         [FieldOffset(0)] internal uint Mask;
         [FieldOffset(16)] internal uint Links;
+        [FieldOffset(20)] internal uint Owner;
         [FieldOffset(28)] internal ushort Mode;
         [FieldOffset(32)] internal ulong Inode;
         [FieldOffset(112)] internal long Modified;
@@ -128,6 +129,7 @@ internal sealed partial class FileAccessPolicy
         [FieldOffset(4)] internal ushort Mode;
         [FieldOffset(6)] internal ushort Links;
         [FieldOffset(8)] internal ulong Inode;
+        [FieldOffset(16)] internal uint Owner;
         [FieldOffset(48)] internal long Modified;
         [FieldOffset(56)] internal long ModifiedNanos;
     }

@@ -15,11 +15,13 @@ public sealed partial class CliApplication
         {
             string[] commands = _args.Command == "local" ? LocalChatCommands :
                 gateway ? ["/help", "/context", "/ctx", "/activity", "/plan", "/controls", "/agents", "/tasks", "/btw",
-                    "/bg", "/background", "/review",
+                    "/bg", "/background", "/review", "/prompt", "/compose",
+                    "/new", "/reset", "/clear", "/resume", "/continue", "/title", "/rename", "/branch", "/fork",
                     "/queue", "/q", "/steer", "/s", "/stop", "/quit", "/exit"] :
                 SlashHelp.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries)
                     .Where(s => s.StartsWith('/')).Concat(SkillCommands().Keys).Distinct().ToArray();
             _editor = new TerminalEditor(diagnostics, commands) { Questions = questions };
+            _editor.EnableBracketedPaste();
         }
     }
 
@@ -29,7 +31,7 @@ public sealed partial class CliApplication
         public SessionInfo? Session;
         public string? Workspace;
         public bool SelectedWorkspace;
-        public string? ReferenceDraft;
+        public HeldInput? ReferenceDraft;
         public HeldInput? Held;
         public QueuePermit? Permit;
         public string[]? SeenQueue;
@@ -37,6 +39,7 @@ public sealed partial class CliApplication
         public RewindEdit? Rewind;
         public string? Model;
         public List<ChatAttachment> Files { get; } = [];
+        public Dictionary<string, StagedInput> Parked { get; } = new(StringComparer.Ordinal);
         public string? Skill;
         public bool WatchWorkers;
         public bool First = true;
@@ -158,17 +161,13 @@ public sealed partial class CliApplication
         var chat = new Conversation(questions) { Model = _args.Get("model") };
         chat.SelectedWorkspace = _args.Has("workspace") || _args.Has("project") || _host.Settings.Workspace != null;
         chat.Files.AddRange(await ReadFilesAsync(token));
+        if (!Interactive && (_args.Has("name") || _args.Has("create-if-missing")) &&
+            string.IsNullOrWhiteSpace(question) && chat.Files.Count == 0 && !_args.Has("skills"))
+            throw new ArgumentException("Supply a prompt or create an empty chat with sessions new --name TITLE.");
         if (_args.Resume is { } selector)
         {
-            try
-            {
-                chat.Session = RequirePrivate(Resolve(selector));
-                chat.SelectedWorkspace = true;
-            }
-            catch (KeyNotFoundException) when (_args.Has("create-if-missing"))
-            {
-                chat.Session = _host.CreateChat(selector == "latest" ? null : selector, ChatWorkspace());
-            }
+            chat.Session = StartPrivateChat(selector, chat.Model, token);
+            chat.SelectedWorkspace = true;
             if (_args.Has("project") &&
                 (chat.Session.Workspace == null || !SamePath(AbsoluteFolder(chat.Session.Workspace), ChatWorkspace()!)))
                 throw new ArgumentException("This chat is bound to another folder. Select its original member or start a new chat.");
@@ -179,12 +178,17 @@ public sealed partial class CliApplication
         var skills = _args.All("skills").SelectMany(s => s.Split(',', StringSplitOptions.RemoveEmptyEntries |
             StringSplitOptions.TrimEntries)).Distinct(StringComparer.OrdinalIgnoreCase);
         chat.Skill = await LoadSkillsAsync(skills, false, token);
+        if (_args.Get("name") is { } name)
+            chat.Session = _host.Sessions.New(name, chat.Workspace, chat.Model);
         if (Interactive)
         {
             diagnostics.WriteLine(Clean($"Hermes • {_host.Profile.Name} • {chat.Model ?? chat.Session?.Model ?? _host.Settings.Model}   /help for commands"));
             if (CanReviewLocalInput && _host.Pause.IsPaused) diagnostics.WriteLine(Clean(PauseText(_host.Pause.Read())));
             if (chat.Session != null)
+            {
+                diagnostics.WriteLine("Session " + chat.Session.Id);
                 History(chat.Session);
+            }
         }
 
         do
@@ -216,24 +220,32 @@ public sealed partial class CliApplication
                     }
                     chat.Rewind = null;
                 }
-                if (typed && question == "/draft" && chat.Held is { } held)
+                bool controls = typed && _editor?.LiteralInput != true;
+                if (controls && question == "/draft" && chat.Held is { } held)
                 {
                     await SubmitHeldAsync(chat, held, token);
                     continue;
                 }
-                if (typed && question == "/draft")
+                if (controls && question == "/draft")
                 {
-                    question = chat.ReferenceDraft ?? throw new InvalidOperationException("There is no unsent workspace draft.");
+                    if (chat.ReferenceDraft == null && chat.Session != null && chat.Parked.ContainsKey(chat.Session.Id))
+                    {
+                        RestoreStage(chat, discard: false);
+                        continue;
+                    }
+                    var draft = chat.ReferenceDraft ?? throw new InvalidOperationException("There is no unsent workspace draft.");
                     chat.ReferenceDraft = null;
+                    await SubmitConversationAsync(chat, draft.Question, token, typedLine: draft.TypedLine, shortcut: draft.Shortcut);
+                    continue;
                 }
-                if (typed && QueueCommand.IsCommand(question))
+                if (controls && QueueCommand.IsCommand(question))
                 {
                     await PrivateQueueAsync(chat, QueueCommand.Parse(question!), token);
                     continue;
                 }
                 if (typed && (chat.ReferenceDraft != null || chat.Held != null) && string.IsNullOrWhiteSpace(question))
                     continue;
-                if (typed && (question!.StartsWith('/') || TerminalEditor.IsPrivateCommand(question)))
+                if (controls && (question!.StartsWith('/') || TerminalEditor.IsPrivateCommand(question)))
                 {
                     if (!await SlashAsync(chat, question, token))
                         break;
@@ -266,14 +278,8 @@ public sealed partial class CliApplication
             ? throw new InvalidOperationException("Send a message or resume a chat first.")
             : _host.Store.Get(chat.Session.Id) ?? throw new InvalidOperationException("The selected conversation is unavailable.");
 
-        void Select(SessionInfo? session, bool inheritStyle = false)
-        {
-            chat.SwitchTo(session, inheritStyle);
-            chat.Skill = null;
-            chat.Files.Clear();
-            if (session != null)
-                History(session);
-        }
+        if (IsSessionCommand(action) && (!CanReviewLocalInput || !LocalTerminal || _editor?.RestoredSteering == true))
+            throw new InvalidOperationException("Select private chats in an interactive terminal.");
 
         switch (action)
         {
@@ -294,13 +300,26 @@ public sealed partial class CliApplication
             case "/btw":
                 await SideQuestionAsync(chat.Questions, chat.Session?.Id, argument, model: chat.Model);
                 break;
+            case "/prompt" or "/compose":
+                await ComposePromptAsync(chat, action, argument, token);
+                break;
             case "/new" or "/clear" or "/reset":
+                var previous = PrepareDeparture(chat);
+                var fresh = _host.Sessions.New(argument.Length == 0 ? null : argument, chat.Workspace, chat.Model ?? chat.Session?.Model);
                 if (action == "/clear" && _editor != null)
                     diagnostics.Write("\u001b[2J\u001b[H");
-                var fresh = _host.CreateChat(argument.Length == 0 ? null : argument, chat.Workspace, chat.Model ?? chat.Session?.Model);
-                Select(fresh);
+                SelectChat(chat, fresh, previous);
                 diagnostics.WriteLine("New session " + fresh.Id);
                 chat.First = false;
+                break;
+            case "/draft" when argument == "discard":
+                if (chat.ReferenceDraft != null || chat.Held != null)
+                {
+                    chat.ReferenceDraft = null;
+                    chat.Held = null;
+                    diagnostics.WriteLine("Discarded the unsent draft.");
+                }
+                else RestoreStage(chat, discard: true);
                 break;
             case "/retry":
                 if (argument.Length != 0)
@@ -314,9 +333,7 @@ public sealed partial class CliApplication
                 ShowSessions(_host.Store.List(limit: 30));
                 break;
             case "/resume" or "/continue":
-                Select(RequirePrivate(Resolve(argument.Length == 0 ? "latest" : argument)));
-                chat.SelectedWorkspace = true;
-                chat.Model = _args.Get("model");
+                await ResumeChatAsync(chat, action, argument, token);
                 break;
             case "/recall":
                 Recall(argument, token, chat);
@@ -369,14 +386,18 @@ public sealed partial class CliApplication
                 await LoopAsync(chat, argument, token);
                 break;
             case "/rename" or "/title":
-                ArgumentException.ThrowIfNullOrWhiteSpace(argument);
-                _host.Store.Rename(Current().Id, argument);
+                TitleChat(chat, argument);
                 break;
             case "/pin" or "/unpin":
                 _host.Store.Pin(Current().Id, action == "/pin");
                 break;
             case "/branch" or "/fork":
-                Select(_host.Store.Branch(Current().Id), inheritStyle: true);
+                var source = _host.Sessions.Capture(Current().Id);
+                if (source.MessageCount == 0) throw new InvalidOperationException("Send a message before branching this chat.");
+                var pending = PrepareDeparture(chat);
+                var branch = _host.Sessions.Branch(source, SessionSelector.BranchTitle(argument));
+                SelectChat(chat, branch, pending, inheritStyle: true);
+                diagnostics.WriteLine("Branch created   " + branch.Id);
                 break;
             case "/compact" or "/compress":
                 await CompactAsync(Current().Id, argument, token);
@@ -395,23 +416,28 @@ public sealed partial class CliApplication
             case "/export":
                 await ExportAsync(Current().Id, argument.Length == 0 ? null : argument, token);
                 break;
+            case "/save":
+                await SaveTranscriptAsync(chat, argument, token);
+                break;
             case "/projects":
             case "/project" when argument.Length == 0:
                 ShowProjects();
                 break;
             case "/project":
                 var parts = argument.Split(' ', 2, StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries);
-                chat.Workspace = ProjectWorkspace(FindProject(parts[0]), parts.ElementAtOrDefault(1), null);
+                var project = ProjectWorkspace(FindProject(parts[0]), parts.ElementAtOrDefault(1), null);
+                SelectChat(chat, null, PrepareDeparture(chat));
+                chat.Workspace = project;
                 chat.SelectedWorkspace = true;
-                Select(null);
                 output.WriteLine(Clean(chat.Workspace));
                 break;
             case "/workspace" or "/cd":
                 if (argument.Length != 0)
                 {
-                    chat.Workspace = Workspace(argument);
+                    var folder = Workspace(argument);
+                    SelectChat(chat, null, PrepareDeparture(chat));
+                    chat.Workspace = folder;
                     chat.SelectedWorkspace = true;
-                    Select(null);
                 }
                 output.WriteLine(Clean(chat.Workspace ?? "(none)"));
                 break;
@@ -489,17 +515,20 @@ public sealed partial class CliApplication
     }
 
     private const string SlashHelp = """
-        /new [TITLE]   /reset [TITLE]   /clear   /resume [ID]   /sessions   /search QUERY   /history
+        /new [TITLE]   /reset [TITLE]   /clear   /resume [ID | TITLE | N]   /sessions   /search QUERY   /history
+        /resume all   /resume full   /resume search TEXT   /continue [ID | TITLE]
+        /save <json|md|html> ["filename"] [redact]   Review a private transcript export.
         /pause [REASON]   /pause status   /pause off   Hold or resume new work for this profile.
         /agents [watch|status]   /tasks   /agents tail ID   /agents steer ID TEXT   /agents stop ID
         During a native turn, Ctrl+T toggles live worker updates.
         /btw QUESTION   /btw --cancel   Ask separately without changing the conversation.
         /bg TEXT   /background TEXT   /review [FOCUS]   Run a separately approved background task.
         /bg --list   /bg --show ID   /bg --stop ID   /bg -- TEXT
+        /prompt [TEXT] or /compose [TEXT]   Review a message in an external editor.
         /recall [QUERY]   /recall @session:PROFILE/ID [#MESSAGE]
         /retry repeats the last prompt in a new branch.   /personality [NAME] changes the reply style.
         /undo [N] branches N turns back.   /rewind [N | fork N] selects a prompt from the start.
-        /rename TITLE  /pin   /unpin  /branch   /usage
+        /title [NAME]   /rename NAME   /pin   /unpin   /branch [--here] [NAME]   /fork [NAME]   /usage
         /plan [TASK] previews a project plan.   /activity shows the task list.
         /init [NOTES] reviews project files and proposes an AGENTS.md update.
         /goal [OBJECTIVE]   /goal help   /subgoal add TEXT
@@ -516,7 +545,7 @@ public sealed partial class CliApplication
         Type a skill's name with a leading slash to run it now. Stack up to five before a question.
         Tab completes commands and local paths. Type @file:path:2-5 or @folder:src/ to review a selection.
         Esc twice opens the prompt picker on an empty line. Use ↑ and ↓ for history.
-        /draft retries held input or reopens a declined reference in a plain terminal.
+        /draft retries held input or restores parked files and skills. /draft discard drops the pending draft.
         Alt+Enter or a trailing backslash starts a new line.
         /queue or /q [list | add TEXT | edit N TEXT | rm N | move A B | clear | hold | drain]
         During a turn use /steer TEXT or /s TEXT or Ctrl+G to adjust it. /stop or Ctrl+C interrupts it.

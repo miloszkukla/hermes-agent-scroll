@@ -6,7 +6,8 @@ public sealed partial class SessionStore
 {
     // A branch rebuilds its prefix from display rows. An in-place API rewind keeps the compacted replay.
     // In both cases the last tool batch before the cut must be complete, including parallel results.
-    private static void CheckPromptBoundary(SqliteTransaction tx, string id, long target, bool activeOnly)
+    private static void CheckPromptBoundary(SqliteTransaction tx, string id, long target, bool activeOnly,
+        bool includeTarget = false)
     {
         static InvalidOperationException Incomplete() => new("This prompt would split an incomplete tool exchange.");
         string active = activeOnly ? " AND active=1" : "";
@@ -17,7 +18,8 @@ public sealed partial class SessionStore
         using var previous = Command(tx, $"""
             SELECT id, role, CASE WHEN octet_length(tool_call_id)<=4096 THEN tool_call_id END,
                    COALESCE(octet_length(tool_calls),0)
-            FROM messages WHERE session_id=$id AND visible=1 AND id<$target{active} ORDER BY id DESC LIMIT 1025
+            FROM messages WHERE session_id=$id AND visible=1 AND id{(includeTarget ? "<=" : "<")}$target{active}
+            ORDER BY id DESC LIMIT 1025
             """, ("id", id), ("target", target));
         using var row = previous.ExecuteReader();
         var results = new HashSet<string>(StringComparer.Ordinal);

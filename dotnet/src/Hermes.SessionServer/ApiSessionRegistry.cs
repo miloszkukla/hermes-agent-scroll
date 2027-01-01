@@ -49,6 +49,10 @@ public sealed partial class ApiSessionRegistry : IDisposable
                     signature TEXT, revision INTEGER NOT NULL DEFAULT 0, generation INTEGER NOT NULL DEFAULT 0,
                     workspace TEXT
                 );
+                CREATE TABLE IF NOT EXISTS named_resolutions(
+                    request_id TEXT PRIMARY KEY, id TEXT NOT NULL REFERENCES api_sessions(id) ON DELETE CASCADE,
+                    signature TEXT NOT NULL
+                );
                 CREATE TABLE IF NOT EXISTS admissions(
                     seq INTEGER PRIMARY KEY AUTOINCREMENT, id TEXT UNIQUE NOT NULL,
                     session_id TEXT NOT NULL REFERENCES api_sessions(id) ON DELETE CASCADE,
@@ -155,18 +159,29 @@ public sealed partial class ApiSessionRegistry : IDisposable
     {
         lock (Gate)
         {
-            if (requestId != null)
-            {
-                using var query = Command("SELECT id,signature FROM api_sessions WHERE request_id=$request", ("request", requestId));
-                using var row = query.ExecuteReader();
-                if (row.Read())
-                {
-                    if (row.GetString(1) != signature) throw new RpcFault("request_conflict");
-                    return Get(row.GetString(0)) ?? throw new RpcFault("not_found");
-                }
-            }
-            return Add(_host.Store.Create(title ?? "New chat", workspace, model ?? _host.Settings.Model, apiManaged: true), source, requestId, signature);
+            if (PriorCreation(requestId, signature) is { } prior) return prior;
+            return Add(_host.Store.Create(title, workspace, model ?? _host.Settings.Model, apiManaged: true), source, requestId, signature);
         }
+    }
+
+    internal SessionInfo? PriorCreation(string? requestId, string? signature)
+    {
+        if (requestId == null) return null;
+        using var query = Command("""
+            SELECT id,signature FROM api_sessions WHERE request_id=$request
+            UNION ALL SELECT id,signature FROM named_resolutions WHERE request_id=$request
+            """, ("request", requestId));
+        using var row = query.ExecuteReader();
+        if (!row.Read()) return null;
+        if (row.GetString(1) != signature) throw new RpcFault("request_conflict");
+        return Get(row.GetString(0)) ?? throw new RpcFault("not_found");
+    }
+
+    internal void RememberResolution(string requestId, string id, string signature)
+    {
+        using var insert = Command("INSERT INTO named_resolutions(request_id,id,signature) VALUES($request,$id,$signature)",
+            ("request", requestId), ("id", id), ("signature", signature));
+        insert.ExecuteNonQuery();
     }
 
     SessionInfo Add(SessionInfo chat, string source, string? requestId = null, string? signature = null)
@@ -229,13 +244,8 @@ public sealed partial class ApiSessionRegistry : IDisposable
     {
         lock (Gate)
         {
-            if (!Owns(id)) throw new KeyNotFoundException();
-            var child = _host.Store.Branch(id, through, apiManaged: true);
-            if (title != null)
-            {
-                _host.Store.Rename(child.Id, title);
-                child = _host.Store.Get(child.Id)!;
-            }
+            var parent = Get(id) ?? throw new KeyNotFoundException();
+            var child = _host.Store.BranchApi(id, parent.Workspace, title, through);
             return Add(child, State(id).Source);
         }
     }

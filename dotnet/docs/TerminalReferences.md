@@ -19,7 +19,7 @@ File references include UTF-8 text. Line numbers start at 1 and both ends of a r
 ## Choose a local folder
 
 - Use `--workspace DIR` or `--project ID` when starting a chat. A project with several folders may need `--folder DIR` or `--label NAME`.
-- Type `/workspace` to see the current folder. Use `/workspace DIR` or `/project ID [DIR]` to start a fresh draft there. Changing folders clears staged attachments and skills.
+- Type `/workspace` to see the current folder. Use `/workspace DIR` or `/project ID [DIR]` to start a fresh draft there. Staged attachments and skills stay with their [original conversation](TerminalSessions.md#drafts-queues-and-paste).
 - A resumed chat keeps its saved workspace. `/new` keeps the current folder. Ask and read-only modes can use a workspace saved in profile settings. Their implicit current-directory fallback alone does not enable references. For chat-only mode, choose a workspace explicitly or resume a chat with one.
 - Paths always refer to the **local workspace**, including when the terminal tool uses Docker or SSH.
 
@@ -35,7 +35,7 @@ Read the destination, local workspace and complete proposed message in the termi
 
 Wait for `Allow once?` and type `y` or `yes` to send this snapshot once. Hermes discards queued keystrokes before asking. `--yes` cannot approve a selection. The selected text stays fixed if the file changes before you answer. The chat transcript keeps the approved excerpts. The terminal scrollback can contain previews even if you decline.
 
-If you decline, the editor restores the original question. Edit it and press Enter to prepare a new preview, or clear the line with Esc. A plain terminal keeps the unsent line in memory. Type `/draft` to review it again. Replacing the prompt, switching chats or folders, selecting a model or leaving the client clears this pending draft. Declining a selection leaves staged files and skills ready for your next message.
+If you decline, the editor restores the original question. Edit it and press Enter to prepare a new preview, or clear the line with Esc. A plain terminal keeps the unsent line in memory. Type `/draft` to review it again or `/draft discard` to drop it before changing chats or folders. Selecting a model, entering a replacement or leaving the client clears this pending draft. Declining a selection leaves staged files and skills ready for your next message.
 
 Use `/retry` to repeat the last saved user prompt in a branch. If it contains a workspace snapshot, Hermes shows the saved copy for approval before creating a branch. Retry uses the saved text even when the original files have changed or disappeared. Declining leaves the current chat in place. To send current contents, type the reference as a new message.
 

@@ -119,6 +119,7 @@ public sealed partial class SessionStore : IDisposable
 
         check.CommandText = "PRAGMA journal_mode=WAL; PRAGMA synchronous=FULL;";
         check.ExecuteNonQuery();
+        _db.CreateCollation("chat_title", (a, b) => StringComparer.OrdinalIgnoreCase.Compare(a?.Normalize(), b?.Normalize()));
         _db.CreateFunction("contains_literal", (string value, string query) =>
             value.Contains(query, StringComparison.OrdinalIgnoreCase), isDeterministic: true);
         _db.CreateFunction("within_project", (string? workspace, string folder) =>
@@ -211,6 +212,7 @@ public sealed partial class SessionStore : IDisposable
             LoopSchema(tx);
             WorkerSchema(tx);
             SideJobSchema(tx);
+            TitleSchema(tx);
         });
     }
 
@@ -222,8 +224,13 @@ public sealed partial class SessionStore : IDisposable
         EXISTS(SELECT 1 FROM api_managed WHERE session_id=s.id)
         """;
 
-    public SessionInfo Create(string title = "New chat", string? workspace = null, string? model = null, bool apiManaged = false) =>
-        Write(tx => InsertSession(tx, CleanTitle(title), workspace, model, apiManaged: apiManaged));
+    public SessionInfo Create(string? title = null, string? workspace = null, string? model = null, bool apiManaged = false) =>
+        Write(tx =>
+        {
+            var row = InsertSession(tx, CleanTitle(title ?? "New chat"), workspace, model, apiManaged: apiManaged);
+            if (title != null) MarkTitle(tx, row.Id);
+            return row;
+        });
 
     private SessionInfo InsertSession(SqliteTransaction tx, string title, string? workspace, string? model,
         string? parent = null, DateTimeOffset? created = null, bool apiManaged = false)
@@ -285,7 +292,7 @@ public sealed partial class SessionStore : IDisposable
 
     private static DateTimeOffset Utc(long ticks) => new(ticks, TimeSpan.Zero);
 
-    public void Rename(string id, string title) => Set(id, "title", CleanTitle(title));
+    public void Rename(string id, string title) => Write(tx => Rename(tx, id, CleanTitle(title)));
     public void Pin(string id, bool pinned) => Set(id, "pinned", pinned);
     public void Archive(string id, bool archived) => Set(id, "archived", archived);
     public void SetWorkspace(string id, string? workspace) => Set(id, "workspace", workspace);

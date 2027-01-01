@@ -10,20 +10,38 @@ internal sealed partial class SessionAuthority
 {
     object Create(Viewer viewer, JsonElement p)
     {
-        p.Allow("profile", "request_id", "title", "source", "model", "cwd", "client", "cols");
+        p.Allow("profile", "request_id", "title", "create_only", "source", "model", "cwd", "client", "cols");
         var source = p.Text("source") ?? "cli";
         if (source is not ("cli" or "tui" or "gui" or "oneshot")) throw new RpcFault("invalid_source");
         if (p.Text("cwd", 4096) is { } cwd && (_workspace == null || !Path.IsPathFullyQualified(cwd) ||
             Path.TrimEndingDirectorySeparator(Path.GetFullPath(cwd)) != _workspace))
             throw new RpcFault("workspace_not_allowed");
-        var title = p.Text("title");
+        var title = p.Text("title") is { } value ? SessionTitles.Validate(value) : null;
+        var exclusive = p.Flag("create_only", false);
+        if (exclusive && title == null) throw new RpcFault("invalid_params");
         var model = p.Text("model");
         if (model != null && model != _host.Settings.Model) throw new RpcFault("model_not_available");
         var request = p.Text("request_id");
         if (request != null && string.IsNullOrWhiteSpace(request)) throw new RpcFault("invalid_params");
-        var signature = Wire.Digest(new { source, title, model, workspace = _workspace });
+        var signature = exclusive ? Wire.Digest(new { source, title, model, workspace = _workspace, exclusive })
+            : Wire.Digest(new { source, title, model, workspace = _workspace });
+        if (title != null)
+        {
+            if (_registry.PriorCreation(request, signature) is { } prior)
+            {
+                if (!Allowed(prior) || prior.Archived || !MatchesName(prior.Title, title) && prior.Id != title)
+                    throw new RpcFault("selection_changed");
+                return Mount(viewer, prior, false, false);
+            }
+            if (Resolve(title, includeArchived: true) is { } selected)
+            {
+                if (exclusive || selected.Row.Archived) throw new RpcFault("title_conflict");
+                if (request != null) _registry.RememberResolution(request, selected.Row.Id, signature);
+                return Mount(viewer, Find(selected.Row.Id), false, false);
+            }
+        }
         var session = _registry.Create(title, model, _workspace, source, request, signature);
-        return Mount(viewer, Find(session.Id), false);
+        return Mount(viewer, Find(session.Id), false, title != null ? true : null);
     }
 
     object Info(SessionInfo chat)
@@ -113,7 +131,7 @@ internal sealed partial class SessionAuthority
         todos = plan.Items.Select(item => new { id = item.Id, content = item.Content, status = item.Status, parent = item.Parent })
     } : null;
 
-    object Mount(Viewer viewer, SessionInfo chat, bool omit)
+    object Mount(Viewer viewer, SessionInfo chat, bool omit, bool? namedCreated = null)
     {
         var state = GetOrCreate(chat.Id);
         var current = state.Current;
@@ -173,6 +191,7 @@ internal sealed partial class SessionAuthority
             snapshot["transcript_cursor"] = TranscriptCursor(chat.Id, "latest", last?.Sequence ?? 0, anchor: true);
             if (Running(chat.Id)) snapshot["partial_assistant"] = partial ?? "";
         }
+        if (namedCreated != null) snapshot["named_created"] = namedCreated;
         return snapshot;
     }
 
@@ -185,30 +204,6 @@ internal sealed partial class SessionAuthority
         if (int.TryParse(cursor.Split('.')[0], NumberStyles.None, CultureInfo.InvariantCulture, out var offset) &&
             cursor == Cursor(offset, key)) return offset;
         throw new RpcFault("invalid_cursor");
-    }
-
-    object List(JsonElement p)
-    {
-        var scope = p.Text("scope") ?? "live";
-        var limit = p.Number("limit", 200);
-        if (scope is not ("live" or "stored") || limit is 0 or > 500) throw new RpcFault("invalid_params");
-        var query = p.Text("query", 200) ?? p.Text("title", 200) ?? "";
-        var key = Wire.Digest(new { ProfileId, scope, query, _workspace });
-        var offset = ReadCursor(p.Text("cursor"), key);
-        var page = _registry.List(limit: int.MaxValue)
-            .Where(s => Allowed(s) && (scope != "live" || Running(s.Id) ||
-                (_sessions.TryGetValue(s.Id, out var state) && state.Subscriptions.Count > 0)))
-            .Where(s => s.Title.Contains(query, StringComparison.OrdinalIgnoreCase) || s.Id.Contains(query, StringComparison.OrdinalIgnoreCase))
-            .Skip(offset).Take((int)limit + 1).ToArray();
-        var unread = page.Length > 0 ? PickerUnread() : null;
-        var sessions = page.Take((int)limit).Select(s => new
-        {
-            session_id = s.Id, id = s.Id, title = s.Title, model = _host.Settings.Model, source = _registry.State(s.Id).Source,
-            started_at = Wire.Seconds(s.CreatedAt), last_active_at = Wire.Seconds(s.UpdatedAt),
-            message_count = Math.Max(0, s.MessageCount - 1), running = Running(s.Id), pinned = s.Pinned, cwd = s.Workspace,
-            unread = unread != null && unread.TryGetValue(s.Id, out var run) && _registry.JobRunId(s.Id) == run
-        }).ToArray();
-        return new { scope, sessions, next_cursor = page.Length > limit ? Cursor(offset + (int)limit, key) : null };
     }
 
     void Emit(LiveSession state, string type, object payload, string? settledAdmissionId = null)

@@ -102,7 +102,9 @@ public sealed partial class CliApplication
             case "" or "list":
                 return ShowSessions(_host.Store.List(_args.Has("archived"), _args.Number("limit") ?? 50));
             case "new" or "create":
-                var created = _host.CreateChat(_args.At(offset) == null ? _args.Get("name") : _args.Join(offset), ChatWorkspace());
+                if (_args.Has("name") && _args.At(offset) != null)
+                    throw new ArgumentException("Supply only one session name.");
+                var created = _host.Sessions.New(_args.At(offset) == null ? _args.Get("name") : _args.Join(offset), ChatWorkspace());
                 return Print(Overview(created), created.Id);
             case "search":
                 return Search(_args.Join(offset));
@@ -151,7 +153,7 @@ public sealed partial class CliApplication
                 break;
             case "rename":
                 _args.Require(offset + 1, "Supply a new title.");
-                _host.Store.Rename(RequirePrivate(session).Id, _args.Join(offset + 1));
+                session = _host.Sessions.Rename(_host.Sessions.Capture(RequirePrivate(session).Id), _args.Join(offset + 1));
                 break;
             case "pin" or "unpin":
                 _host.Store.Pin(session.Id, action == "pin");
@@ -160,7 +162,10 @@ public sealed partial class CliApplication
                 _host.ArchiveChat(session.Id, action == "archive");
                 break;
             case "branch" or "fork":
-                session = _host.Store.Branch(session.Id, _args.Number("through"));
+                if (_args.Has("name") && _args.At(offset + 1) != null)
+                    throw new ArgumentException("Supply only one branch name.");
+                string? title = _args.Get("name") ?? SessionSelector.BranchTitle(_args.Join(offset + 1));
+                session = _host.Sessions.Branch(session.Id, _args.Number("through"), title);
                 break;
             case "delete":
                 if (!await ConfirmAsync($"Delete session {session.Id} permanently?", token))

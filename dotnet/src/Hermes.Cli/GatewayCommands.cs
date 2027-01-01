@@ -114,24 +114,15 @@ public sealed partial class CliApplication
         _reviewedWorkers.Clear();
         using var questions = new TerminalSideQuestions(diagnostics, token);
         UseEditor(gateway: true, questions);
-        string? id = _args.Resume;
-        if (id == "latest")
-            id = (await client.ListAsync(cancellationToken: token)).MaxBy(s => s.LastActiveAt)?.Id ??
-                throw new KeyNotFoundException("No gateway sessions to resume.");
-        var snapshot = id != null ? await client.ResumeAsync(id, token) :
-            await client.CreateAsync(_args.Get("workspace"), _args.Get("model"), cancellationToken: token);
+        var snapshot = await StartGatewayChatAsync(client, text != null || files.Count > 0, token);
         var queue = new ConnectedQueue(snapshot);
         if (queue.Busy && (!Interactive || !LocalTerminal || text != null))
             throw new InvalidOperationException("The selected conversation is busy. Resume after the current turn finishes.");
         if (Interactive)
         {
-            diagnostics.WriteLine("Gateway • " + Clean(snapshot.Title) + "   /agents for workers   /quit to exit");
-            if (queue.Busy)
-                diagnostics.WriteLine("This chat is active or has pending work. Review /q before taking action.");
+            GatewayChatHeading(snapshot, queue);
             if (!client.PrivateSideReplies)
                 diagnostics.WriteLine("Other clients of this gateway may see /btw questions and answers.");
-            foreach (var row in snapshot.Messages.Where(m => m.Role is "assistant" or "user" or "tool"))
-                output.WriteLine(Clean(Display(row)));
         }
         bool first = true;
         do
@@ -139,15 +130,55 @@ public sealed partial class CliApplication
             if (Interactive && text == null)
             {
                 text = await PromptAsync(token, gateway: questions);
-                if (text == null || text.Trim() is "/quit" or "/exit")
+                bool pasted = _editor?.LiteralInput == true;
+                if (text == null || !pasted && text.Trim() is "/quit" or "/exit")
                     break;
-                bool literal = QueueCommand.IsCommand(text);
-                if (literal)
+                bool literal = pasted || QueueCommand.IsCommand(text);
+                if (literal && !pasted)
                 {
                     text = await GatewayQueueCommandAsync(client, queue, text, files.Count > 0, token);
                     if (text == null) continue;
                 }
                 var (command, argument) = literal ? ("", "") : SplitCommand(text);
+                if (IsSessionCommand(command))
+                {
+                    try
+                    {
+                        var selected = await GatewaySelectionAsync(client, snapshot, questions, command, argument,
+                            files.Count != 0, token);
+                        if (selected != null)
+                        {
+                            snapshot = selected;
+                            if (command is not ("/title" or "/rename"))
+                            {
+                                queue = new ConnectedQueue(snapshot);
+                                first = true;
+                                if (command == "/clear" && _editor != null) diagnostics.Write("\u001b[2J\u001b[H");
+                                GatewayChatHeading(snapshot, queue);
+                            }
+                        }
+                    }
+                    catch (Exception ex) when (ex is not OutOfMemoryException && !token.IsCancellationRequested)
+                    {
+                        diagnostics.WriteLine(ex is ArgumentException or NotSupportedException or InvalidOperationException
+                            ? SafeError(ex) : "The gateway did not confirm the selection. Check the session list before trying again.");
+                    }
+                    text = null;
+                    continue;
+                }
+                if (command is "/prompt" or "/compose")
+                {
+                    text = await ComposeGatewayAsync(client, queue, argument, files, token);
+                    if (text == null) continue;
+                    literal = true;
+                    command = "";
+                }
+                if (command == "/save")
+                {
+                    diagnostics.WriteLine("Use /save in a private local chat. No gateway transcript was exported.");
+                    text = null;
+                    continue;
+                }
                 if (BackgroundCommand.IsCommand(command))
                 {
                     await GatewayJobAsync(client, questions, snapshot.Id, command, argument, token);
@@ -227,6 +258,9 @@ public sealed partial class CliApplication
                     output.WriteLine("Type a message, /context, /activity, /controls, /agents or /quit. Use gateway list and --resume ID to change conversations.");
                     output.WriteLine(QueueCommand.Help);
                     output.WriteLine(BackgroundCommand.Usage);
+                    output.WriteLine(SessionHelp);
+                    output.WriteLine(ResumeUsage);
+                    output.WriteLine("/prompt [TEXT] or /compose [TEXT]   Review a message in an external editor.");
                     output.WriteLine(WorkerCommand.Usage);
                     output.WriteLine(SideUsage);
                     text = null;

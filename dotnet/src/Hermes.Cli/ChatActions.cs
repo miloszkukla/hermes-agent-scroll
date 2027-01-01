@@ -21,7 +21,7 @@ public sealed partial class CliApplication
             if (typedLine != null && CanReviewLocalInput && (chat.Rewind != null || _editor?.RestoredSteering != true) &&
                 question != null && WorkspaceReferences.HasReferences(question))
             {
-                review = await ReviewTypedReferencesAsync(chat, question, typedLine, prefix, token);
+                review = await ReviewTypedReferencesAsync(chat, question, typedLine, prefix, token, shortcut);
                 if (review == null) return 0;
                 if (_host.Pause.IsPaused)
                     return HoldInput(chat, question, typedLine, shortcut, chat.Rewind);
@@ -31,7 +31,7 @@ public sealed partial class CliApplication
         if (chat.Rewind?.Selection is { } selected)
             review = OpenRewindBranch(chat, selected, review);
         chat.Rewind = null;
-        chat.Session ??= _host.CreateChat(_args.Get("name"), chat.Workspace, chat.Model);
+        chat.Session ??= _host.CreateChat(null, chat.Workspace, chat.Model);
         string text = review?.Message ?? retry?.Content ?? prefix + question;
         var attachments = retry == null ? (chat.Files.Count == 0 ? null : chat.Files.ToArray()) : retry.Attachments;
         string id = chat.Session.Id;

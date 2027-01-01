@@ -7,6 +7,7 @@ public sealed partial class CliApplication
 {
     private const string LocalPlanUnavailable = "Use /plan or /init in a private local project chat. This GGUF chat has no project tools.";
     private const string LocalBackgroundUnavailable = "This GGUF chat has one serving slot. Background jobs and reviews are unavailable.";
+    private const string LocalComposeUnavailable = "External prompt editors are unavailable in this GGUF chat.";
 
     private string? LocalQueueCommand(string line, bool held, bool active, out bool stop)
     {
@@ -79,6 +80,16 @@ public sealed partial class CliApplication
                     if (BackgroundCommand.IsCommand(command))
                     {
                         diagnostics.WriteLine(LocalBackgroundUnavailable);
+                        continue;
+                    }
+                    if (command is "/prompt" or "/compose")
+                    {
+                        diagnostics.WriteLine(LocalComposeUnavailable);
+                        continue;
+                    }
+                    if (command is "/save" or "/diff" || IsSessionCommand(command))
+                    {
+                        diagnostics.WriteLine("Command unavailable in local chat. Use /status or /stop.");
                         continue;
                     }
                     if (command is "/plan" or "/init")

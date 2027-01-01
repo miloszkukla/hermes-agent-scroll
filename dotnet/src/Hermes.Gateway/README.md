@@ -148,6 +148,49 @@ The [native owner](../Hermes.SessionServer/README.md) exposes its API job inbox 
 
 For a plan report, `ResumeSummaryAsync(sessionId)` requests `omit_messages: true` and subscribes to the session. It skips transcript paging, ignores any inline messages and leaves open requests in the snapshot unanswered. The summary’s empty `Messages` collection says nothing about the actual transcript length. This mode survives reconnect and replay gaps. Use `CurrentPlan(sessionId)` for the latest accepted revision of an already mounted chat. Call `ResumeAsync` when you need the full conversation.
 
+## Selecting, naming and branching a chat
+
+Use `BrowseAsync` for a picker. The first call combines the original owner's live feed with one stored page. A native owner serves both from its stored page. Choose a page size from 1 to 200 rows. The default is 50. Keep the opaque `NextCursor` with the same search, page size and connection. A new search or reconnect starts a new list. The client deduplicates IDs across pages and limits a search to 1,000 stored pages and 20,000 distinct chats. Narrow the search when the owner has more.
+
+```csharp
+var page = await client.BrowseAsync("planning", limit: 25, cancellationToken: token);
+if (page.More)
+    page = await client.BrowseAsync("planning", 25, page.NextCursor, token);
+
+// Pass the actual row the operator selected.
+var row = page.Sessions[chosenIndex];
+var opened = await client.OpenSessionAsync(row, token, pageLimit: 100);
+```
+
+`OpenSessionAsync` opens the selected ID. It rejects a reconstructed row, a selection from another connection and an unexpected returned ID or title. A native selection token also detects changes to the underlying session. If the selection expires, refresh the list and let the user choose again. A nonzero `pageLimit` requests a recent transcript when supported. The optional `beforeEvents` callback runs before queued events are released.
+
+| Intent | Call |
+| --- | --- |
+| Inspect an ID or title without mounting | `ResolveSessionAsync(name, token)` returns a row or null |
+| Open an existing name | `OpenNamedAsync(name, cancellationToken: token)` |
+| Reopen or create, with disclosure | `OpenNamedAsync(name, createIfMissing: true, cancellationToken: token)` |
+| Require a new named conversation | Check `SupportsExclusiveCreate`, then use `CreateNamedAsync(name, token)` |
+| Resume the most recent terminal chat | `ResumeLatestAsync("cli", workspace, token)` or use `"tui"` |
+| Start an unnamed terminal chat | `CreateAsync(cancellationToken: token, source: "cli")` |
+
+A literal ID wins over a title. Otherwise the owner can select the newest numbered continuation, such as `Planning #2`. Open a picker row by its ID to choose a particular sibling. Names accept at most 100 Unicode characters after whitespace normalization. Hidden control characters are rejected.
+
+**Check `NamedCreated` before sending.** A verified new chat returns true. An existing selection returns false. The original owner can reopen a matching chat on `session.create` and supplies no creation guarantee. Its resolve-or-create result has `NamedCreated == null`. Show the returned chat before continuing. `CreateNamedAsync` refuses owners without the explicit create-only capability.
+
+Prepare each edit before displaying its editor. Send the reviewed handle once, with the title the operator chose.
+
+```csharp
+var review = client.PrepareBranch(opened.Id, throughMessageId: lastReviewedRowId);
+var childId = await client.BranchAsync(review, "Alternative plan", token);
+var child = await client.ResumeAsync(childId, token);
+var rename = client.PrepareRename(child.Id);
+await client.RenameAsync(rename, "Revised plan", token);
+```
+
+Omit the boundary for the complete branch. Supply a durable message ID for an inclusive cut. A branch returns a separate chat ID. The client never sends a prompt as part of these operations. The review is bound to the current connection, mount, revision and execution generation. Reopen the editor if the conversation changes. If a reply is lost, inspect the owner first. An explicit identical edit can retrieve the original receipt with its original request ID and fences. A different edit or rewind stays blocked while the first outcome is unknown. Reconnecting never replays an edit automatically.
+
+**Compatibility check.** A Release client connected to an isolated original main owner with a synthetic loopback provider. A repeated title reused the existing chat. Latest CLI selection, a named branch with both transcript rows, the next numbered branch, rename and three distinct picker rows at one row per page all passed. A direct protocol replay returned the same child. That owner returned a generic error for a duplicate branch title, so inspect the chat before acting on a failed rename or branch.
+
 ## Opening a recent transcript
 
 Use `ResumeRecentAsync` for an interactive chat. It subscribes to events and opens the newest page. The default request is 100 rows, with a range of 1–500. An owner that lacks `session-transcript-v1` uses the ordinary full resume. An authorization failure stops the read.

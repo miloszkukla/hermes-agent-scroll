@@ -18,7 +18,9 @@ public sealed partial class ChatView
     {
         List<Choice> result =
         [
-            new("new", "Start a new chat"),
+            new("new", "Start a new chat with an optional title"),
+            new("resume", "Browse, search or return to an existing chat"),
+            new("prompt", "Open a larger editor for your next message"),
             new("model", "Choose a model"),
             new("personality", "Choose a response style for this chat"),
             new("skills", "Browse skills"),
@@ -55,10 +57,11 @@ public sealed partial class ChatView
             return result;
         }
         result.Add(new("local", "Inspect a GGUF file or return to your local model"));
+        result.Add(new("save", "Save a reviewed Markdown, HTML or JSON transcript"));
         result.Add(new("diff", "Review working, staged or session changes"));
         result.Add(new("pause", "Pause new work for this agent, or use /pause status or /pause off"));
         if (_chat.RunsLocalModel)
-            return result.Where(choice => choice.Name is "new" or "local" or "help" or "status" or "pause").ToList();
+            return result.Where(choice => choice.Name is "new" or "resume" or "local" or "help" or "status" or "pause" or "prompt" or "save").ToList();
         result.AddRange([
             new("plan", "Draft a project plan and review the Markdown before saving"),
             new("init", "Inspect a project and review new guidance for AGENTS.md"),

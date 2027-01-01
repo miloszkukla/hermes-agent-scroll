@@ -22,6 +22,7 @@ public sealed record GatewaySnapshot(string Id, string Title, string? Model, str
 {
     public bool QueueHeld { get; init; }
     public bool Rewound { get; init; }
+    public bool? NamedCreated { get; init; }
     public GatewayTodoState? TodoState { get; init; }
     public IReadOnlyDictionary<long, string> SubmissionIds { get; init; } = new Dictionary<long, string>();
     public GatewayTranscriptCursor? OlderCursor { get; init; }

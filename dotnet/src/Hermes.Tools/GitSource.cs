@@ -4,7 +4,7 @@ using System.Text;
 
 namespace Hermes.Tools;
 
-internal sealed class GitSource(FileAccessPolicy files, CancellationToken token)
+internal sealed class GitSource(FileAccessPolicy files, CancellationToken token, FileAccessPolicy? admin = null)
 {
     internal const int BlobLimit = 1024 * 1024;
     internal const int EntryLimit = 65_536;
@@ -13,7 +13,13 @@ internal sealed class GitSource(FileAccessPolicy files, CancellationToken token)
     private readonly Dictionary<(FileAccessPolicy Scope, string Path), FileAccessPolicy.FileStamp?> _observed = new();
     internal int HashBytes { get; set; } = 20;
     internal FileAccessPolicy Files => files;
+    internal bool Linked => admin != null;
     internal CancellationToken Token => token;
+
+    // HEAD, index and per-worktree configuration belong to this checkout. Only shared
+    // objects, ordinary refs, repository configuration and exclude rules use the common dir.
+    private FileAccessPolicy Metadata(string path) =>
+        admin != null && path is "HEAD" or "index" or "config.worktree" ? admin : files;
 
     internal static void Require(bool valid)
     {
@@ -55,7 +61,9 @@ internal sealed class GitSource(FileAccessPolicy files, CancellationToken token)
         catch (DirectoryNotFoundException) { return null; }
     }
 
-    internal bool Exists(string path) => Attributes(files, path) != null;
+    internal bool Exists(string path) => Attributes(Metadata(path), path) != null;
+
+    internal bool Observe(string path) => Observe(Metadata(path), path);
 
     // Include absent files. An ignore list appearing during enumeration must invalidate the preview too.
     internal bool Observe(FileAccessPolicy scope, string path)
@@ -75,7 +83,7 @@ internal sealed class GitSource(FileAccessPolicy files, CancellationToken token)
         }
     }
 
-    internal byte[] Read(string path, int maxLength) => Read(files, path, maxLength, out _);
+    internal byte[] Read(string path, int maxLength) => Read(Metadata(path), path, maxLength, out _);
 
     internal byte[] Read(FileAccessPolicy scope, string path, int maxLength, out bool executable)
     {

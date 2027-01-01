@@ -57,7 +57,9 @@ public sealed partial class CliApplication
                 if (verb is "/agents" or "/tasks") await GatewayWorkersSlashAsync(client, id, argument, token);
                 else if (BackgroundCommand.IsCommand(verb) && editor.Questions is { } jobs)
                     await GatewayJobAsync(client, jobs, id, verb, argument, token, active: true);
-                else if (verb is "/plan" or "/init") diagnostics.WriteLine($"Use {verb} in a private local project chat.");
+                else if (verb is "/plan" or "/init" or "/save" or "/diff") diagnostics.WriteLine($"Use {verb} in a private local project chat.");
+                else if (verb is "/prompt" or "/compose" || IsSessionCommand(verb))
+                    diagnostics.WriteLine($"Wait for this reply to finish before using {verb}.");
                 else if (verb == "/btw" && editor.Questions is { } questions)
                     await SideQuestionAsync(questions, id, argument, client, active: true);
                 else if (QueueCommand.IsCommand(line))

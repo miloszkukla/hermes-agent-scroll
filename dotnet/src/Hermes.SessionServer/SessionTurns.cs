@@ -229,6 +229,13 @@ internal sealed partial class SessionAuthority
                     status = "error";
                     failure = "Could not save this turn’s receipt. Check the stored chat before sending again.";
                 }
+                // A local operator can resume dispatch as soon as the completion reaches a
+                // viewer. Capture the hold before that notification, including returned steering.
+                if (!state.Held && state.Pending.Count != 0 && _host.Pause.IsPaused)
+                {
+                    state.Hold = QueueHold.Recovered;
+                    PublishPending(state);
+                }
                 Emit(state, "turn.finishing", new { });
                 Emit(state, "message.complete", new
                 {

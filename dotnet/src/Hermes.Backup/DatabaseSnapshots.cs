@@ -22,7 +22,7 @@ public static partial class ProfileBackup
         {
             case "conversations.db":
                 using (new SessionStore(destination, stagedProfile)) { }
-                tables = ["sessions", "messages", "queued_inputs", "usage_by_day", "review_progress", "named_projects", "project_folders"];
+                tables = ["sessions", "explicit_titles", "messages", "queued_inputs", "usage_by_day", "review_progress", "named_projects", "project_folders"];
                 break;
             case "kanban.db":
                 new BoardStore(stagedHome).List(limit: 1);
@@ -51,7 +51,7 @@ public static partial class ProfileBackup
                 using var exists = Query(read, $"SELECT 1 FROM sqlite_schema WHERE type='table' AND name='{table}'");
                 if (exists.ExecuteScalar() == null)
                 {
-                    if (table is "queued_inputs" or "usage_by_day" or "review_progress" or "named_projects" or "project_folders" ||
+                    if (table is "explicit_titles" or "queued_inputs" or "usage_by_day" or "review_progress" or "named_projects" or "project_folders" ||
                         table == "routine_inbox" && legacyInbox) continue;
                     throw new InvalidDataException("A required database table is missing.");
                 }
@@ -179,7 +179,7 @@ public static partial class ProfileBackup
         string condition = table switch
         {
             "sessions" or "named_projects" => " WHERE profile=$profile",
-            "messages" or "queued_inputs" or "usage_by_day" or "review_progress" =>
+            "explicit_titles" or "messages" or "queued_inputs" or "usage_by_day" or "review_progress" =>
                 " WHERE session_id IN (SELECT id FROM sessions WHERE profile=$profile)",
             "project_folders" => " WHERE project_id IN (SELECT id FROM named_projects WHERE profile=$profile)",
             _ => ""
@@ -187,7 +187,7 @@ public static partial class ProfileBackup
         string order = table switch
         {
             "usage_by_day" => "session_id, day, model",
-            "review_progress" => "session_id",
+            "explicit_titles" or "review_progress" => "session_id",
             _ => "rowid"
         };
         using var select = Query(source, $"SELECT * FROM {table}{condition} ORDER BY {order}");

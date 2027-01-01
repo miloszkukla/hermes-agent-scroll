@@ -136,6 +136,11 @@ public sealed partial class CliApplication(
             diagnostics.WriteLine("Hermes — " + SafeError(ex));
             return ex is ArgumentException or FormatException or JsonException ? 2 : 1;
         }
+        finally
+        {
+            _editor?.Dispose();
+            _editor = null;
+        }
     }
 
     private Task<int> DispatchAsync(CancellationToken token) => _args.Command switch
@@ -368,6 +373,8 @@ public sealed partial class CliApplication(
 
         Chat options
           -r, --resume ID | -c, --continue [NAME]    Resume an existing chat
+          --name TITLE                             Create a fresh named chat
+          -c TITLE --create-if-missing              Open or create a named chat
           --project ID [--folder PATH | --label LABEL]  Choose one registered folder
           --in DIR | --workspace DIR                 Select the project folder
           -m MODEL --provider NAME --reasoning LEVEL Override the route for this invocation

@@ -5,6 +5,38 @@ namespace Hermes.Tools;
 
 internal sealed partial class FileAccessPolicy
 {
+    internal static SafeFileHandle PinGitPointer(string path, FileStamp expected)
+    {
+        var handle = OperatingSystem.IsWindows() ? WindowsFile(path, metadataOnly: true) : OpenGitPath(path);
+        try
+        {
+            CheckPlanHandle(handle, expected);
+            return handle;
+        }
+        catch
+        {
+            handle.Dispose();
+            throw;
+        }
+    }
+
+    internal static byte[] ReadGitPointer(string path, SafeFileHandle pin, FileStamp expected)
+    {
+        GitSource.Require(Stamp(path) == expected);
+        CheckPlanHandle(pin, expected);
+        using var reader = OperatingSystem.IsWindows() ? WindowsFile(path, metadataOnly: false) : null;
+        var handle = reader ?? pin;
+        CheckPlanHandle(handle, expected);
+        long length = RandomAccess.GetLength(handle);
+        GitSource.Require(length is > 0 and <= 8192);
+        var bytes = new byte[checked((int)length)];
+        long count = OperatingSystem.IsWindows()
+            ? RandomAccess.Read(handle, bytes, 0)
+            : ReadAt(handle, bytes, (nuint)length, 0);
+        GitSource.Require(count == length && RandomAccess.GetLength(handle) == length && Stamp(path) == expected);
+        return bytes;
+    }
+
     // Do not open a different file if a directory or link changes between validation and open.
     internal FileStream OpenGitFile(string relative, out FileStamp stamp)
     {

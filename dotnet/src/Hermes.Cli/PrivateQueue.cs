@@ -57,7 +57,7 @@ public sealed partial class CliApplication
                 throw new InvalidOperationException("Use /draft or type a replacement before adding another message.");
             if (!active && rows.Count == 0)
             {
-                await SubmitConversationAsync(chat, command.Text, token, typedLine: "/q add " + command.Text);
+                await SubmitConversationAsync(chat, command.Text, token, typedLine: command.Text);
                 return;
             }
             await EnqueuePrivateAsync(chat, id!, command.Text, order, active, token);

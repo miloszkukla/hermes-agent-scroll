@@ -12,13 +12,13 @@ public sealed partial class CliApplication
         (!ReferenceEquals(diagnostics, Console.Error) || !Console.IsErrorRedirected);
 
     private async Task<ReviewedWorkspaceInput?> ReviewTypedReferencesAsync(Conversation chat, string question,
-        string line, string prefix, CancellationToken token)
+        string line, string prefix, CancellationToken token, string? shortcut = null)
     {
+        if (!chat.SelectedWorkspace || chat.Workspace == null)
+            throw new InvalidOperationException("Select a local folder with /workspace DIR before referencing files.");
         ReviewedWorkspaceInput? review = null;
         try
         {
-            if (!chat.SelectedWorkspace || chat.Workspace == null)
-                throw new InvalidOperationException("Select a local folder with /workspace DIR before referencing files.");
             review = await _host.ReviewWorkspaceInputAsync(chat.Session?.Id, question, chat.Workspace, chat.Model,
                 ApproveReferencesAsync, token, prefix.Length == 0 ? null : prefix);
             return review;
@@ -29,9 +29,9 @@ public sealed partial class CliApplication
             {
                 if (chat.Rewind != null)
                     diagnostics.WriteLine("Not sent. Your prompt edit remains open.");
-                else if (_editor == null)
+                else if (_editor == null || shortcut != null)
                 {
-                    chat.ReferenceDraft = line;
+                    chat.ReferenceDraft = new(question, line, shortcut, null);
                     diagnostics.WriteLine("Not sent. Enter /draft to review the unsent prompt again or type a replacement.");
                 }
                 else

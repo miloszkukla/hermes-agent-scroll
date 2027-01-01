@@ -68,7 +68,7 @@ public sealed partial class CliApplication
             if (goal != null && !await ConfirmOnceAsync($"Replace the current goal and its criteria?\n{GoalText(goal)}", token))
                 return;
             _host.ValidateGoal(command.Text, []);
-            chat.Session ??= _host.CreateChat(_args.Get("name") ?? AgentHost.TitleFrom(command.Text), chat.Workspace, chat.Model);
+            chat.Session ??= _host.CreateChat(AgentHost.TitleFrom(command.Text), chat.Workspace, chat.Model);
         }
         if (chat.Session == null || goal == null && command.Action is not (GoalAction.Set or GoalAction.Start))
             throw new InvalidOperationException("Set a goal first with /goal OBJECTIVE.");

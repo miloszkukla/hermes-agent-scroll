@@ -35,6 +35,7 @@ public sealed partial class GatewayClient : IAsyncDisposable
         public readonly object ConnectionIdentity = connectionIdentity;
         public readonly GatewayRewindOwner Owner = owner;
         public object RewindMount = new();
+        public bool ChangingMount;
         public (long Revision, long Generation, string Epoch, long Sequence)? RewindBaseline;
         public readonly bool SummaryOnly = summaryOnly;
         public readonly TranscriptWindow? History = history;
@@ -165,7 +166,12 @@ public sealed partial class GatewayClient : IAsyncDisposable
                 },
                 SubagentChanging = ObserveSubagentFence,
                 SideArriving = SideArriving,
-                MountChanging = SuspendBackground,
+                MountChanging = (owner, session) =>
+                {
+                    if (_sessions.TryGetValue(session, out var mounted) && mounted.ConnectionIdentity == owner.MountIdentity)
+                        Volatile.Write(ref mounted.ChangingMount, true);
+                    SuspendBackground(owner, session);
+                },
                 SideClosed = owner => RetireSideQuestions(connection: owner),
                 ControlArriving = id =>
                 {
@@ -202,6 +208,7 @@ public sealed partial class GatewayClient : IAsyncDisposable
                 else if (features.Any(c => c.StartsWith("dotnet-session-", StringComparison.Ordinal)))
                     connection.BackgroundTasks = -1;
                 connection.NativeQueue = features.Contains("dotnet-session-queue-v1");
+                connection.NativeSelection = features.Contains("dotnet-session-selection-v1");
                 if (connection.NativeSideQuestions) connection.SideQuestions = 1;
                 _picker = features.Contains("session-list-picker-v1");
                 _clientIdentity = features.Contains("client-identity-v1");

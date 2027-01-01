@@ -16,6 +16,7 @@ internal sealed class GitCatalog
     private readonly string? _head;
     private static readonly UTF8Encoding Utf8 = new(false, true);
     private int _treeEntries;
+    private bool _worktreeConfig;
     private int Width => _data.HashBytes;
     internal bool IgnoreCase { get; private set; } = OperatingSystem.IsWindows() || OperatingSystem.IsMacOS();
     internal bool FileMode { get; private set; } = !OperatingSystem.IsWindows();
@@ -28,24 +29,26 @@ internal sealed class GitCatalog
         _objects = new(data);
         if (data.Exists("commondir") || data.Exists("objects/info/alternates") ||
             data.Exists("objects/info/http-alternates") || data.Exists("reftable"))
-            throw new InvalidOperationException("Linked worktrees, external object stores and reftable references are unsupported.");
+            throw new InvalidOperationException("Nested common directories, external object stores and reftable references are unsupported.");
         if (!data.Exists("objects") || !data.Exists("refs") || !data.Exists("HEAD"))
             throw new InvalidOperationException("The selected folder does not contain a complete local Git repository.");
-        Configure();
+        Configure("config");
+        if (_worktreeConfig && data.Linked)
+            Configure("config.worktree");
         Filters |= data.Exists("info/attributes");
         _head = Head();
         if (_head != null)
             Require(_head.Length == Width * 2 && _head.All(char.IsAsciiHexDigitLower));
     }
 
-    private bool Observe(string path) => _data.Observe(_data.Files, path);
+    private bool Observe(string path) => _data.Observe(path);
 
-    private void Configure()
+    private void Configure(string path)
     {
-        if (!Observe("config"))
+        if (!Observe(path))
             return;
         var section = "";
-        foreach (var raw in Utf8.GetString(_data.Read("config", 512 * 1024)).Split('\n'))
+        foreach (var raw in Utf8.GetString(_data.Read(path, 512 * 1024)).Split('\n'))
         {
             var line = raw.Trim().TrimStart('\uFEFF');
             if (line.Length == 0 || line[0] is ';' or '#')
@@ -75,13 +78,19 @@ internal sealed class GitCatalog
             switch (key)
             {
                 case "extensions.objectformat":
+                    Require(path == "config");
                     _data.HashBytes = value switch { "sha1" => 20, "sha256" => 32, _ => throw new InvalidDataException() };
                     break;
                 case "core.ignorecase": IgnoreCase = Enabled(); break;
                 case "core.filemode": FileMode = Enabled() && !OperatingSystem.IsWindows(); break;
                 case "core.autocrlf": Filters |= value != "false"; break;
                 case "core.attributesfile": Filters = true; break;
-                case "core.excludesfile": case "extensions.worktreeconfig": ExternalExcludes = true; break;
+                case "core.excludesfile": ExternalExcludes = true; break;
+                case "extensions.worktreeconfig":
+                    Require(path == "config");
+                    _worktreeConfig = Enabled();
+                    ExternalExcludes |= !_data.Linked;
+                    break;
                 case "core.worktree": case "core.bare" when Enabled():
                     throw new InvalidOperationException("Only a local repository with an ordinary working tree can be inspected.");
             }
