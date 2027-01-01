@@ -262,9 +262,11 @@ public sealed partial class AgentHostTests
     }
 
     [Theory]
-    [InlineData(true)]
-    [InlineData(false)]
-    public async Task BrowserConnectionDisconnectAtEitherApprovalNeverDisclosesTheCapturedPage(bool publish)
+    [InlineData(true, false)]
+    [InlineData(false, false)]
+    [InlineData(true, true)]
+    [InlineData(false, true)]
+    public async Task BrowserConnectionDisconnectAtEitherApprovalNeverDisclosesTheCapturedPage(bool publish, bool readerFirst)
     {
         ConfigureReader();
         var id = _host.CreateInteractiveChat().Id;
@@ -281,7 +283,9 @@ public sealed partial class AgentHostTests
         var callbacks = Reading(connection, publish ? Hold : Allow) with { Approve = publish ? Allow : Hold };
         var running = _host.SendAsync(id, "Open guide", callbacks, cancellationToken: Token);
         await pending.Task.WaitAsync(TimeSpan.FromSeconds(15), Token);
-        connection.Dispose();
+        // Hold the normal two-stage disconnect between revoking the page and canceling the turn.
+        if (readerFirst) connection.Reader.Dispose();
+        else connection.Dispose();
         await Assert.ThrowsAnyAsync<OperationCanceledException>(() => running.WaitAsync(TimeSpan.FromSeconds(10), Token));
         Assert.True(connection.Closed);
         Assert.Equal(0, connection.PageCount);

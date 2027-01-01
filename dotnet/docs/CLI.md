@@ -167,6 +167,8 @@ These commands require an interactive terminal, Ask mode and file tools in the o
 
 Saving a copy requires a separate approval even with `--yes`. Choose a new path in the workspace. The original file stays in place. Once saved, the new copy is accessible to workspace tools. A newly created file has no earlier contents. File history lives in memory and expires when the session's tools close.
 
+To recover a previous file across restarts, [retain one version](FileRecovery.md) before the live checkpoint expires. `/retain-version CHECKPOINT_ID PATH` asks before saving a plaintext copy in the current profile. Reopen the same chat and use `/retained`, `/compare-retained ID`, `/save-retained ID --as NEW_PATH` or `/forget-retained ID`. Portable backups omit retained versions. Permanent chat deletion requires forgetting them first.
+
 ## Inspect your terminal and profile
 
 | Command | Action |

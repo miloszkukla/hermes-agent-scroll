@@ -126,6 +126,11 @@ public sealed class WorkspaceTools : IDisposable, IAsyncDisposable
     public IReadOnlyList<WorkspaceFileChange> FileHistory(string? path = null) =>
         _disposed ? [] : _files?.FileHistory(path) ?? [];
 
+    internal T WithVersion<T>(string checkpointId, string path, int limit,
+        Func<WorkspaceFileChange, ReadOnlyMemory<byte>, long, T> select) =>
+        !_disposed && _files != null ? _files.WithVersion(checkpointId, path, limit, select) :
+            throw new InvalidOperationException("No workspace checkpoint is available in this chat.");
+
     /// <summary>Review the exact historical text locally. This never grants a model read receipt.</summary>
     public Task<WorkspaceFileVersion> InspectFileAsync(string checkpointId, string path, CancellationToken token = default) =>
         Task.Run(() =>

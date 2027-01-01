@@ -98,7 +98,7 @@ internal static class CompactionRecovery
         return quotes.Length == 0 ? "" : Requests + quotes;
     }
 
-    private static bool Genuine(string content)
+    internal static bool Genuine(string content)
     {
         var text = AttachedContext.Original(content).TrimStart();
         if (text.Length == 0 || StandingGoalPrompt.IsAutomatic(text) ||

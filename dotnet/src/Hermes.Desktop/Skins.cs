@@ -1,4 +1,5 @@
 using Avalonia;
+using Avalonia.Controls;
 using Avalonia.Media;
 using Avalonia.Media.Immutable;
 using Avalonia.Styling;
@@ -101,6 +102,27 @@ internal static class Skins
         return target;
     }
 
+    internal static void SizeText(IResourceDictionary resources, int baseline, int percent)
+    {
+        double scale = (double)percent / ReadingPreferences.DefaultScale;
+        double size = Math.Max(12, baseline * scale);
+        double code = Math.Max(11, (baseline - 2) * scale);
+        resources["EditorTextSize"] = Math.Max(13, (baseline + 1) * scale);
+        resources["ChatTextSize"] = size;
+        resources["ChatLineHeight"] = Math.Round(size * 1.6);
+        resources["CodeTextSize"] = code;
+        resources["CodeLineHeight"] = Math.Round(code * 1.54);
+        resources["ChatCaptionSize"] = Math.Max(12, 13 * scale);
+        int level = 1;
+        foreach (var offset in new[] { 9, 5, 2 })
+        {
+            double heading = size + offset * scale;
+            resources[$"Heading{level}TextSize"] = heading;
+            resources[$"Heading{level}LineHeight"] = Math.Max(heading + 10 * scale, Math.Ceiling(heading * 1.3));
+            level++;
+        }
+    }
+
     internal static void Paint(App app, Preferences settings)
     {
         var resources = app.Resources;
@@ -113,19 +135,7 @@ internal static class Skins
             ChatTypeface.Mono => Ui.Font("MonoFont"),
             _ => Ui.Font("BodyFont")
         };
-        double size = settings.ChatTextSize;
-        resources["EditorTextSize"] = size + 1;
-        resources["ChatTextSize"] = size;
-        resources["ChatLineHeight"] = Math.Round(size * 1.6);
-        resources["CodeTextSize"] = size - 2;
-        resources["CodeLineHeight"] = Math.Round((size - 2) * 1.54);
-        int level = 1;
-        foreach (var offset in new[] { 9, 5, 2 })
-        {
-            resources[$"Heading{level}TextSize"] = size + offset;
-            resources[$"Heading{level}LineHeight"] = size + offset + 10;
-            level++;
-        }
+        SizeText(resources, settings.ChatTextSize, ReadingPreferences.DefaultScale);
 
         // Removing the local overrides restores the stock theme dictionaries (including gradients).
         if (skin.Id == "nous")

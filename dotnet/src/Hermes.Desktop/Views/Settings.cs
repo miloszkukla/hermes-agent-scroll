@@ -195,11 +195,15 @@ public sealed partial class MainWindow
                 catch (Exception ex) { sheet.Fail(ex); }
             }, "outline"));
             form = behavior.Children;
-            form.Add(Ui.Button("Appearance", async (_, _) =>
+            form.Add(Ui.Columns(Ui.Button("Appearance", async (_, _) =>
             {
                 try { await PickAppearanceAsync(sheet, look, choice => look = choice); }
                 catch (Exception ex) { sheet.Fail(ex); }
-            }, "outline"));
+            }, "outline"), Ui.Button("Reading settings", async (_, _) =>
+            {
+                try { await ReadingSettingsAsync(sheet, look); }
+                catch (Exception ex) { sheet.Fail(ex); }
+            }, "outline")));
             form.Add(Ui.Field("Tool access", access, "Ask requires permission for changes and shell commands. ReadOnly allows project reads. Chat sends no tools."));
             form.Add(project);
             form.Add(enter);
@@ -261,8 +265,7 @@ public sealed partial class MainWindow
             if (_current.Id == null || !string.IsNullOrWhiteSpace(next.Model)) _current.Model = next.Model;
         }
         if (_fresh is { Remote: false }) _fresh.Model = next.Model;
-        App.SetAppearance(next);
-        SetArt();
+        ApplyLook(next);
         ApplyTrayPreference();
         RefreshHeader();
     }
@@ -337,7 +340,15 @@ public sealed partial class MainWindow
             sheet.Form.Children.Add(Ui.Label("Sending a message will share this chat’s context, including attachments and tool results, with the new provider. Switching here does not send anything.", "muted"));
         }
         else sheet.Form.Children.Add(Ui.Label(_host.Settings.BaseUrl, "muted"));
-        sheet.Form.Children.Add(Ui.Field("Model ID", Ui.Columns(name, fetch, "*,Auto")));
+        FavoritePick? favorite = null;
+        var favorites = FavoriteButton(sheet, chat, name, true, pick =>
+        {
+            favorite = pick;
+            sheet.Close(false);
+        });
+        if (favorites != null)
+            defaults.IsCheckedChanged += (_, _) => favorites.IsEnabled = defaults.IsChecked != true;
+        sheet.Form.Children.Add(Ui.Field("Model ID", Ui.Columns(name, favorites == null ? fetch : Ui.Row(favorites, fetch), "*,Auto")));
         if (!confirm) sheet.Form.Children.Add(noModel);
         sheet.Form.Children.Add(defaults);
         bool configure = false;
@@ -358,7 +369,8 @@ public sealed partial class MainWindow
             return Task.CompletedTask;
         };
         await sheet.OpenAsync(this, name, _lifetime.Token);
-        if (configure) await SettingsAsync();
+        if (favorite != null) await SessionModelAsync(chat, favorite: favorite);
+        else if (configure) await SettingsAsync();
     }
 
     internal void PermissionsMenu(Control target) => Ui.Menu(target,

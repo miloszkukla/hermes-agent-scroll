@@ -12,6 +12,11 @@ public sealed partial class MainWindow
     internal async Task ComposeAsync(ChatViewModel chat, bool fromCommand = false)
     {
         if (chat != _current || _closing || _checkingClose || chat.Submitting) return;
+        if (chat.BrowsingInput)
+        {
+            chat.Warning = "Return to your draft before opening the prompt editor.";
+            return;
+        }
         if (!chat.HasComposer || chat.IsGroup || chat.DraftConflict || chat.SavingInput is { IsCompleted: false })
         {
             chat.Warning = "Use an available direct chat. Resolve any draft conflict or pending queue change first.";

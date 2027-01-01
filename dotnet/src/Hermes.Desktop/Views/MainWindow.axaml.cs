@@ -286,6 +286,7 @@ public sealed partial class MainWindow : Window
 
     private Task SaveDraftAsync(ChatViewModel chat, bool fromQueue = false)
     {
+        if (chat.BrowsingInput) chat.RememberInput(ViewFor(chat)?.Position);
         // EnqueueInput compares the saved draft and clears it in the same transaction. An
         // autosave in between taking that snapshot and committing it is a false conflict.
         if (!fromQueue && chat.SavingInput is { IsCompleted: false } pending)
@@ -376,7 +377,8 @@ public sealed partial class MainWindow : Window
             });
             more = list.Count > limit;
             rows = list.Take(limit).Select(r => new ChatRow(r.Id, r.Title, r.Updated, r.Pinned,
-                r.Id == _current.Id, _open.GetValueOrDefault(r.Id) is { Busy: true } or { WorkingElsewhere: true }, r.Snippet, r.ApiManaged)).ToList();
+                r.Id == _current.Id, _open.GetValueOrDefault(r.Id) is { Busy: true } or { WorkingElsewhere: true },
+                r.Snippet, r.ApiManaged, r.UnreadSequence != null) { UnreadSequence = r.UnreadSequence }).ToList();
         }
         if (request != _listRequest || _closing) return;
         if (_gateway == null) RefreshUnread();

@@ -51,6 +51,7 @@ public sealed partial class SessionStore
             AND NOT EXISTS(SELECT 1 FROM side_jobs WHERE session_id=s.id)
             AND NOT EXISTS(SELECT 1 FROM side_executions WHERE session_id=s.id)
             AND NOT EXISTS(SELECT 1 FROM library_inbox WHERE session_id=s.id)
+            AND NOT EXISTS(SELECT 1 FROM file_recovery WHERE session_id=s.id)
             AND NOT EXISTS(SELECT 1 FROM legacy_lifetimes WHERE parent=s.id)
             AND NOT EXISTS(SELECT 1 FROM review_progress WHERE session_id=s.id)
             AND NOT EXISTS(SELECT 1 FROM messages WHERE session_id=s.id AND (

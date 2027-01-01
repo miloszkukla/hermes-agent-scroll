@@ -133,7 +133,8 @@ public sealed partial class SessionStore
                 var user = InsertMessage(tx, id, new StoredMessage(new("user", run.Plan.Review.Prompt, Timestamp: now)));
                 using var mark = Command(tx, "INSERT INTO mixture_prompts(message_id) VALUES($id)", ("id", user.Sequence));
                 mark.ExecuteNonQuery();
-                InsertMessage(tx, id, new StoredMessage(new("assistant", answer!, Timestamp: now)));
+                var reply = InsertMessage(tx, id, new StoredMessage(new("assistant", answer!, Timestamp: now)));
+                RecordCompletion(tx, id, reply);
                 using var touch = Command(tx, "UPDATE sessions SET updated=$now WHERE id=$id AND profile=$profile",
                     ("now", now.UtcTicks), ("id", id), ("profile", Profile));
                 if (touch.ExecuteNonQuery() != 1) throw Missing();

@@ -95,6 +95,8 @@ public sealed partial class MainWindow
 
     private void RequireComposer()
     {
+        if (_current.BrowsingInput)
+            throw new InvalidOperationException("Return to your draft before attaching a file.");
         if (!_current.HasComposer)
             throw new InvalidOperationException("Open a writable chat or start a private branch first.");
     }

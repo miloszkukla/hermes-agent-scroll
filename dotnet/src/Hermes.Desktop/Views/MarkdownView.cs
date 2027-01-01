@@ -157,7 +157,11 @@ public sealed class MarkdownView : StackPanel
                     if (child is LinkInline { Url: { Length: > 0 } url } link)
                     {
                         if (link.IsImage || !ExternalLink(url, output))
-                            output.Add(new Run($" ({url})") { FontSize = 13 });
+                        {
+                            var address = new Run($" ({url})");
+                            address.Bind(TextElement.FontSizeProperty, new DynamicResourceExtension("ChatCaptionSize"));
+                            output.Add(address);
+                        }
                     }
                     break;
             }

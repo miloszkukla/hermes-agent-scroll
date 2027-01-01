@@ -60,6 +60,7 @@ public sealed partial class MainWindow
         var line = text.AsSpan().Trim();
         if (line.Length < 2 || line[0] != '/') return false;
         if (Matches(line, "/browser")) return true;
+        if (FileRecoveryCommand.Matches(line)) return true;
         return Matches(line, "/busy") || Matches(line, "/pause") || Matches(line, "/agents") || Matches(line, "/tasks") ||
             Matches(line, "/btw") || Matches(line, "/diff") || Matches(line, "/plan") || Matches(line, "/init") ||
             BackgroundDraft(line) || ComposeCommand(line) || Matches(line, "/save") || SessionCommand(line) ||
@@ -77,6 +78,7 @@ public sealed partial class MainWindow
         Matches(line, "/bg") || Matches(line, "/background") || Matches(line, "/review");
 
     private static bool SideDraft(string draft) =>
+        FileRecoveryCommand.Matches(draft) ||
         Matches(draft.AsSpan().TrimStart(), "/browser") ||
         Matches(draft.AsSpan().TrimStart(), "/busy") ||
         Matches(draft.AsSpan().TrimStart(), "/btw") || BackgroundDraft(draft.AsSpan().TrimStart()) ||
@@ -118,6 +120,7 @@ public sealed partial class MainWindow
         if (ProfileControl(text)) return ProfileControlAsync(chat, chat.Draft, fromDraft: true);
         if (ImageCommand.Matches(text)) return StageImageAsync(chat);
         if (ToolControlCommand.Matches(text)) return ToolControlsAsync(chat);
+        if (FileRecoveryCommand.Matches(text)) return FileRecoveryAsync(chat, draft: chat.Draft);
         if (TransferControl(text)) return TransferAsync(chat, chat.Draft);
         if (Matches(text, "/discard")) return ReviewDiscardAsync(chat, chat.Draft);
         if (NavigationCommand(text)) return NavigationAsync(chat, text);

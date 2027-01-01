@@ -39,6 +39,7 @@ public sealed partial class ChatView : UserControl
                 _chat.PropertyChanged -= Changed;
                 _chat.Files.CollectionChanged -= FilesChanged;
             }
+            ResetInputUndo();
             ResetBusyInput();
             _chat = DataContext as ChatViewModel;
             if (_chat != null)
@@ -52,14 +53,14 @@ public sealed partial class ChatView : UserControl
         Loaded += (_, _) =>
         {
             RefreshBusyHint();
-            _scroll = Transcript.GetVisualDescendants().OfType<ScrollViewer>().FirstOrDefault();
-            if (_scroll != null) _scroll.ScrollChanged += Scrolled;
+            AttachTranscriptScroll();
             Follow(true);
         };
         Unloaded += (_, _) =>
         {
             DismissCompletions();
             if (_scroll != null) _scroll.ScrollChanged -= Scrolled;
+            _scroll = null;
         };
         SizeChanged += (_, _) => UpdateLayoutState();
         Composer.AddHandler(KeyDownEvent, ComposerKey, RoutingStrategies.Tunnel);
@@ -67,7 +68,7 @@ public sealed partial class ChatView : UserControl
         Composer.PastingFromClipboard += (_, _) =>
         {
             ResetBusyInput();
-            if (_chat != null) _chat.PastedInput = true;
+            if (_chat is { BrowsingInput: false }) _chat.PastedInput = true;
         };
         Composer.LostFocus += (_, _) => DismissCompletions();
         Composer.PropertyChanged += (_, e) =>
@@ -93,9 +94,15 @@ public sealed partial class ChatView : UserControl
         if (e.PropertyName == nameof(ChatViewModel.LiveText) && _chat?.HasLiveText == true)
             Dispatcher.UIThread.Post(() => LiveScroll.ScrollToEnd(), DispatcherPriority.Background);
         if (e.PropertyName == nameof(ChatViewModel.Draft)) UpdateCompletions();
+        if (e.PropertyName == nameof(ChatViewModel.BrowsingInput))
+        {
+            DismissCompletions();
+            ResetInputUndo();
+        }
         if (e.PropertyName is nameof(ChatViewModel.Busy) or nameof(ChatViewModel.Submitting) or
             nameof(ChatViewModel.Workspace) or nameof(ChatViewModel.HasComposer)) DismissCompletions();
-        if (e.PropertyName is nameof(ChatViewModel.Empty) or nameof(ChatViewModel.Draft) or nameof(ChatViewModel.Busy)
+        if (e.PropertyName is nameof(ChatViewModel.Empty) or nameof(ChatViewModel.EditorText) or nameof(ChatViewModel.Busy)
+            or nameof(ChatViewModel.BrowsingInput) or nameof(ChatViewModel.DraftConflict) or nameof(ChatViewModel.WorkingElsewhere)
             or nameof(ChatViewModel.CanPost) or nameof(ChatViewModel.CanSteer) or nameof(ChatViewModel.Submitting) or nameof(ChatViewModel.Model)
             or nameof(ChatViewModel.QueueLabel) or nameof(ChatViewModel.HasComposer) or nameof(ChatViewModel.HasGoal) or nameof(ChatViewModel.HasLoop)
             or nameof(ChatViewModel.RunsLocalModel) or nameof(ChatViewModel.HasReasoning) or nameof(ChatViewModel.HasBrowser))
@@ -116,21 +123,31 @@ public sealed partial class ChatView : UserControl
         Greeting.IsVisible = empty && Bounds.Height > 360 && _chat.Files.Count < 3 && _chat.HasComposer && !_chat.HasGoal && !_chat.HasLoop;
         Greeting.FontSize = Bounds.Width < 510 ? 23 : 31;
         Composer.MaxHeight = Bounds.Height < 560 ? 84 : 172;
+        Composer.IsReadOnly = _chat.BrowsingInput && (_chat.Busy || _chat.Submitting);
         Composer.PlaceholderText = _chat.RunsLocalModel ? "Message your local model" :
             _chat.IsGroup ? "Message the group, or use @name" : empty ? "Start with a goal" : "Message Hermes";
         ProjectButton.IsVisible = !_chat.Remote && Bounds.Width > 480;
         PermissionsButton.IsVisible = !_chat.Remote;
         bool command = MainWindow.IsOperatorCommand(_chat.Draft);
-        SteerButton.IsVisible = _chat.Busy && (_chat.CanSteer || command) && !_chat.IsGroup;
+        SteerButton.IsVisible = _chat.Busy && (_chat.CanSteer || command) && !_chat.IsGroup && !_chat.BrowsingInput;
         SteerButton.Content = command ? "Run" : "Steer";
         ToolTip.SetTip(SteerButton, command ? "Run this command" : "Add this text to the active turn  ·  Ctrl+G");
         SteerButton.IsEnabled = !_chat.Submitting && !string.IsNullOrWhiteSpace(_chat.Draft) && (command || _chat.Files.Count == 0);
-        QueueButton.IsVisible = _chat.QueueLabel != null;
+        QueueButton.IsVisible = _chat.QueueLabel != null && !_chat.BrowsingInput;
         SendButton.IsEnabled = !_chat.Busy && !_chat.Submitting && (_chat.CanPost || MainWindow.LiveCommand(_chat.Draft)) &&
-            (!string.IsNullOrWhiteSpace(_chat.Draft) || _chat.Files.Count != 0);
+            (_chat.BrowsingInput ? !_chat.WorkingElsewhere && !_chat.DraftConflict && !string.IsNullOrWhiteSpace(_chat.EditorText) :
+                !string.IsNullOrWhiteSpace(_chat.Draft) || _chat.Files.Count != 0);
         SendButton.Classes.Set("primary", SendButton.IsEnabled);
         SendButton.Classes.Set("compact", !SendButton.IsEnabled);
         if (empty) Jump.IsVisible = false;
+    }
+
+    // A pane opened on an empty chat may not have a list template until the first reply.
+    private void AttachTranscriptScroll()
+    {
+        if (_scroll != null || !IsLoaded) return;
+        _scroll = Transcript.GetVisualDescendants().OfType<ScrollViewer>().FirstOrDefault();
+        if (_scroll != null) _scroll.ScrollChanged += Scrolled;
     }
 
     private void Scrolled(object? sender, ScrollChangedEventArgs e)
@@ -157,6 +174,7 @@ public sealed partial class ChatView : UserControl
             Jump.IsVisible = false;
             Dispatcher.UIThread.Post(() =>
             {
+                AttachTranscriptScroll();
                 if (_chat?.Following == true) _scroll?.ScrollToEnd();
                 _moving = false;
             }, DispatcherPriority.Background);
@@ -173,14 +191,14 @@ public sealed partial class ChatView : UserControl
     private void ComposerKey(object? sender, KeyEventArgs e)
     {
         BusyEditing(e);
-        if (HandleCompletion(e)) return;
+        if (HandleCompletion(e) || NavigateInput(e)) return;
         if (e.Key == Key.Enter && !e.KeyModifiers.HasFlag(KeyModifiers.Shift) &&
             (Owner.SendOnEnter || (e.KeyModifiers & (KeyModifiers.Meta | KeyModifiers.Control)) != 0))
         {
             e.Handled = true;
             if (_chat != null && !HandleBusyEnter(_chat)) Owner.Run(Owner.SendAsync);
         }
-        else if (e.Key == Key.Tab && _chat is { Draft: "/", IsGroup: false })
+        else if (e.Key == Key.Tab && _chat is { Draft: "/", IsGroup: false, BrowsingInput: false })
         {
             e.Handled = true;
             Owner.CommandMenu(Composer);
@@ -188,7 +206,11 @@ public sealed partial class ChatView : UserControl
     }
 
     private void Dismiss(object? sender, RoutedEventArgs e) => _chat!.Warning = null;
-    private void ReviewDrafts(object? sender, RoutedEventArgs e) => Owner.Run(() => Owner.CompareDraftsAsync(_chat!));
+    private void ReviewDrafts(object? sender, RoutedEventArgs e)
+    {
+        ReturnToDraft();
+        if (_chat is { BrowsingInput: false } chat) Owner.Run(() => Owner.CompareDraftsAsync(chat));
+    }
     private void ManageGoal(object? sender, RoutedEventArgs e) => Owner.Run(() => Owner.ManageGoalAsync(_chat!));
     private void ManageLoop(object? sender, RoutedEventArgs e) => Owner.Run(() => Owner.ManageLoopAsync(_chat!));
     private void Send(object? sender, RoutedEventArgs e) => Owner.Run(Owner.SendAsync);

@@ -4,7 +4,11 @@ using Microsoft.Data.Sqlite;
 namespace Hermes.Storage;
 
 public sealed record ProjectCount(string Workspace, int Count);
-public sealed record ConversationRow(string Id, string Title, DateTimeOffset Updated, bool Pinned, string? Snippet, bool ApiManaged = false);
+public sealed record ConversationRow(string Id, string Title, DateTimeOffset Updated, bool Pinned, string? Snippet, bool ApiManaged = false)
+{
+    [System.Text.Json.Serialization.JsonIgnore]
+    public long? UnreadSequence { get; init; }
+}
 
 public sealed partial class SessionStore
 {
@@ -52,7 +56,8 @@ public sealed partial class SessionStore
             : "contains_literal(m.content, $query)";
         string sql = term.Length == 0 ? $"""
             SELECT s.id, s.title, s.updated, s.pinned, NULL,
-                EXISTS(SELECT 1 FROM api_managed WHERE session_id=s.id) FROM sessions s
+                EXISTS(SELECT 1 FROM api_managed WHERE session_id=s.id),
+                (SELECT message_id FROM unread_completions WHERE session_id=s.id) FROM sessions s
             WHERE {restrict} ORDER BY s.pinned DESC, s.updated DESC, s.id LIMIT $limit
             """ : $"""
             WITH hits AS MATERIALIZED (
@@ -62,7 +67,8 @@ public sealed partial class SessionStore
                 GROUP BY m.session_id
             )
             SELECT s.id, s.title, s.updated, s.pinned, COALESCE(m.content,s.title),
-                EXISTS(SELECT 1 FROM api_managed WHERE session_id=s.id)
+                EXISTS(SELECT 1 FROM api_managed WHERE session_id=s.id),
+                (SELECT message_id FROM unread_completions WHERE session_id=s.id)
             FROM sessions s LEFT JOIN hits h ON s.id=h.session_id LEFT JOIN messages m ON m.id=h.last_id
             WHERE {restrict} AND (h.last_id IS NOT NULL OR contains_literal(s.title,$query))
             ORDER BY s.updated DESC, s.id LIMIT $limit
@@ -76,7 +82,10 @@ public sealed partial class SessionStore
         var rows = new List<ConversationRow>();
         while (reader.Read())
             rows.Add(new(reader.GetString(0), reader.GetString(1), Utc(reader.GetInt64(2)), reader.GetBoolean(3),
-                reader.IsDBNull(4) ? null : Snippet(reader.GetString(4), term), reader.GetBoolean(5)));
+                reader.IsDBNull(4) ? null : Snippet(reader.GetString(4), term), reader.GetBoolean(5))
+            {
+                UnreadSequence = archived || reader.GetBoolean(5) || reader.IsDBNull(6) ? null : reader.GetInt64(6)
+            });
         return rows;
     }
 }

@@ -62,6 +62,7 @@ public sealed partial class MainWindow
             throw new InvalidOperationException("Send or remove pending attachments before switching agents.");
 
         await SaveDraftAsync(_current);
+        if (!await CanDiscardHistoryEditsAsync()) return;
         await DisposeApiAsync();
         var next = new AgentHost(new Profile(_host.Profile.Root, choice));
         _refreshTimer.Stop();

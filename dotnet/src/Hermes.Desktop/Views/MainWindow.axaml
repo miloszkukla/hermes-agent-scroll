@@ -11,14 +11,22 @@
     <DataTemplate x:Key="ChatRow" x:DataType="vm:ChatRow">
       <Grid ColumnDefinitions="*,32" Margin="0,1">
         <Button Classes="row" Classes.selected="{Binding Active}" Click="OpenRow" ToolTip.Tip="{Binding Title}">
-          <Grid ColumnDefinitions="12,*,Auto" RowDefinitions="Auto,Auto" ColumnSpacing="6">
+          <Grid ColumnDefinitions="12,*,Auto" RowDefinitions="Auto,Auto,Auto,Auto" ColumnSpacing="6">
             <Ellipse Fill="{DynamicResource Dim}" Width="5" Height="5" HorizontalAlignment="Left"
                      VerticalAlignment="Center" IsVisible="{Binding !Running}"/>
             <Ellipse Fill="{DynamicResource Success}" Width="7" Height="7" HorizontalAlignment="Left"
                      VerticalAlignment="Center" IsVisible="{Binding Running}"/>
-            <TextBlock Text="{Binding Title}" TextTrimming="CharacterEllipsis" Grid.Column="1"/>
-            <TextBlock Text="{Binding Age}" Classes="signal" Grid.Column="2" VerticalAlignment="Center"/>
-            <TextBlock Grid.Row="1" Grid.Column="1" Grid.ColumnSpan="2" Classes="muted" MaxLines="2"
+            <TextBlock Text="{Binding Title}" TextTrimming="CharacterEllipsis" Grid.Column="1"
+                       TextWrapping="Wrap" MaxLines="{DynamicResource SessionTitleLines}"/>
+            <TextBlock Text="{Binding Age}" Classes="signal" Classes.unread="{Binding Unread}" ToolTip.Tip="{Binding Activity}"
+                       Grid.Column="2" VerticalAlignment="Center"/>
+            <TextBlock Grid.Row="1" Grid.Column="1" Grid.ColumnSpan="2" Classes="muted" Margin="0,3,0,0"
+                       IsVisible="{DynamicResource SessionShowDate}" Text="{Binding LastChanged}"
+                       TextTrimming="CharacterEllipsis" MaxLines="1"/>
+            <TextBlock Grid.Row="2" Grid.Column="1" Grid.ColumnSpan="2" Classes="muted" Margin="0,2,0,0"
+                       IsVisible="{DynamicResource SessionShowActivity}" Text="{Binding Activity}"
+                       TextTrimming="CharacterEllipsis" MaxLines="1"/>
+            <TextBlock Grid.Row="3" Grid.Column="1" Grid.ColumnSpan="2" Classes="muted" MaxLines="2"
                        Text="{Binding Snippet}" IsVisible="{Binding HasSnippet}" TextTrimming="CharacterEllipsis"/>
           </Grid>
         </Button>
@@ -113,8 +121,8 @@
       </Grid>
       <Border Grid.Row="1" Grid.Column="1" CornerRadius="16" ClipToBounds="True"
               BorderThickness="1" BorderBrush="{DynamicResource Stroke}" Background="{DynamicResource Stage}">
-        <Grid ColumnDefinitions="Auto,*,Auto" x:Name="Stage">
-          <Border x:Name="Sidebar" Background="{DynamicResource Side}" Width="320" Padding="16,22,16,12">
+        <Grid ColumnDefinitions="Auto,*,Auto" RowDefinitions="Auto,*" x:Name="Stage">
+          <Border x:Name="Sidebar" Grid.RowSpan="2" Background="{DynamicResource Side}" Width="320" Padding="16,22,16,12">
             <Grid RowDefinitions="Auto,Auto,Auto,Auto,Auto,Auto,Auto,*,Auto">
               <Grid ColumnDefinitions="*,Auto" Margin="10,0,6,24">
                 <StackPanel Spacing="6">
@@ -214,13 +222,15 @@
               </Grid>
             </Grid>
           </Border>
-          <Grid x:Name="Panes" Grid.Column="1" ColumnDefinitions="*,0,0">
+          <Border x:Name="ArchiveNotice" Grid.Column="1" IsVisible="False" Padding="14,6" Margin="12,10,12,0"
+                  CornerRadius="10" Background="{DynamicResource Side}"/>
+          <Grid x:Name="Panes" Grid.Column="1" Grid.Row="1" ColumnDefinitions="*,0,0">
             <views:ChatView x:Name="PrimaryPane" />
             <GridSplitter x:Name="PaneSplitter" Grid.Column="1" IsVisible="False"
                           ResizeDirection="Columns" ResizeBehavior="PreviousAndNext"
                           Background="{DynamicResource Stroke}" AutomationProperties.Name="Resize chat panes"/>
           </Grid>
-          <Border x:Name="Inspector" Grid.Column="2" Width="360" IsVisible="False" Background="{DynamicResource Side}"
+          <Border x:Name="Inspector" Grid.Column="2" Grid.RowSpan="2" Width="360" IsVisible="False" Background="{DynamicResource Side}"
                   BorderThickness="1,0,0,0" BorderBrush="{DynamicResource Stroke}" Padding="16"/>
         </Grid>
       </Border>

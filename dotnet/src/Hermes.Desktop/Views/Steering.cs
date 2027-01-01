@@ -15,7 +15,7 @@ public sealed partial class MainWindow
     private async Task SteerAsync(string? payload)
     {
         var chat = _current;
-        if (!chat.Busy || !chat.CanSteer || chat.Submitting || chat.Id is not { } id) return;
+        if (!chat.Busy || !chat.CanSteer || chat.BrowsingInput || chat.Submitting || chat.Id is not { } id) return;
         var draft = chat.Draft;
         if (string.IsNullOrWhiteSpace(draft)) return;
         if (payload == null && IsOperatorCommand(draft))

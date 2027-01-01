@@ -105,7 +105,9 @@ public sealed partial class SessionStore
         });
     }
 
-    internal void ArchiveInteractive(string id, bool archived) => Write(tx =>
+    internal void ArchiveInteractive(string id, bool archived) => Write(tx => ArchiveInteractive(tx, id, archived));
+
+    private void ArchiveInteractive(SqliteTransaction tx, string id, bool archived)
     {
         var current = Require(tx, id);
         if (current.Archived == archived) return;
@@ -123,5 +125,5 @@ public sealed partial class SessionStore
             """, ("id", id), ("profile", Profile), ("created", current.CreatedAt.UtcTicks),
             ("database", RetentionDatabase), ("now", DateTimeOffset.UtcNow.UtcTicks));
         mark.ExecuteNonQuery();
-    });
+    }
 }

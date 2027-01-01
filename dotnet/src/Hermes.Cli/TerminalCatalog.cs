@@ -114,6 +114,11 @@ internal static class TerminalCatalog
         Add("diff", "Inspect Git or session changes.", "[working|staged|all|session] [--stat] [PATH]");
         Add("file-history", "List versions saved during this chat.");
         Add("save-version", "Save an earlier file version at a new path.");
+        Add("retain-version", "Review keeping a live version across restarts.");
+        Add("retained", "List retained versions in this private chat.");
+        Add("compare-retained", "Compare a retained version with the current file.");
+        Add("save-retained", "Review creating a new file from a retained version.");
+        Add("forget-retained", "Review removing a retained version from this profile.");
         Add("checkpoints", "List file restore points.");
         Add("checkpoint-diff", "Compare files at a checkpoint.");
         Add("rollback", "Review a checkpoint before restoring files.");

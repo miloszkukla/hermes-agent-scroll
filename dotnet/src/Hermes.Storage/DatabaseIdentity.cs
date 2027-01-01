@@ -40,13 +40,42 @@ internal readonly record struct DatabaseIdentity(ulong Device, ulong FileId)
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { return null; }
     }
 
+    private static bool Private(ushort mode, uint user, uint links) =>
+        mode == 0x8180 && user == EffectiveUser() && links == 1;
+
+    // Stat the live database without opening a second Unix descriptor. A database's
+    // ordinary change time advances on writes, so never substitute it for birth time.
+    internal static (DatabaseIdentity Id, long Birth, long Fraction)? RecoveryIdentity(string path)
+    {
+        if (OperatingSystem.IsLinux())
+        {
+            const int AtCurrentDirectory = -100, NoFollow = 0x100;
+            if (LinuxStat(AtCurrentDirectory, path, NoFollow, 0xfff, out var info) == 0 &&
+                (info.Mask & 0x10f) == 0x10f && Private(info.Mode, info.User, info.Links))
+            {
+                var id = new DatabaseIdentity(((ulong)info.Major << 32) | info.Minor, info.Inode);
+                return (info.Mask & 0x800) != 0 ? (id, info.Birth, info.Nanos) : (id, 0, 0);
+            }
+        }
+        else if (OperatingSystem.IsMacOS())
+        {
+            int result = RuntimeInformation.ProcessArchitecture == Architecture.X64
+                ? DarwinStat64(path, out var info) : DarwinStat(path, out info);
+            if (result == 0 && Private(info.Mode, info.User, info.Links))
+                return (new(info.Device, info.Inode), info.Birth, info.Nanos);
+        }
+        else if (OperatingSystem.IsWindows() && Read(path) is { } expected)
+        {
+            using var handle = File.OpenHandle(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
+            if (MarkerIdentity(handle) is { } actual && actual.Id == expected) return actual;
+        }
+        return null;
+    }
+
     // Lifetime files are opened independently of SQLite. Check the locked descriptor,
     // including its birth timestamp to distinguish a rapidly recycled inode.
     internal static (DatabaseIdentity Id, long Birth, long Fraction)? MarkerIdentity(SafeFileHandle file)
     {
-        static bool Private(ushort mode, uint user, uint links) =>
-            mode == 0x8180 && user == EffectiveUser() && links == 1;
-
         if (OperatingSystem.IsLinux())
         {
             const int EmptyPath = 0x1000;

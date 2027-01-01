@@ -4,19 +4,19 @@ The source target was [Hermes Agent on main at 3adeaf6](https://github.com/milos
 
 ## Release results
 
-The clean Linux x64 build used .NET SDK 11.0.101, runtime 11.0.1 and Avalonia 12.1.6. Restore and compilation ran with warnings treated as errors. All **9,336 tests** passed in **28 test projects**, including both optional gateway checks. There were no skipped tests or build warnings. Counts come from the individual Release TRX reports. Each data-driven case counts as one test.
+The clean Linux x64 build used .NET SDK 11.0.101, runtime 11.0.1 and Avalonia 12.1.6. Restore and compilation ran with warnings treated as errors. All **9,528 tests** passed in **28 test projects**, including both optional gateway checks. There were no skipped tests or build warnings. Counts come from the individual Release TRX reports. Each data-driven case counts as one test.
 
 | Test area | Passed | Test area | Passed | Test area | Passed |
 | --- | ---: | --- | ---: | --- | ---: |
 | A2A | 54 | History | 94 | Server | 212 |
-| Application | 1925 | Images | 82 | SessionServer | 174 |
+| Application | 2015 | Images | 82 | SessionServer | 174 |
 | Audio | 19 | Learning | 119 | SkillHub | 65 |
-| Backup | 135 | LocalModels | 148 | Speech | 77 |
+| Backup | 138 | LocalModels | 148 | Speech | 77 |
 | Board | 25 | Mcp | 56 | Starmap | 31 |
-| Cli | 1277 | Messaging | 481 | Storage | 546 |
+| Cli | 1290 | Messaging | 481 | Storage | 558 |
 | Code | 55 | Migration | 124 | Tools | 1116 |
 | Context | 150 | Portal | 124 | Web | 176 |
-| Desktop | 576 | Routines | 298 |  |  |
+| Desktop | 650 | Routines | 298 |  |  |
 | Gateway | 616 | Runtime | 581 |  |  |
 
 ## Reproduce from source
@@ -149,6 +149,15 @@ XAML_MCP=1 dotnet run --project src/Hermes.Desktop -- --home /path/to/disposable
 - **Input during replies** — Sent keyboard input in all three modes to synthetic streaming providers in the terminal and Avalonia. Checked an answer ending before Enter, typeahead during clarification, pasted commands, shutdown, an already held queue and an interrupt as another queued turn began. A retained input required a separate send decision even with `--yes` in a terminal. Desktop checks combined each mode with a reader, a reasoning choice and a reviewed speed tier.
 - **Tool groups and progress** — Verified frozen settings during active work, future group selection, stale approval refusal after a competing profile edit, an unchanged queue, inert MCP inspection and focus behavior in split views. In a Linux terminal with a configured executable fixture, pretyped consent was discarded and the fixture never ran. Switching display levels kept the persisted messages, usage and approval outcomes.
 - **Session reports** — Checked session-specific accounting against profile totals, unknown usage, partial prices, service tiers, model changes, drafts, shared chats, a local GGUF session and a compacted transcript. The read-only reports made no provider request.
+
+### Returning to a private chat
+
+- **Earlier files** — Two attended terminal sessions and follow-up CLI processes used one disposable Linux project and profile. A loopback model patched a file. After a declined review, explicit retention preserved an earlier UTF-8 BOM and CRLF version. With the fixture stopped, checks covered archive and restore, guarded deletion, transcript export, hand edits, a destination created during review, a successful copy to a different file and removal. Recovery made no provider request. Separate Avalonia windows compared, copied and forgot a retained version without changing the saved transcript. Storage and backup tests covered changed ownership, profile replacement, locks, quota, concurrent removal and omitted records.
+- **Reading and tab recovery** — Private tests covered competing archives, closed tabs and stale or replaced owners. A separate process committed a private answer and a second process read or acknowledged it. The desktop exercised foreground, dialog, scrolled, minimized, split and stale bulk-review states. Reading settings were checked with both panes visible, at the smallest supported window and with an approval open at the largest text size.
+- **Reusing input** — A Linux X11 window revisited a question, edited it over an unrelated saved draft, switched chats, closed and reopened the original tab and sent the edited text. After closing, SQLite contained the original unsent draft and the two expected user messages. A later temporary edit triggered a discard review. Headless checks also covered renewed session state, changed drafts, snapshots, staged files, slash commands, navigation and undo history.
+- **Model favorites** — Filtered an offline list and starred and removed exact model IDs. An explicit catalog load used a loopback fixture. The test switched routes, replaced a profile, exercised pointer and keyboard shortcuts and canceled the charge review without changing the active model.
+
+- **Reader cancellation timing** — Forced page revocation to complete before the outer cancellation callback at both the navigation and publication prompts. The active turn reported cancellation and neither path shared a captured page. All 35 browser-connection cases passed four times in the focused check.
 
 ## Package checks and limits
 

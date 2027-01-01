@@ -73,6 +73,7 @@ internal sealed class BackupContents
         "Standing goals and recurring chat loops stay local. Previously sent prompts and replies remain in chat history.",
         "The memory and skill write inbox, its review settings and publication records stay local.",
         "Session retention settings and deletion approvals stay local. Restored chats are protected from automatic deletion.",
+        "Retained file versions, their identifiers and their private file contents stay out of portable backups.",
         "Telegram destinations, pending continuation notes and messaging acceptance receipts stay on this machine.",
         "Curator pins, archives and receipts stay local. Restored agent-created guides are marked as imports and protected from archival.",
         "Restore starts in chat-only mode. Review history, identity, memory and skill instructions before use. Queued inputs stay held.",

@@ -19,6 +19,8 @@ Use the model selector or [`/model`](ModelOptions.md) to change one chat. Try `/
 
 **Settings → Model → Fallback models** lets you configure [alternate providers](Fallbacks.md) for outages. You review each switch before any conversation content goes to the proposed destination. Use **Token prices** on the same tab for optional [cost estimates](Usage.md).
 
+To keep frequently used model IDs at hand, open `/model` and choose [Favorites](FavoriteModels.md). Stars stay with this profile and provider. Selecting a favorite fills the form. Review the destination and possible cost changes before applying it.
+
 ## Copy a reply or paste an image
 
 In an idle private chat on this device, use `/copy` to copy the latest available assistant reply. Type `/copy 2` for the second assistant response, including earlier conversation pages. [Numbering and filtering](ResponseSelection.md) apply even when a tool call or an interrupted reply left an empty row. A single reply can contain up to 1 MiB of text. Review sensitive answers before copying because other applications may keep clipboard history.
@@ -57,6 +59,8 @@ See [local model limits and terminal usage](LocalTerminal.md) for supported form
 Open **Settings → Behavior → Appearance** or enter `/theme`. Preview a palette, choose an accent or enter its six-digit hex value, change the artwork or remove it, and adjust the font and chat text size. Apply the preview, then save Settings. Cancelling restores the previous appearance. Some palettes have only a dark version. Enter `/skin solarized` to start from a particular palette.
 
 ![Appearance settings with the Classic Hermes palette selected](images/appearance.png)
+
+Use **Settings → Behavior → Reading settings** for [chat text size and session list density](ReadingSettings.md). Press **Ctrl+plus**, **Ctrl+minus** or **Ctrl+0** to enlarge, reduce or reset chat text.
 
 ## Background work
 
@@ -214,6 +218,8 @@ The right rail opens the file browser, command runner, Git changes, web sources,
 
 Use `/file-history` or `/file-history src/App.cs` to inspect the differences for one file. Compare the earlier and later versions or save an older revision to a **new** project file. Review the approval before writing. If the file changed independently, Hermes can block a restore to protect your edits.
 
+To keep a version after restart, choose **Keep…** before the live checkpoint goes away. This stores a **plaintext copy** in the private profile. Open the same chat and type `/retained` to compare it, save a new file or forget the copy. [Limits, privacy and deletion](FileRecovery.md) apply even to archived chats.
+
 ## Compose a longer prompt
 
 Press **Ctrl+E** to edit the current composer in a larger window. Or type `/prompt Explain the failure` or `/compose`. **Use draft** returns to the composer without sending. **Send now** follows the regular checks for local files and model access. If another turn is running, use the draft option. Attached files stay with the chat.
@@ -305,6 +311,10 @@ The preview includes saved user and assistant text. Review it for private inform
 
 ## Conversations, tabs and drafts
 
+**NEW** marks a private chat with a [completed reply you haven’t viewed](Unread.md). Read the latest reply in the foreground or choose **Mark read** in Chat actions. **Mark all private chats read…** includes chats outside the current filter and preserves replies that arrive during review.
+
+Use **Ctrl+Shift+T** to [reopen a closed private tab](TabRecovery.md). For an archive, choose **Undo** in the notice or **Undo a recent archive** in the command center. With focus in a text box, **Ctrl+Z** continues to edit text. Reopening loads the current draft. It cannot restore a previous permission or restart a task.
+
 Long conversations open at the latest page. Select **Earlier** to read further back. The initial local page is limited to 80 messages and 3 MiB of stored fields. For a very large local message, use **Load full message** before editing or copying. The model still gets its own [active context](Context.md). Display pages never trim a conversation on disk.
 
 **Find in chat** searches saved local user, assistant and tool messages, including older pages. A match can open a separate window of history inside the conversation. Use **Earlier**, **Newer** and **Back to latest** to navigate. Incoming replies continue in the live transcript. A connected search includes the messages loaded from that gateway.
@@ -330,6 +340,8 @@ If another window saved different text, choose **Compare drafts** to keep your v
 ![Side-by-side local conversations](images/split.png)
 
 ## Return to an earlier prompt
+
+To [reuse a question](InputHistory.md) in this chat, press **Up** in the empty composer or **Alt+Up** over a draft. Edit and send a plain question, or use **Esc** to return. Your original draft and its attachments stay separate. Use the rewind controls below when you want to start from an earlier point in the conversation.
 
 Use **Esc twice** in an idle chat or type `/rewind` to choose a prompt. The picker covers the saved conversation, including prompts outside the current page. It skips automatic goal and loop messages. Prompt numbers start at 1. The newest prompt appears first.
 
@@ -426,6 +438,10 @@ On macOS use Command in place of Ctrl. The command center and slash suggestions 
 | Ctrl+K or Ctrl+Comma | Open the command center or settings |
 | Ctrl+N, Alt+N or Ctrl+T | New chat |
 | Ctrl+Tab, Ctrl+Shift+Tab, Ctrl+W | Next tab, previous tab, close tab |
+| Ctrl+Shift+T | Reopen the latest closed private tab outside an editor |
+| Ctrl+Z | Undo a recent archive outside an editor |
+| Ctrl+plus, Ctrl+minus, Ctrl+0 | Increase, decrease or reset chat text size |
+| Alt+Up, Alt+Down, Esc | Browse sent questions or return to the unsent draft |
 | Ctrl+Shift+S | Split or keep the focused chat |
 | Ctrl+B, Ctrl+L | Toggle the conversation list or focus the composer |
 | Ctrl+F, Ctrl+Shift+F, Ctrl+Shift+H | Find in the current chat, search history or recall excerpts |

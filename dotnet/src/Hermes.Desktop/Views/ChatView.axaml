@@ -71,26 +71,28 @@
                 </StackPanel>
               </Border>
               <StackPanel IsVisible="{Binding IsAssistant}" Spacing="8">
-                <TextBlock Text="{Binding Author}" Classes="signal" IsVisible="{Binding HasAuthor}"/>
-                <TextBlock Classes="error" IsVisible="{Binding IsError}" Text="Interrupted response"/>
+                <TextBlock Text="{Binding Author}" Classes="signal" IsVisible="{Binding HasAuthor}"
+                           FontSize="{DynamicResource ChatCaptionSize}" TextWrapping="Wrap"/>
+                <TextBlock Classes="error" IsVisible="{Binding IsError}" Text="Interrupted response" FontSize="{DynamicResource ChatCaptionSize}"/>
                 <views:MarkdownView IsVisible="{Binding !IsStreaming}" Markdown="{Binding MarkdownText}"/>
                 <SelectableTextBlock IsVisible="{Binding IsStreaming}" Text="{Binding Text}" TextWrapping="Wrap" FontSize="{DynamicResource ChatTextSize}"
                                      FontFamily="{DynamicResource ChatFont}" LineHeight="{DynamicResource ChatLineHeight}"/>
               </StackPanel>
               <StackPanel IsVisible="{Binding IsTool}" Spacing="4">
                 <Button Classes="outline" Click="ToggleDetail" HorizontalAlignment="Left" IsVisible="{Binding ProgressVisible}">
-                  <StackPanel Orientation="Horizontal" Spacing="8">
+                  <Grid ColumnDefinitions="Auto,*,Auto" ColumnSpacing="8">
                     <ic:SymbolIcon Symbol="Wrench" FontSize="16"/>
-                    <TextBlock Text="{Binding ToolLabel}" Classes.error="{Binding IsError}"/>
-                    <ic:SymbolIcon Symbol="ChevronDown" FontSize="12"/>
-                  </StackPanel>
+                    <TextBlock Grid.Column="1" Text="{Binding ToolLabel}" Classes.error="{Binding IsError}"
+                               FontSize="{DynamicResource ChatCaptionSize}" TextWrapping="Wrap"/>
+                    <ic:SymbolIcon Grid.Column="2" Symbol="ChevronDown" FontSize="12"/>
+                  </Grid>
                 </Button>
                 <Button Classes="compact" IsVisible="{Binding HasAttachments}" Click="PreviewFile" Content="View attachments"/>
                 <Button Classes="compact" IsVisible="{Binding HasGeneratedImage}" Click="OpenImage" Content="View generated image"/>
                 <Border IsVisible="{Binding Expanded}" CornerRadius="6" Background="{DynamicResource Code}" Padding="12">
                   <ScrollViewer MaxHeight="340">
                     <SelectableTextBlock Text="{Binding Details}" FontFamily="{StaticResource MonoFont}"
-                                         TextWrapping="Wrap" FontSize="13"/>
+                                         TextWrapping="Wrap" FontSize="{DynamicResource CodeTextSize}" LineHeight="{DynamicResource CodeLineHeight}"/>
                   </ScrollViewer>
                 </Border>
               </StackPanel>
@@ -133,7 +135,7 @@
                Text="In use by another client. Saved messages will appear here." TextWrapping="Wrap"/>
     <Border Grid.Row="2" x:Name="Feedback" Margin="20,4" IsVisible="{Binding Busy}">
       <Grid ColumnDefinitions="Auto,*,Auto" ColumnSpacing="10">
-        <ProgressBar Width="54" Height="3" VerticalAlignment="Center" IsIndeterminate="{Binding Busy}" Foreground="{DynamicResource AccentInk}"/>
+        <ProgressBar Width="54" MinWidth="0" Height="3" VerticalAlignment="Center" IsIndeterminate="{Binding Busy}" Foreground="{DynamicResource AccentInk}"/>
         <TextBlock Grid.Column="1" Classes="muted" Text="{Binding ActivityLabel}" ToolTip.Tip="{Binding ActivityLabel}" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" MaxLines="1"/>
         <Button Grid.Column="2" Classes="compact" x:Name="WorkerButton" IsVisible="{Binding HasWorkers}"
                 Click="OpenWorkers" AutomationProperties.Name="Inspect subagents" Content="{Binding WorkerLabel}"/>
@@ -184,7 +186,8 @@
                     ToolTip.Tip="End live viewing. The reply continues in the original window."/>
           </Grid>
           <ScrollViewer IsVisible="{Binding HasLiveText}" MaxHeight="128" x:Name="LiveScroll">
-            <TextBlock Text="{Binding LiveText}" TextWrapping="Wrap" AutomationProperties.Name="Temporary live reply"/>
+            <TextBlock Text="{Binding LiveText}" TextWrapping="Wrap" AutomationProperties.Name="Temporary live reply"
+                       FontSize="{DynamicResource ChatTextSize}" FontFamily="{DynamicResource ChatFont}" LineHeight="{DynamicResource ChatLineHeight}"/>
           </ScrollViewer>
         </StackPanel>
       </Border>
@@ -249,7 +252,7 @@
                 BorderThickness="1,1,1,0" CornerRadius="12,12,0,0" Padding="14,8,14,10"
                 BoxShadow="0 8 26 0 #14000010">
           <StackPanel Spacing="4">
-            <Grid ColumnDefinitions="*,*" ColumnSpacing="8" IsVisible="{Binding !RunsLocalModel}">
+            <Grid ColumnDefinitions="*,*" ColumnSpacing="8" IsVisible="{Binding !RunsLocalModel}" IsEnabled="{Binding !BrowsingInput}">
               <TextBlock Classes="muted" Grid.ColumnSpan="2" VerticalAlignment="Center" IsVisible="{Binding IsGroup}"
                          Text="{Binding Members}" TextTrimming="CharacterEllipsis" MaxLines="1"/>
               <StackPanel Orientation="Horizontal" Spacing="3">
@@ -275,7 +278,7 @@
                 </Grid>
               </Button>
             </Grid>
-            <ItemsControl ItemsSource="{Binding Files}" x:Name="Attachments">
+            <ItemsControl ItemsSource="{Binding Files}" x:Name="Attachments" IsVisible="{Binding !BrowsingInput}">
               <ItemsControl.ItemsPanel>
                 <ItemsPanelTemplate><WrapPanel/></ItemsPanelTemplate>
               </ItemsControl.ItemsPanel>
@@ -294,7 +297,12 @@
             </ItemsControl>
             <TextBlock x:Name="BusyHint" Classes="muted" Margin="6,0" IsVisible="False"
                        TextWrapping="Wrap" AutomationProperties.Name="Busy input mode"/>
-            <TextBox x:Name="Composer" Classes="editor" Margin="6,0" Text="{Binding Draft}" MinHeight="52" MaxHeight="172"
+            <Grid ColumnDefinitions="*,Auto" IsVisible="{Binding BrowsingInput}" Margin="6,0">
+              <TextBlock Classes="muted" VerticalAlignment="Center" TextWrapping="Wrap" Margin="0,0,8,0"
+                         Text="Input history  ·  Send text only. Your draft and files stay here."/>
+              <Button Grid.Column="1" Classes="outline" Click="BackToDraft" Content="Back to draft" ToolTip.Tip="Return to your draft  ·  Esc"/>
+            </Grid>
+            <TextBox x:Name="Composer" Classes="editor" Margin="6,0" Text="{Binding EditorText, Mode=TwoWay}" MinHeight="52" MaxHeight="172"
                      AutomationProperties.Name="Message Hermes" PlaceholderText="Start with a goal"/>
             <Popup x:Name="Completions" Placement="TopEdgeAlignedLeft" VerticalOffset="-6"
                    ShouldUseOverlayLayer="True" PlacementTarget="{Binding #Composer}">
@@ -307,13 +315,13 @@
               </Border>
             </Popup>
             <Grid ColumnDefinitions="Auto,Auto,Auto,*,Auto,Auto" ColumnSpacing="2">
-              <Button Classes="icon" Click="Attach" IsVisible="{Binding ShowComposerTools}" ToolTip.Tip="Attach files" AutomationProperties.Name="Attach files">
+              <Button Classes="icon" Click="Attach" IsVisible="{Binding ShowComposerTools}" IsEnabled="{Binding !BrowsingInput}" ToolTip.Tip="Attach files" AutomationProperties.Name="Attach files">
                 <ic:SymbolIcon Symbol="Add" FontSize="22"/>
               </Button>
-              <Button Grid.Column="1" Classes="icon" Click="Transcribe" IsVisible="{Binding !RunsLocalModel}" ToolTip.Tip="Record or transcribe a voice note" AutomationProperties.Name="Voice notes">
+              <Button Grid.Column="1" Classes="icon" Click="Transcribe" IsVisible="{Binding !RunsLocalModel}" IsEnabled="{Binding !BrowsingInput}" ToolTip.Tip="Record or transcribe a voice note" AutomationProperties.Name="Voice notes">
                 <ic:SymbolIcon Symbol="Mic" FontSize="18"/>
               </Button>
-              <Button Grid.Column="2" Classes="icon" Click="Commands" IsVisible="{Binding ShowComposerTools}" ToolTip.Tip="Commands and skills" AutomationProperties.Name="Commands and skills">
+              <Button Grid.Column="2" Classes="icon" Click="Commands" IsVisible="{Binding ShowComposerTools}" IsEnabled="{Binding !BrowsingInput}" ToolTip.Tip="Commands and skills" AutomationProperties.Name="Commands and skills">
                 <ic:SymbolIcon Symbol="SlashForward" FontSize="18"/>
               </Button>
               <Button Grid.Column="3" x:Name="QueueButton" Classes="compact" HorizontalAlignment="Right"

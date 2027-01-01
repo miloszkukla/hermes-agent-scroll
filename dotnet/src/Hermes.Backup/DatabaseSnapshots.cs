@@ -89,6 +89,7 @@ public static partial class ProfileBackup
             {
                 foreach (string table in RetentionTables) RequireEmpty(write, table);
                 foreach (string table in TransferTables) RequireEmpty(write, table);
+                RequireEmpty(write, "file_recovery");
                 if (File.Exists(destination + ".hermes-retention"))
                     throw new InvalidDataException("A portable conversation database cannot have a retention owner.");
             }
@@ -194,6 +195,9 @@ public static partial class ProfileBackup
             if (restoring && actual.ContainsKey("api_discard_proofs") &&
                 Number(source, "SELECT EXISTS(SELECT 1 FROM api_discard_proofs)") != 0)
                 throw new InvalidDataException("A portable database cannot contain gateway execution proofs.");
+            if (restoring && actual.ContainsKey("file_recovery") &&
+                Number(source, "SELECT EXISTS(SELECT 1 FROM file_recovery)") != 0)
+                throw new InvalidDataException("A portable database cannot contain retained file versions.");
             if (TransferTables.Any(actual.ContainsKey) && !TransferTables.All(actual.ContainsKey))
                 throw new InvalidDataException("The selected conversation database has an incomplete messaging transfer schema.");
             if (restoring)

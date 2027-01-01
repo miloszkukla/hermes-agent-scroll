@@ -33,6 +33,7 @@ public sealed partial class MainWindow
     private void ApplyLook(Preferences value)
     {
         App.SetAppearance(value);
+        Skins.SizeText(Panes.Resources, value.ChatTextSize, Reading.Scale);
         SetArt(value);
     }
 
@@ -73,6 +74,7 @@ public sealed partial class MainWindow
                     ChatTextSize = (int)(size.Value ?? original.ChatTextSize)
                 };
                 ApplyLook(selected);
+                Skins.SizeText(sample.Resources, selected.ChatTextSize, Reading.Scale);
                 bool dark = sheet.IsVisible ? sheet.ActualThemeVariant != ThemeVariant.Light : ActualThemeVariant != ThemeVariant.Light;
                 mode.IsEnabled = !skin.DarkOnly;
                 helper.Text = skin.DarkOnly ? skin.Name + " uses its dark palette in every mode." :
@@ -151,7 +153,7 @@ public sealed partial class MainWindow
         sheet.Form.Children.Add(Ui.Columns(Ui.Field("Mode", mode), Ui.Field("Background artwork", artwork)));
         sheet.Form.Children.Add(helper);
         sheet.Form.Children.Add(Ui.Field("Accent", Ui.Columns(swatches, accent, "*,Auto")));
-        sheet.Form.Children.Add(Ui.Columns(Ui.Field("Chat font", typeface), Ui.Field("Chat text size", size)));
+        sheet.Form.Children.Add(Ui.Columns(Ui.Field("Chat font", typeface), Ui.Field("Base chat text size", size)));
         sheet.Form.Children.Add(sample);
         sheet.Actions.Children.Insert(0, reset);
         mode.SelectionChanged += (_, _) => Update();

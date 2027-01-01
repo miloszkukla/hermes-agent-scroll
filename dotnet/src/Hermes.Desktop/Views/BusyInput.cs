@@ -134,7 +134,7 @@ public sealed partial class ChatView
     // A changed buffer, a paste or a later physical turn invalidates the review.
     private void BusyTyping(object? sender, TextInputEventArgs e)
     {
-        if (_chat is not { Busy: true, CanSteer: true, BusyInput: { } active, PastedInput: false } ||
+        if (_chat is not { Busy: true, CanSteer: true, BusyInput: { } active, PastedInput: false, BrowsingInput: false } ||
             string.IsNullOrEmpty(e.Text)) return;
         var text = Composer.Text ?? "";
         if (text.Length == 0) _typing = active.Begin();
@@ -163,6 +163,7 @@ public sealed partial class ChatView
 
     private bool HandleBusyEnter(ChatViewModel chat)
     {
+        if (chat.BrowsingInput) return chat.Busy;
         if (MainWindow.IsOperatorCommand(chat.Draft))
         {
             if (!chat.BusyDraft && chat.BusyInput == null) return false;

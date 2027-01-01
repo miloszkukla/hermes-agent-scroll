@@ -115,6 +115,8 @@ The operator can inspect `WorkspaceTools.Checkpoints` in newest-first order. `Un
 
 Restoring an edit can remove newly created files or bring back moved and deleted files. It leaves directories, chat history and unrelated files alone. Successful restoration consumes the selected checkpoints. Changes made through a shell, an external editor, MCP or a profile tool are outside this history. Closing the host or replacing the chat’s tool instance discards the history.
 
+An operator can separately [keep one earlier text version](../../docs/FileRecovery.md) in the private profile after reviewing its contents. Retained versions support comparison and copying to a new path. Only live checkpoints support in-place restoration.
+
 ### Inspect one file or save a previous copy
 
 The local operator can call `WorkspaceTools.FileHistory()` for all retained changes or pass a project path to list just that file. Each entry identifies one checkpoint and one path. A move has a deletion at the old name and a creation at the new name. Results are newest first.

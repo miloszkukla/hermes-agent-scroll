@@ -32,6 +32,7 @@ public sealed partial class CliApplication
         if (action is "/platforms" or "/platform" or "/gateway") return PlatformRefusal;
         if (action == "/image") return ImageCommand.Hint;
         if (ToolControlCommand.Matches(action)) return ToolControlCommand.Hint;
+        if (FileRecoveryCommand.Matches(action)) return FileRecoveryCommand.Hint;
         if (action == "/busy") return BusyInputSettings.PrivateOnly;
         if (action is "/handoff" or "/sethome" or "/set-home" or "/topic") return TransferRefusal;
         if (action == "/moa") return MixtureRefusal;
@@ -58,6 +59,7 @@ public sealed partial class CliApplication
     {
         var reason = ControlReason(text, null);
         if (reason == ToolControlCommand.Hint) throw new ArgumentException(reason);
+        if (reason == FileRecoveryCommand.Hint) throw new ArgumentException(reason);
         if (reason is CuratorRefusal or RetentionRefusal or MixtureRefusal or WorktreeRefusal or DiscardRefusal or TransferRefusal or LiveRefusal or InvitationRefusal or FastRefusal or ClipboardRefusal or PluginRefusal or BillingRefusal or PlatformRefusal or ImageCommand.Hint or BrowserRefusal or ReportArgumentsRefusal or ProgressRefusal or ModelControlRefusal or BusyInputSettings.PrivateOnly)
             throw new ArgumentException(reason);
     }

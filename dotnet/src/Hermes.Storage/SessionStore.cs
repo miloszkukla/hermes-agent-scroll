@@ -248,6 +248,7 @@ public sealed partial class SessionStore : IDisposable
             TitleSchema(tx);
             TransferSchema(tx);
             LibrarySchema(tx);
+            RecoverySchema(tx);
             LifetimeSchema(tx, upgrade);
             if (version == SchemaVersion)
             {
@@ -259,6 +260,7 @@ public sealed partial class SessionStore : IDisposable
             else if (lostProof) DisableRetention(tx);
             MixtureSchema(tx);
             ServiceTierSchema(tx);
+            UnreadSchema(tx);
         });
         CollectLifetimes(scan: true);
     }
@@ -407,6 +409,7 @@ public sealed partial class SessionStore : IDisposable
 
     public void Delete(string id) => Write(tx =>
     {
+        RequireNoRecovery(tx, id, Profile);
         using var delete = Command(tx, "DELETE FROM sessions WHERE id=$id AND profile=$profile",
             ("id", id), ("profile", Profile));
         if (delete.ExecuteNonQuery() != 1)

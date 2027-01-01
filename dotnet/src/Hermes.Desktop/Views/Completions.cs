@@ -109,6 +109,11 @@ public sealed partial class ChatView
             new("webhooks", "Manage the local API and incoming webhooks"),
             new("checkpoints", "Review recent file edits"),
             new("file-history", "Compare earlier versions and save a copy"),
+            new("retained", "Review file versions kept across restarts"),
+            new("retain-version", "Review keeping one earlier file in this profile"),
+            new("compare-retained", "Compare a retained version with the current file"),
+            new("save-retained", "Review saving a retained version at a new path"),
+            new("forget-retained", "Review removing one retained version"),
             new("rollback", "Review restoring a file checkpoint"),
             new("insights", "Review usage trends, tools and skills"),
             new("recall", "Search earlier chats by topic, date and speaker"),
@@ -140,7 +145,7 @@ public sealed partial class ChatView
     private void UpdateCompletions()
     {
         DismissCompletions();
-        if (_chat is not { IsGroup: false, HasComposer: true, Busy: false, Submitting: false } ||
+        if (_chat is not { IsGroup: false, HasComposer: true, Busy: false, Submitting: false, BrowsingInput: false } ||
             !Composer.IsFocused || TopLevel.GetTopLevel(this) is not MainWindow) return;
         var text = _chat.Draft;
         if (text.Length is 0 or > 100 || text[0] != '/' || text.Any(char.IsWhiteSpace))

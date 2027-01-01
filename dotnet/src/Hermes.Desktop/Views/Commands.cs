@@ -23,6 +23,7 @@ public sealed partial class MainWindow
         if (e.Key == Key.Escape)
         {
             if (Chat.DismissCompletions()) { e.Handled = true; return; }
+            if (Chat.ReturnToDraft()) { e.Handled = true; return; }
             if (Inspector.IsVisible) HideInspector();
             else if (Query.IsVisible) Search(null, e);
             else if (_current.Busy) Run(StopAsync);
@@ -36,6 +37,12 @@ public sealed partial class MainWindow
         }
         else if (e.Key == Key.N && (command || e.KeyModifiers == KeyModifiers.Alt)) Run(FreshAsync);
         else if (!command) return;
+        else if (e.Key == Key.Z || e.Key == Key.T && e.KeyModifiers.HasFlag(KeyModifiers.Shift))
+        {
+            if (RecoveryShortcut(e)) e.Handled = true;
+            return;
+        }
+        else if (AdjustReading(e)) { e.Handled = true; return; }
         else switch (e.Key)
         {
             case Key.B: ToggleSidebar(null, e); break;
@@ -72,11 +79,14 @@ public sealed partial class MainWindow
         (UsageButton.IsVisible ? "Hide usage and context" : "Show usage and context", () => DisplayAsync(_current, false)),
         ("Save transcript", () => SaveTranscriptAsync(_current)),
         ("Close current tab", CloseCurrentTabAsync),
+        ("Reopen closed tab", ReopenClosedTabAsync),
+        ("Undo a recent archive", PickArchiveAsync),
         (SplitOpen ? "Keep focused chat" : "Split chats", () => SplitAsync()),
         ("Chat personality", () => ChoosePersonalityAsync()),
         ("Find in chat", () => { Find(null, new()); return Task.CompletedTask; }),
         ("Rewind to a prompt", () => RewindAsync(_current, new(null, false))),
         ("Search conversations", () => { Search(null, new()); return Task.CompletedTask; }),
+        ("Mark all private chats read", MarkAllPrivateReadAsync),
         ("Recall earlier chats", () => RecallAsync()),
         ("Filter chats by project", FilterProjectsAsync),
         ("Manage projects", ProjectsAsync),
@@ -115,6 +125,7 @@ public sealed partial class MainWindow
         ("Learn from this chat", () => LearnAsync(null)),
         ("File checkpoints", () => CheckpointsAsync(false)),
         ("File history", () => FileHistoryAsync()),
+        ("Retained file versions", () => FileRecoveryAsync(_current)),
         ("Git changes", () => ShowChangesAsync()),
         ("Git worktrees", () => WorktreeAsync(_current)),
         ("Chat activity", ShowActivityAsync),
@@ -142,6 +153,7 @@ public sealed partial class MainWindow
         ("Branch chat", () => _current.Id == null ? FreshAsync() : BranchByIdAsync(_current.Id)),
         ("Settings", () => SettingsAsync()),
         ("Appearance", () => AppearanceAsync()),
+        ("Reading settings", () => ReadingSettingsAsync()),
         ("Local diagnostics", ShowDiagnosticsAsync),
         ("About Hermes", ShowVersionAsync),
         ("Keyboard shortcuts", HelpAsync)
@@ -303,6 +315,11 @@ public sealed partial class MainWindow
                     chat.Warning = ToolControlCommand.Hint;
                     break;
                 }
+                if (IsSavedRecoveryCommand(prompt.Content))
+                {
+                    chat.Warning = FileRecoveryCommand.Hint;
+                    break;
+                }
                 var last = new ChatItem(prompt);
                 if (last.IsAutomaticPrompt) throw new InvalidOperationException("Review this goal or loop before resuming.");
                 if (last.HasWorkspaceContext)
@@ -381,11 +398,15 @@ public sealed partial class MainWindow
         Ctrl+Tab           Next chat tab
         Ctrl+Shift+Tab     Previous chat tab
         Ctrl+W             Close tab
+        Ctrl+Shift+T       Reopen a closed private tab outside editors
+        Ctrl+Z             Undo the last archive outside editors
         Ctrl+Shift+S       Split chats or keep focused chat
         Ctrl+G             Steer an active turn
         Ctrl+K             Command center
         Ctrl+E             Compose a prompt
         Ctrl+B             Toggle conversation list
+        Ctrl++ / Ctrl+-    Increase or decrease chat text size
+        Ctrl+0             Reset chat text scale to 110%
         Ctrl+Shift+F       Search history
         Ctrl+Shift+H       Recall earlier chats
         Ctrl+F             Find in this chat
@@ -401,9 +422,11 @@ public sealed partial class MainWindow
         /image PATH        Attach a workspace image without sending. Quote paths with spaces.
         Ctrl+,             Preferences
         Ctrl+L             Focus composer
+        Up / Down          Browse sent text in an empty private composer
+        Alt+Up             Browse over an unsent draft
         Shift+Enter        New line
         Ctrl+Enter         Send
-        Esc                Close panel or stop
+        Esc                Return to draft, close panel or stop
         Esc Esc            Choose an earlier prompt
 
         On macOS, use Command in place of Ctrl.
@@ -416,6 +439,7 @@ public sealed partial class MainWindow
         /skills  /hub [query]  /memory  /cron  /inbox  /kanban  /messaging  /settings
         /memory or /skills with pending, approval on|off, diff ID, approve ID or reject ID
         /learn [focus]  /journey  /soul  /checkpoints  /file-history  /rollback [ID]  /activity
+        /retained  ·  compare, copy or forget file versions you chose to keep
         /context [all] or /ctx [all]  /compress [--preview] [--keep N | focus]  /insights [days]  /usage  /api  /webhooks
         /retry  /undo [N]  /rewind [N | fork N]  /split  /personality
         /goal [OBJECTIVE]  /goal resume [N]  /subgoal add TEXT
@@ -500,7 +524,7 @@ public sealed partial class MainWindow
 
     private void DragOver(object? sender, DragEventArgs e)
     {
-        if (_current.HasComposer && e.DataTransfer.Contains(DataFormat.File))
+        if (_current.HasComposer && !_current.BrowsingInput && e.DataTransfer.Contains(DataFormat.File))
         {
             e.DragEffects = DragDropEffects.Copy;
             e.Handled = true;

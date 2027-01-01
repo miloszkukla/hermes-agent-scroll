@@ -106,7 +106,9 @@ public sealed partial class MixtureTests : IDisposable
         Assert.Equal(2, _peer.Usage().UnknownUsageRequests);
         Assert.Empty(_peer.Messages(id));
         Assert.True(_store.SettleMixtureRequest(third, true, new(7, 9, 3)));
+        Assert.Null(_peer.UnreadCompletion(id));
         Assert.True(_store.FinishMixture(lease, MixtureStatus.Completed, "final", Token));
+        Assert.Equal(_peer.Messages(id)[^1].Sequence, _peer.UnreadCompletion(id));
         Assert.False(_store.FinishMixture(lease, MixtureStatus.Cancelled, token: Token));
         Assert.Throws<InvalidOperationException>(() => _store.CheckMixture(lease));
         var receipt = Assert.Single(_peer.Mixtures(id));

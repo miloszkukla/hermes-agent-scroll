@@ -149,6 +149,11 @@ public sealed partial class MainWindow
         if (_messagingTask is { IsCompleted: false })
             throw new InvalidOperationException("Stop messaging bots before switching connections.");
         await SaveDraftAsync(_current);
+        if (!await CanDiscardHistoryEditsAsync())
+        {
+            await client.DisposeAsync();
+            return;
+        }
         ResetViews();
         _gateway = client;
         ApplyDisplay(true, true);
@@ -192,6 +197,8 @@ public sealed partial class MainWindow
         _namedProjectId = null;
         _rowLimit = PageSize;
         _open.Clear();
+        _historyEdits.Clear();
+        ResetTabRecovery();
         _tabs.Clear();
         _updatedTabs.Clear();
         _unreadReports = 0;

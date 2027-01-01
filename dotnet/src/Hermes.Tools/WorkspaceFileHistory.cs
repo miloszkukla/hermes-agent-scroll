@@ -102,6 +102,21 @@ internal sealed partial class WorkspaceFiles
         return (true, WorkspaceText.Decode(bytes, mode).Content);
     }
 
+    // Keep an operator-selected preimage stable through the short, synchronous retention transaction.
+    internal T WithVersion<T>(string checkpointId, string path, int limit,
+        Func<WorkspaceFileChange, ReadOnlyMemory<byte>, long, T> select)
+    {
+        lock (CommitLock)
+        {
+            var (index, file) = SelectVersion(checkpointId, path);
+            if (file.Before == null)
+                throw new InvalidOperationException("This edit created a file. There are no earlier contents to retain.");
+            if (file.Before.Length > limit)
+                throw new InvalidOperationException("This earlier version is too large to retain for complete review.");
+            return select(Describe(_history[index], file), file.Before, _revision);
+        }
+    }
+
     internal WorkspaceFileVersion InspectFile(string checkpointId, string path, CancellationToken token)
     {
         WorkspaceFileChange change;

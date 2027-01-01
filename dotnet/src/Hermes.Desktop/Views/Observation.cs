@@ -9,6 +9,7 @@ public sealed partial class MainWindow
 {
     private readonly DispatcherTimer _observationTimer = new() { Interval = TimeSpan.FromSeconds(1) };
     private bool _observing;
+    private (long, long)? _sidebarMarker;
 
     private static void ShowOwnership(ChatViewModel chat, bool occupied)
     {
@@ -24,11 +25,19 @@ public sealed partial class MainWindow
         var host = _host;
         try
         {
-            bool paused = await Task.Run(() => host.Pause.IsPaused, _lifetime.Token);
+            var focused = _current;
+            var activeId = focused.Id;
+            var (paused, marker, unread) = await Task.Run(() => (host.Pause.IsPaused, host.Store.ChangeMarker(),
+                activeId == null ? null : host.Store.UnreadCompletion(activeId)), _lifetime.Token);
             if (_closing || _checkingClose || host != _host || _gateway != null) return;
             ShowDispatchState(paused);
             RefreshLiveView();
-            bool refresh = false;
+            bool refresh = _sidebarMarker != marker;
+            _sidebarMarker = marker;
+            if (unread is { } sequence && focused == _current && activeId != null && focused.Id == activeId &&
+                IsVisible && IsActive && WindowState != Avalonia.Controls.WindowState.Minimized &&
+                _questions.CurrentCount != 0 && !OwnedWindows.Any(w => w.IsVisible) && Chat.ShowsReply(focused, sequence))
+                refresh |= await Task.Run(() => host.Store.MarkCompletionRead(activeId, sequence), _lifetime.Token);
             foreach (var chat in new[] { _current, OtherPane?.DataContext as ChatViewModel })
             {
                 if (chat?.Id is not { } id || chat.Remote || chat.Removed || chat.Busy || chat.Submitting) continue;

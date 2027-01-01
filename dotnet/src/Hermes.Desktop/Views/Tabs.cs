@@ -43,6 +43,7 @@ public sealed partial class MainWindow
     private void RecordTab(ChatViewModel chat)
     {
         var key = TabId.Of(chat);
+        if (key.Session != null && !chat.Remote) _closedChats.RemoveAll(item => item.Id == key.Session);
         if (!_tabs.Contains(key)) _tabs.Add(key);
         _tabNames[key] = chat.Title;
         RenderTabs();
@@ -152,7 +153,11 @@ public sealed partial class MainWindow
         var index = _tabs.IndexOf(key);
         if (index < 0) return;
         bool active = key == TabId.Of(_current);
+        var host = _host;
+        var gateway = _gateway;
         if (active) await SaveDraftAsync(_current);
+        if (_closing || host != _host || gateway != _gateway || _tabs.IndexOf(key) != index) return;
+        RememberClosed(key, index);
         bool split = SplitOpen;
         ForgetTab(key.Session, key.Room);
         if (!active || split) return;

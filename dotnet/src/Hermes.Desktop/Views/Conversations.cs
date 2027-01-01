@@ -115,11 +115,18 @@ public sealed partial class MainWindow
         await RefreshAsync();
     }
 
-    internal Task SendAsync() => SendComposerAsync();
+    internal Task SendAsync() => _current.Recalling is { } recall
+        ? SendRecalledAsync(_current, recall) : SendComposerAsync();
 
     private async Task SendComposerAsync(bool expandReferences = true, string? payload = null, bool direct = true)
     {
         var chat = _current;
+        if (chat.BrowsingInput) return;
+        if ((payload != null || !direct || !expandReferences) && FileRecoveryCommand.Matches(payload ?? chat.Draft))
+        {
+            chat.Warning = FileRecoveryCommand.Hint;
+            return;
+        }
         if ((payload != null || !direct || !expandReferences) && ImageCommand.Matches(payload ?? chat.Draft))
         {
             chat.Warning = ImageCommand.Hint;
@@ -274,12 +281,13 @@ public sealed partial class MainWindow
     private async Task<bool> SendLocalTurnAsync(ChatViewModel chat, ChatMessage? input, string? originalDraft,
         QueueClaim? queued, Preferences? settings, CancellationToken token, SessionGoal? goal = null, int? additionalTurns = null,
         SessionLoop? loop = null, ReviewedWorkspaceInput? workspaceInput = null, LiveReplyShare? share = null,
-        FastSelection? fast = null, BrowserConnection? browser = null, ReasoningSelection? reasoning = null)
+        FastSelection? fast = null, BrowserConnection? browser = null, ReasoningSelection? reasoning = null,
+        RecalledInput? recall = null)
     {
         var host = _host;
         var id = chat.Id!;
         var local = chat.LocalModel;
-        using var steering = local == null && goal == null && loop == null && browser == null ? new TurnSteering() : null;
+        using var steering = local == null && goal == null && loop == null && browser == null && recall == null ? new TurnSteering() : null;
         chat.Steering = steering;
         var busy = steering != null && share == null && BusyMode(chat) is not BusyInputMode.Default and var mode
             ? new BusyInputTurn(steering, mode) : null;
@@ -344,6 +352,7 @@ public sealed partial class MainWindow
                 if (message.Role == "user" && !accepted)
                 {
                     accepted = true;
+                    chat.ClearInputHistory(submitted: true);
                     chat.CanSteer = steering != null;
                     if (queued != null && chat.QueuePermit is { } permit && permit.Ids.FirstOrDefault() == queued.InputId)
                         permit.Ids.RemoveAt(0);
@@ -393,6 +402,7 @@ public sealed partial class MainWindow
                 message => Dispatcher.UIThread.Post(() => chat.Warning = message), steering, Personality: PersonalityFor(chat))
             {
                 WorkspaceInput = workspaceInput,
+                RecalledInput = recall,
                 LiveReply = share,
                 Fast = fast,
                 Browser = browser, Reasoning = reasoning,
@@ -466,7 +476,9 @@ public sealed partial class MainWindow
         }
         if (_current.Id is not { } id)
         {
-            Ui.Menu((Control)sender!, [("New chat", () => Run(FreshAsync)), ("Search chats", () => Search(null, e))]);
+            List<(string, Action)> actions = [("New chat", () => Run(FreshAsync)), ("Search chats", () => Search(null, e))];
+            AddRecoveryActions(actions);
+            Ui.Menu((Control)sender!, actions);
             return;
         }
         ShowMenu((Control)sender!, id);
@@ -495,6 +507,7 @@ public sealed partial class MainWindow
         }
         else if (local is { } row)
         {
+            if (!row.ApiManaged) AddReadActions(actions, control, id);
             if (Bounds.Width >= SplitMinimum && id != _current.Id)
                 actions.Add(("Open beside this chat", () => Run(() => SplitAsync(id))));
             actions.Add((row.Pinned ? "Unpin" : "Pin", () => Run(async () =>
@@ -509,9 +522,25 @@ public sealed partial class MainWindow
                 actions.Add(("File checkpoints", () => Run(() => CheckpointsAsync(false))));
             if (_ownedModel?.SessionId != id && _open.GetValueOrDefault(id) is not ({ Busy: true } or { WorkingElsewhere: true }))
             {
-                actions.Add((row.Archived ? "Restore chat" : "Archive", () => Run(async () =>
+                var owner = _host;
+                if (!row.Archived && !row.ApiManaged)
                 {
+                    if (LocalRecovery)
+                    {
+                        try
+                        {
+                            var choice = owner.Sessions.Capture(id);
+                            if (choice.CreatedAt == row.CreatedAt)
+                                actions.Add(("Archive", () => Run(() => ArchiveForUndoAsync(choice))));
+                        }
+                        catch (KeyNotFoundException) { return; }
+                    }
+                }
+                else actions.Add((row.Archived ? "Restore chat" : "Archive", () => Run(async () =>
+                {
+                    if (_host != owner || _gateway != null) return;
                     _host.ArchiveInteractiveChat(id, !row.Archived);
+                    ForgetArchivedChat(id);
                     ForgetTab(id);
                     if (_current.Id == id) await FreshAsync();
                     else await RefreshAsync();
@@ -520,6 +549,7 @@ public sealed partial class MainWindow
                 {
                     if (!await ConfirmAsync("Delete chat", $"Delete “{row.Title}”, its local history and any queued messages? This cannot be undone.", "Delete")) return;
                     _host.DeleteChat(id);
+                    ForgetArchivedChat(id);
                     if (_open.TryGetValue(id, out var deleted))
                     {
                         deleted.Browser = null;
@@ -534,6 +564,7 @@ public sealed partial class MainWindow
                     else await RefreshAsync();
                 })));
             }
+            if (id == _current.Id) AddRecoveryActions(actions);
         }
         Ui.Menu(control, actions);
     }
@@ -562,6 +593,7 @@ public sealed partial class MainWindow
     {
         if (_current.Id is not { } id || _current.Remote) return;
         _host.ArchiveChat(id, false);
+        ForgetArchivedChat(id);
         _showArchived = false;
         await OpenAsync(id);
     });

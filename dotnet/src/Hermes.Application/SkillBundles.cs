@@ -24,6 +24,7 @@ public sealed partial class AgentHost
         whoami worktree yolo
         activity api attach background board bundle cancel cd checkpoint-diff checkpoints continue
         controls detach draft file-history hub images inbox list live local messaging models pin processes
+        compare-retained forget-retained retain-version retained save-retained
         project projects recall rename restore routines save-version search settings skill soul
         sources split starmap theme unpin webhooks workspace
         """.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries));

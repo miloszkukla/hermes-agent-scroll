@@ -12,19 +12,23 @@ namespace Hermes.Desktop.ViewModels;
 public sealed record ChatRow(string Id, string Title, DateTimeOffset Updated, bool Pinned, bool Active,
     bool Running, string? Snippet = null, bool ApiManaged = false, bool Unread = false)
 {
+    internal long? UnreadSequence { get; init; }
     public string Age { get; } = ApiManaged ? "API" : Unread && !Running ? "NEW" : FormatAge(Updated, Running);
 
     private static string FormatAge(DateTimeOffset updated, bool running)
     {
         var elapsed = DateTimeOffset.Now - updated;
         if (running) return "LIVE";
-        if (elapsed.TotalMinutes < 1) return "NOW";
+        if (elapsed.TotalMinutes < 1) return "<1m";
         if (elapsed.TotalHours < 1) return $"{(int)elapsed.TotalMinutes}m";
         if (elapsed.TotalDays < 1) return $"{(int)elapsed.TotalHours}h";
         return $"{(int)elapsed.TotalDays}d";
     }
 
     public bool HasSnippet => !string.IsNullOrWhiteSpace(Snippet);
+    public string LastChanged => Updated == default ? "" : $"Updated {Updated.ToLocalTime():g}";
+    public string Activity => (Pinned ? "Pinned · " : "") + (ApiManaged ? "Shared with API clients" :
+        Running ? "Working" : Unread ? "New messages" : Active ? "Current chat" : "Saved chat");
 }
 
 public sealed partial class ChatItem : ObservableObject
@@ -125,6 +129,8 @@ public sealed partial class ChatViewModel : ObservableObject
 
     partial void OnDraftChanged(string value)
     {
+        if (BrowsingInput) ClearInputHistory();
+        else OnPropertyChanged(nameof(EditorText));
         if (value.Length == 0) BusyDraft = PastedInput = false;
         else if (BusyInput != null) BusyDraft = true;
     }

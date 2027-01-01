@@ -18,7 +18,7 @@ public sealed partial class MainWindow
         chat.ShowNotice("Direct messages will use configured reasoning again.");
     }
 
-    private async Task SessionModelAsync(ChatViewModel chat, string? draft = null)
+    private async Task SessionModelAsync(ChatViewModel chat, string? draft = null, FavoritePick? favorite = null)
     {
         var host = _host;
         if (chat.HasBrowser)
@@ -46,7 +46,8 @@ public sealed partial class MainWindow
             string line = draft ?? "/model";
             if (line.Any(char.IsControl)) throw new ArgumentException(ModelControlHint);
             var words = line.Trim().Split(' ', 2, StringSplitOptions.RemoveEmptyEntries);
-            var command = ModelOptionsCommand.Parse(words[0], words.ElementAtOrDefault(1));
+            var command = favorite == null ? ModelOptionsCommand.Parse(words[0], words.ElementAtOrDefault(1)) :
+                ModelOptionsCommand.Parse("/model", "pick --session").Select(favorite.Model);
             chat.Warning = null;
             if (command.Reasoning && command.Reset)
             {
@@ -72,21 +73,26 @@ public sealed partial class MainWindow
                 var levels = new[] { "Configured effort", "none", "minimal", "low", "medium", "high", "xhigh", "max" };
                 var effort = new ComboBox { ItemsSource = levels, SelectedItem = command.Effort ?? levels[0] };
                 sheet.Form.Children.Add(Ui.Label("Use the configured provider for this private conversation. Other conversations keep their own model.", "muted"));
-                sheet.Form.Children.Add(Ui.Field("Model ID", target));
+                var favorites = FavoriteButton(sheet, chat, target, false, pick =>
+                {
+                    favorite = pick;
+                    target.Text = pick.Model;
+                });
+                sheet.Form.Children.Add(Ui.Field("Model ID", favorites == null ? target : Ui.Columns(target, favorites, "*,Auto")));
                 sheet.Form.Children.Add(Ui.Field("Reasoning for direct messages", effort));
                 sheet.Form.Children.Add(Ui.Label("Availability depends on the provider and model. More reasoning can increase the cost.", "muted"));
                 if (!await sheet.OpenAsync(this, target, token)) return;
                 if (!Current()) throw new InvalidOperationException(ModelControlHint);
                 string selected = target.Text?.Trim() ?? "";
-                ModelOptionsCommand.ValidateId(selected);
                 command = ModelOptionsCommand.Parse("/model", effort.SelectedIndex > 0
-                    ? selected + " --session --reasoning " + effort.SelectedItem : selected + " --session");
+                    ? "pick --session --reasoning " + effort.SelectedItem : "pick --session").Select(selected);
             }
             if (command.Effort != null && chat.Fast != null)
                 throw new InvalidOperationException("Use /fast normal before changing reasoning.");
             if (command.Effort != null && chat.Files.Count != 0)
                 throw new InvalidOperationException("Resolve pending attachments before changing reasoning.");
-            var review = host.ReviewModelOptions(id, model, workspace, command);
+            var review = favorite == null ? host.ReviewModelOptions(id, model, workspace, command) :
+                favorite.Source.Review(host, id, model, workspace, command);
             var confirm = new Sheet("Review model and charges", "Apply to this chat", 710, 585);
             confirm.Form.Children.Add(Ui.Label("Private conversation", "section"));
             ShowReviewText(confirm, review.Details, "Provider, model, reasoning and possible charges", 19);

@@ -16,12 +16,13 @@ public sealed partial class MainWindow
 
     private string? LoadPrivateDisplay()
     {
+        string? readingError = LoadReading();
         try
         {
             var display = DisplayPreferences.Read(_host.Profile);
             _toolProgress = new(Focus: display.FocusView);
             ApplyDisplay(display.Timestamps ?? true, true);
-            return null;
+            return readingError;
         }
         catch (Exception ex)
         {

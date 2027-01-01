@@ -291,6 +291,8 @@ public sealed partial class CliApplication
                     throw new InvalidOperationException(ImageCommand.Hint);
                 if ((chat.Live != null || chat.Rewind != null) && ToolControlCommand.Matches(question))
                     throw new InvalidOperationException(ToolControlCommand.Hint);
+                if ((chat.Live != null || chat.Rewind != null) && FileRecoveryCommand.Matches(question))
+                    throw new InvalidOperationException(FileRecoveryCommand.Hint);
                 if (chat.Live != null && (chat.Rewind != null || question?.TrimStart().StartsWith('/') == true &&
                     SplitCommand(question).Command != "/live"))
                 {
@@ -518,6 +520,9 @@ public sealed partial class CliApplication
                 break;
             case "/file-history" or "/checkpoint-diff" or "/save-version":
                 await FileHistoryAsync(Current().Id, action, argument, token);
+                break;
+            case "/retain-version" or "/retained" or "/compare-retained" or "/save-retained" or "/forget-retained":
+                await TerminalFileRecoveryAsync(chat, command, token);
                 break;
             case "/rollback":
                 var snapshot = _host.Checkpoints(Current().Id).FirstOrDefault(c => argument.Length == 0 || c.Id == argument)
@@ -756,6 +761,7 @@ public sealed partial class CliApplication
         /busy [status|queue|steer|interrupt|default]   Choose what Enter does during a reply
         /sethome [approve ID|revoke]   /handoff [telegram|status|cancel]   Review a private continuation note
         /file-history [PATH]   /checkpoint-diff [--before|--after] ID PATH   /save-version ID PATH --as NEW_PATH
+        /retain-version CHECKPOINT PATH   /retained   /compare-retained ID   /save-retained ID --as NEW_PATH   /forget-retained ID
         Type a skill's name with a leading slash to run it now. Stack up to five before a question.
         Tab completes commands and local paths. Type @file:path:2-5 or @folder:src/ to review a selection.
         Esc twice opens the prompt picker on an empty line. Use ↑ and ↓ for history.

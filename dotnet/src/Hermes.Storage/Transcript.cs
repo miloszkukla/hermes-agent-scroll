@@ -77,8 +77,13 @@ public sealed partial class SessionStore
 
     internal IReadOnlyList<ChatMessage> AppendBatch(string id, IReadOnlyList<ChatMessage> messages, QueueClaim? queued,
         PromptPolicy? policy, string? initialTitle = null, SessionInfo? expectedSession = null,
-        SessionRoute? expectedRoute = null, LiveBoundary? expectedLive = null) => Write(tx =>
+        SessionRoute? expectedRoute = null, LiveBoundary? expectedLive = null, InputSource? expectedInput = null) => Write(tx =>
     {
+        if (expectedInput != null)
+        {
+            CheckInputSource(tx, id, expectedInput);
+            expectedLive = expectedInput.Boundary;
+        }
         if (expectedLive != null && (queued != null || expectedLive.Queued || expectedLive.Automatic ||
             expectedLive != ReadLiveBoundary(tx, id)))
             throw new InvalidOperationException("The private chat changed. Review it before sharing again.");
@@ -96,6 +101,8 @@ public sealed partial class SessionStore
         var result = new ChatMessage[messages.Count];
         for (int i = 0; i < messages.Count; i++)
             result[i] = InsertMessage(tx, id, new StoredMessage(messages[i]));
+        if (Array.FindLast(result, CompletedReply) is { } reply)
+            RecordCompletion(tx, id, reply);
         if (policy != null)
         {
             if (result is not [{ Role: "system" }, { Role: "user" }])

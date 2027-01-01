@@ -34,6 +34,7 @@ public sealed record TurnCallbacks(
 {
     internal bool MessagingStyle { get; init; }
     internal BrowserConnection? Browser { get; init; }
+    internal RecalledInput? RecalledInput { get; init; }
     internal ApprovalHandler? ReviewSnapshot { get; init; }
     internal bool AllowDelegation { get; init; }
     internal object? WorkerScope { get; init; }
@@ -399,6 +400,8 @@ public sealed partial class AgentHost : IDisposable
         Preferences? expectedSettings = null,
         QueueClaim? queued = null)
     {
+        if (callbacks?.RecalledInput != null && (callbacks.LiveReply != null || callbacks.Browser != null))
+            throw new InvalidOperationException("Send recalled text alone in its private chat.");
         if (callbacks?.Browser is { } browser)
         {
             using var steering = callbacks.Steering;
@@ -414,8 +417,18 @@ public sealed partial class AgentHost : IDisposable
             BindBrowser(browser, sessionId);
             using var lifetime = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, browser.ClosedToken);
             var direct = callbacks with { Browser = null, OfferFallbacks = false };
-            return await SendClaimedAsync(sessionId, text, direct, null, lifetime.Token, false, null,
-                false, modelOverride, null, expectedSettings, null, browser: browser).ConfigureAwait(false);
+            try
+            {
+                return await SendClaimedAsync(sessionId, text, direct, null, lifetime.Token, false, null,
+                    false, modelOverride, null, expectedSettings, null, browser: browser).ConfigureAwait(false);
+            }
+            catch (InvalidOperationException) when (browser.Closed)
+            {
+                // Closing the reader revokes the page before cancellation reaches the turn.
+                // A concurrent authority check can observe that revocation first.
+                browser.Dispose();
+                throw new OperationCanceledException("Public reader disconnected.", browser.ClosedToken);
+            }
         }
         if (callbacks?.LiveReply is { } share)
         {
@@ -468,6 +481,16 @@ public sealed partial class AgentHost : IDisposable
             throw new InvalidOperationException("Connect the reader only to a direct, attended private turn.");
         if (callbacks?.LiveReply != null)
             throw new InvalidOperationException("Share only a direct, attended private text message.");
+        var recall = callbacks?.RecalledInput;
+        if (recall != null)
+        {
+            if (unattended || workspaceOnly || modelOverride != null || expectedProvider != null || queued != null ||
+                live != null || browser != null || attachments is { Count: > 0 } || accessOverride != null ||
+                callbacks!.WorkspaceInput != null || callbacks.Fast != null || callbacks.Reasoning != null)
+                throw new InvalidOperationException("Send recalled text alone in its private chat.");
+            CheckRecall(sessionId, text, recall);
+            callbacks = callbacks with { OfferFallbacks = false };
+        }
         ReasoningTurn? reasoning = null;
         if (callbacks?.Reasoning != null)
         {
@@ -572,7 +595,9 @@ public sealed partial class AgentHost : IDisposable
         if (browser != null) await web.EnsureReaderAsync(cancellationToken).ConfigureAwait(false);
         if (reasoning != null) CheckReasoningTurn(reasoning, primary, beforeCommit: true);
         var committed = bundleInput == null
-            ? Store.AppendBatch(sessionId, pending, queued, prompt?.Enrollment, initialTitle, expectedLive: live?.Boundary ?? fast?.Boundary ?? browser?.Boundary ?? reasoning?.Boundary)
+            ? Store.AppendBatch(sessionId, pending, queued, prompt?.Enrollment, initialTitle,
+                expectedLive: live?.Boundary ?? fast?.Boundary ?? browser?.Boundary ?? reasoning?.Boundary,
+                expectedInput: recall?.Source)
             : AppendBundle(bundleInput, stored, primary, text, tools.Definitions, pending, prompt?.Enrollment,
                 initialTitle, cancellationToken);
         if (browser != null) browser.Boundary = browser.Boundary! with { LastSequence = committed[^1].Sequence };

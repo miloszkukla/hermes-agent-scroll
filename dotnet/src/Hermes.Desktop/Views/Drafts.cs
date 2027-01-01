@@ -160,6 +160,45 @@ public sealed partial class MainWindow
             !chat.Remote && chat.Id == null ? chat.Workspace : null);
     }
 
+    private void DescribeHistoryEdits(Sheet sheet)
+    {
+        var entries = _historyEdits.ToArray();
+        sheet.Form.Children.Add(Ui.Label(entries.Length == 1
+            ? "Leaving discards one unsent edit to a recalled question. Your regular draft stays separate."
+            : $"Leaving discards {entries.Length} unsent edits to recalled questions. Your regular drafts stay separate."));
+        var selector = new ComboBox
+        {
+            ItemsSource = entries.Select((pair, i) => $"Edit {i + 1}  ·  message {pair.Key.Sequence}").ToArray(),
+            SelectedIndex = 0
+        };
+        var preview = Ui.Input(entries[0].Value.Text, "Unsent history edit", 5);
+        preview.IsReadOnly = true;
+        preview.IsUndoEnabled = false;
+        selector.SelectionChanged += (_, _) =>
+        {
+            if (selector.SelectedIndex is >= 0 and var index) preview.Text = entries[index].Value.Text;
+        };
+        var section = Ui.Field("Question", selector);
+        section.Children.Add(preview);
+        sheet.Form.Children.Add(new Expander
+        {
+            Header = "Review and copy edits", Content = section,
+            HorizontalAlignment = Avalonia.Layout.HorizontalAlignment.Stretch,
+            HorizontalContentAlignment = Avalonia.Layout.HorizontalAlignment.Stretch
+        });
+    }
+
+    private Task<bool> CanDiscardHistoryEditsAsync()
+    {
+        foreach (var chat in DraftChats())
+            if (chat.BrowsingInput) chat.RememberInput(ViewFor(chat)?.Position);
+        if (_historyEdits.Count == 0) return Task.FromResult(true);
+        var sheet = new Sheet("Unsent drafts", "Discard history edits", 560, 500);
+        sheet.Cancel.Content = "Keep editing";
+        DescribeHistoryEdits(sheet);
+        return sheet.OpenAsync(this, sheet.Cancel, _lifetime.Token);
+    }
+
     private async Task<bool> CanLeaveDraftsAsync(bool disconnect = false)
     {
         var chats = DraftChats().ToArray();
@@ -167,6 +206,7 @@ public sealed partial class MainWindow
             if (chat.SavingInput is { } saving) await saving;
         foreach (var chat in chats) await SaveDraftAsync(chat);
         var pending = chats.Where(c => c.Files.Count != 0 || c.Remote && c.Draft.Length != 0 && !SideDraft(c.Draft)).ToArray();
+        if (pending.Length == 0 && _historyEdits.Count != 0) return await CanDiscardHistoryEditsAsync();
         if (pending.Length == 0)
             return !disconnect || !chats.Any(c => c.Busy) ||
                 await ConfirmAsync("Disconnect", "The gateway will keep running your active turns.", "Disconnect");
@@ -174,6 +214,7 @@ public sealed partial class MainWindow
         var sheet = new Sheet("Unsent drafts", disconnect ? "Save and disconnect" : "Save and close", 590, 402);
         sheet.Cancel.Content = "Keep editing";
         sheet.Actions.Children.Insert(0, Ui.Button("Discard", (_, _) => sheet.Close(true), "flat"));
+        if (_historyEdits.Count != 0) DescribeHistoryEdits(sheet);
         sheet.Form.Children.Add(Ui.Label(_gateway == null
             ? "Local draft text is already saved. Keep unsent attachments on this device for the next time you open each chat?"
             : "Keep unsent text and attachments on this device for the next time you open each chat on this gateway? The gateway will keep running."));

@@ -17,6 +17,8 @@ public sealed partial class MainWindow
 
     private void CheckQueuedOperator(string text)
     {
+        if (FileRecoveryCommand.Matches(text))
+            throw new InvalidOperationException(FileRecoveryCommand.Hint);
         if (Matches(text.AsSpan().TrimStart(), "/browser"))
             throw new InvalidOperationException(BrowserHint);
         if (ModelControl(text.AsSpan().TrimStart()))

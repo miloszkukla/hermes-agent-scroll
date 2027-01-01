@@ -4,6 +4,7 @@ using Avalonia.Controls;
 using Avalonia.Layout;
 using Avalonia.Markup.Xaml.MarkupExtensions;
 using Avalonia.Media;
+using Hermes.Application;
 using Hermes.Tools;
 
 namespace Hermes.Desktop.Views;
@@ -27,8 +28,15 @@ public sealed partial class MainWindow
         int offset = 0;
         const int pageSize = 20;
         WorkspaceFileChange? selected = null;
+        FileRecoveryCommand? recovery = null;
         string? destination = null;
         bool loading = false;
+        void Recover(FileRecoveryCommand choice)
+        {
+            if (loading || !dialog.IsVisible) return;
+            recovery = choice;
+            dialog.Close();
+        }
         async Task InspectAsync(WorkspaceFileChange entry)
         {
             if (loading || !dialog.IsVisible) return;
@@ -64,7 +72,14 @@ public sealed partial class MainWindow
                 details.Children.Add(Ui.Label(item.Path, "section"));
                 var inspect = Ui.Button("Compare", (_, _) => _ = InspectAsync(item), "outline");
                 AutomationProperties.SetName(inspect, "Compare " + item.Path);
-                list.Children.Add(Ui.Columns(details, inspect, "*,Auto"));
+                if (item.ExistedBefore)
+                {
+                    var keep = Ui.Button("Keep…", (_, _) =>
+                        Recover(new(FileRecoveryAction.Retain, item.CheckpointId, item.Path)), "outline");
+                    AutomationProperties.SetName(keep, "Keep earlier version of " + item.Path);
+                    list.Children.Add(Ui.Columns(details, Ui.Row(inspect, keep), "*,Auto"));
+                }
+                else list.Children.Add(Ui.Columns(details, inspect, "*,Auto"));
             }
             if (matches.Length <= pageSize) return;
             var back = Ui.Button("Previous", (_, _) => { offset -= pageSize; Render(); }, "outline");
@@ -76,6 +91,9 @@ public sealed partial class MainWindow
             paging.Children.Add(more);
         }
         dialog.Form.Children.Add(Ui.Label("Changes made with the file tools in this live conversation. Compare an edit or save the earlier text as a new file. Shell commands and edits made elsewhere are excluded.", "muted"));
+        dialog.Form.Children.Add(Ui.Label("Use Keep to review saving one earlier version in the private profile for later sessions.", "muted"));
+        dialog.Form.Children.Add(Ui.Button("Retained versions…", (_, _) =>
+            Recover(new(FileRecoveryAction.List, "", "")), "outline"));
         if (!string.IsNullOrEmpty(path)) dialog.Form.Children.Add(Ui.Label(path, "section"));
         if (entries.Count > 1) dialog.Form.Children.Add(query);
         dialog.Form.Children.Add(paging);
@@ -84,6 +102,11 @@ public sealed partial class MainWindow
         Render();
         await dialog.OpenAsync(this, token: token);
         await lifetime.CancelAsync();
+        if (recovery != null && chat == _current && host == _host && chat.Id == id && !_closing)
+        {
+            await FileRecoveryAsync(chat, recovery);
+            return;
+        }
         if (selected == null || destination == null || chat != _current || host != _host || _closing) return;
         var saved = await host.SaveVersionAsync(id, selected.CheckpointId, selected.Path, destination,
             (request, ct) => ApproveAsync(chat, request, ct), _lifetime.Token);
@@ -95,18 +118,20 @@ public sealed partial class MainWindow
         }
     }
 
-    private static async Task<string?> CompareVersionAsync(Window owner, WorkspaceFileVersion version, CancellationToken token)
+    private static async Task<string?> CompareVersionAsync(Window owner, WorkspaceFileVersion version, CancellationToken token,
+        bool retained = false)
     {
         var entry = version.Change;
-        var sheet = new Sheet("File version", entry.ExistedBefore ? "Review copy" : null, 840, 740);
+        var sheet = new Sheet(retained ? "Retained file" : "File version", entry.ExistedBefore ? "Review copy" : null, 840, 740);
         sheet.Cancel.Content = "Back";
-        var options = new[] { "Changes", "Before", "After" };
+        var options = retained ? new[] { "Changes", "Retained", "Current" } : ["Changes", "Before", "After"];
         var mode = new ComboBox { ItemsSource = options, SelectedIndex = version.AfterAvailable ? 0 : 1, MinWidth = 148 };
         AutomationProperties.SetName(mode, "Version view");
         sheet.Form.Children.Add(Ui.Columns(Ui.Label(entry.Path, "section"), mode, "*,Auto"));
         sheet.Form.Children.Add(Ui.Label($"{entry.CreatedAt.ToLocalTime():f}    ·    {entry.Description}", "muted"));
         if (!version.AfterAvailable)
-            sheet.Form.Children.Add(Ui.Label("The edited file no longer matches this checkpoint. The saved earlier version is still available.", "error"));
+            sheet.Form.Children.Add(Ui.Label(retained ? "The current file is unavailable for comparison. The retained version is still available." :
+                "The edited file no longer matches this checkpoint. The saved earlier version is still available.", "error"));
         var code = CodeText("");
         code.TextWrapping = TextWrapping.NoWrap;
         var viewer = new ScrollViewer
@@ -142,7 +167,7 @@ public sealed partial class MainWindow
             current = mode.SelectedIndex switch
             {
                 1 => version.BeforeText ?? "This edit created the file.",
-                2 when version.AfterAvailable => version.AfterText ?? "This edit deleted the file.",
+                2 when version.AfterAvailable => version.AfterText ?? (retained ? "No current file." : "This edit deleted the file."),
                 _ => version.Diff ?? "Comparison unavailable."
             };
             if (current.Length == 0) current = mode.SelectedIndex == 0 ? "No text changes." : "Empty file.";
