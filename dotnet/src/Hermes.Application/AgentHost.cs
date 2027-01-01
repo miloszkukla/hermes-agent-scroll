@@ -74,7 +74,7 @@ public sealed partial class AgentHost : IDisposable
         _persisted = _settings = profile.Load();
         _createProvider = createProvider ?? (options => new HttpChatProvider(_client, options));
         Store = new SessionStore(profile.SessionsPath, profile.Name);
-        _reviewer = new LearningReviewer(profile.Home, store: Store);
+        _reviewer = new LearningReviewer(profile.Home, store: Store) { CreateInbox = CreateWriteInbox };
         Board = new BoardStore(profile.Home);
         Routines = new RoutineScheduler(profile.RoutinesPath, RunRoutineAsync)
         {
@@ -417,8 +417,9 @@ public sealed partial class AgentHost : IDisposable
         if (unattended && mode == AccessMode.Ask) mode = AccessMode.ReadOnly;
         var state = ToolsFor(session, settings, mode);
         using var transient = mode == AccessMode.Chat ? state.Tools : null;
-        using var scope = state.Begin(callbacks);
         var approve = mode == AccessMode.Ask && !unattended && !workspaceOnly ? callbacks.Approve : null;
+        using var scope = state.Begin(callbacks, approve != null && !session.ApiManaged
+            ? CreateWriteInbox(sessionId, "chat", secrets) : null);
         await using var mcp = await McpSession.ConnectAsync(Profile.Home,
             settings.Allows(Toolset.Mcp) ? approve : null, cancellationToken).ConfigureAwait(false);
         using var web = await WebTools.OpenAsync(Profile.Home,
@@ -647,15 +648,20 @@ public sealed partial class AgentHost : IDisposable
         private Task<bool> Approve(ApprovalRequest request, CancellationToken token) =>
             _callbacks?.Approve?.Invoke(request, token) ?? Task.FromResult(false);
 
-        public IDisposable Begin(TurnCallbacks callbacks)
+        public IDisposable Begin(TurnCallbacks callbacks, ILibraryInbox? inbox)
         {
             _callbacks = callbacks;
+            Tools.Inbox = inbox;
             return new Scope(this);
         }
 
         private sealed class Scope(SessionTools state) : IDisposable
         {
-            public void Dispose() => state._callbacks = null;
+            public void Dispose()
+            {
+                state.Tools.Inbox = null;
+                state._callbacks = null;
+            }
         }
     }
 }

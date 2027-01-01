@@ -116,6 +116,8 @@ internal sealed partial class FileAccessPolicy
         [FieldOffset(20)] internal uint Owner;
         [FieldOffset(28)] internal ushort Mode;
         [FieldOffset(32)] internal ulong Inode;
+        [FieldOffset(80)] internal long Birth;
+        [FieldOffset(88)] internal uint BirthNanos;
         [FieldOffset(112)] internal long Modified;
         [FieldOffset(120)] internal uint ModifiedNanos;
         [FieldOffset(136)] internal uint Major;

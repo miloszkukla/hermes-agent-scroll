@@ -62,7 +62,7 @@ public sealed partial class MainWindow
                     rows = jobs.Select(job => new JobRow(job.Id, job.Kind == SideJobKind.Review, job.StartedAt,
                         JobStatus(job.Status), $"{job.Model}   ·   {Ui.Quantity(job.Requests, "request")}\n" +
                         $"{job.Usage.InputTokens:N0} in   ·   {job.Usage.OutputTokens:N0} out", job.Summary,
-                        job.Status == SideJobStatus.Running && _ownedJobs.Contains((id, job.Id)) ? "Stop task" : null)).ToArray();
+                        job.Status == SideJobStatus.Running ? "Stop task" : null)).ToArray();
                 }
                 if (previous != null && previous.SequenceEqual(rows)) continue;
                 previous = rows;
@@ -120,7 +120,7 @@ public sealed partial class MainWindow
             }
             list.Children.Add(new Separator());
             list.Children.Add(Ui.Label(chat.Remote ? "Only tasks started in this connection are shown. Closing this panel keeps them running." :
-                "Private results stay with this chat. Only the client that started a task can stop it. An interruption never resubmits a job.", "muted"));
+                "Private results stay with this chat. You can stop a task from any window using this profile. Interrupted tasks stay stopped.", "muted"));
         }
     }
 }

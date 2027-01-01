@@ -33,7 +33,7 @@ A task can start in a fresh chat. A review needs saved conversation text. The pr
 
 - The terminal leaves pending files, skills, [queued input](TerminalQueue.md) and drafts in place. Use [reviewed file references](TerminalReferences.md) in the main turn. Background prompts accept plain text up to 4,000 UTF-16 code units and 8,192 UTF-8 bytes. Remove credentials, hidden characters and file or folder directives.
 - Up to two tasks can be active per chat and four per host, including approvals in progress. The profile keeps active receipts and up to 50 finished jobs per chat. Successful receipts can include a redacted finding. Treat findings as private and verify them before acting.
-- `/stop` and Ctrl+C during the foreground reply target that turn. Use `/bg --stop ID` to stop one running background job owned by this process. Work already performed can still incur charges.
+- `/stop` and Ctrl+C during the foreground reply target that turn. Use `/bg --stop ID` to stop one running background job in the current private chat, including a job started by a different local client. Work already performed can still incur charges. See [cancellation across clients](SideJobs.md).
 - Switching chats detaches live notices. Resume the private chat and use `/bg --list` to inspect receipts. Exiting the host stops local work. An interrupted job never restarts automatically.
 
 Plain terminals accept these commands between turns. Managed local GGUF chats have a single serving slot and do not support background work. Redirected interactive scripts cannot grant approval. A command-line query such as `-q "/bg list tests"` is ordinary main-turn text.

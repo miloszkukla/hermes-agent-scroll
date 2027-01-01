@@ -57,6 +57,7 @@ public sealed partial class CliApplication
             if (!Interactive || !LocalTerminal)
                 throw new InvalidOperationException("Use queue controls in an interactive terminal.");
             var command = QueueCommand.Parse(line);
+            GuardWriteControl(command.Text);
             var snapshot = await client.ReadQueueAsync(queue.Mount.Id, token);
             var order = snapshot.Queued.Select(p => p.AdmissionId).ToArray();
             if (command.Action == QueueAction.List)
@@ -203,6 +204,7 @@ public sealed partial class CliApplication
             .AppendLine("The owner controls routing and future scheduling. Queued text is quoted as JSON.");
         for (int i = 0; i < snapshot.Queued.Count; i++)
         {
+            GuardWriteControl(snapshot.Queued[i].Text);
             details.AppendLine($"{i + 1}. {LiteralForReview(snapshot.Queued[i].Text, secrets)}");
             CheckQueuePreviewSize(details);
         }

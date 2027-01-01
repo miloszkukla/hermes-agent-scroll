@@ -58,6 +58,7 @@ public sealed partial class CliApplication
         {
             token.ThrowIfCancellationRequested();
             var row = _host.Store.QueuedMessage(id, order[i], order);
+            GuardWriteControl(row.Content);
             details.AppendLine($"{i + 1}. {LiteralForReview(row.Content, secrets)}");
             CheckQueuePreviewSize(details);
             foreach (var file in row.Attachments ?? [])
@@ -101,6 +102,7 @@ public sealed partial class CliApplication
                 VerifyQueue(chat, permit);
                 var claim = new QueueClaim(permit.Order[0], permit.Model, permit.Workspace, permit.Order);
                 var row = _host.Store.QueuedMessage(permit.Id, claim.InputId, claim.ExpectedOrder);
+                GuardWriteControl(row.Content);
                 // The host removes only this head, atomically with the user message. The in-turn
                 // editor can hold the remaining permission, revoke it, or add another explicit /q.
                 chat.SeenQueue = permit.Order[1..];

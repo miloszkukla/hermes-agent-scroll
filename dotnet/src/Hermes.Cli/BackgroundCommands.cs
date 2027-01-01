@@ -87,7 +87,7 @@ public sealed partial class CliApplication
         {
             diagnostics.WriteLine(_host.TryStopSideJob(id, selected.Id)
                 ? "Stop requested for background job " + selected.Id + "."
-                : "This job is no longer active in this process. No stop was sent.");
+                : "This job is no longer active in this chat. No stop was sent.");
             return;
         }
         diagnostics.WriteLine(TerminalJobs.Describe(JobLabel(selected.Kind), selected.Id, SavedFinding(selected, secrets)));

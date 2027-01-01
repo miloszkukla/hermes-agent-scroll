@@ -89,6 +89,7 @@ public sealed partial class MainWindow
         if (_gateway != null) { await GatewayCommandAsync("/skills"); return; }
         var catalog = _host.Library.Skills;
         var sheet = new Sheet("Skills", null, 780, 720);
+        AddWriteInbox(sheet, "skills");
         var search = Ui.Input(null, "Search skills by name, category or description");
         sheet.Form.Children.Add(search);
         var list = new StackPanel { Spacing = 12 };
@@ -229,6 +230,7 @@ public sealed partial class MainWindow
         if (_gateway != null) { await GatewayCommandAsync("/memory"); return; }
         var memory = _host.Library.Memory;
         var sheet = new Sheet("Memory", null, 680, 690);
+        AddWriteInbox(sheet, "memory");
         sheet.Actions.Children.Insert(0, Ui.Button("Star Map", (_, _) =>
         {
             sheet.Close();

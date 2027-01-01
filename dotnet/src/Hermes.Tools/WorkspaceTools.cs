@@ -22,6 +22,7 @@ public sealed class WorkspaceTools : IDisposable, IAsyncDisposable
     public MemoryStore Memory { get; }
     public SkillCatalog Skills { get; }
     public bool IsTeachingSkill { get; init; }
+    internal ILibraryInbox? Inbox { get; set; }
     public IReadOnlyList<ToolDefinition> Definitions { get; }
     public IReadOnlyList<WorkspaceCheckpoint> Checkpoints => _files?.Checkpoints ?? [];
 
@@ -47,8 +48,8 @@ public sealed class WorkspaceTools : IDisposable, IAsyncDisposable
         Add(ToolSchemas.ViewSkill, (args, token) => Skills.ViewForUseAsync(args, token));
         if (approve != null)
         {
-            Add(ToolSchemas.Memory, (args, token) => Memory.ExecuteAsync(args, approve, token));
-            Add(ToolSchemas.ManageSkill, (args, token) => Skills.ManageAsync(args, approve, token, IsTeachingSkill));
+            Add(ToolSchemas.Memory, (args, token) => Memory.ExecuteAsync(args, approve, token, Inbox));
+            Add(ToolSchemas.ManageSkill, (args, token) => Skills.ManageAsync(args, approve, token, IsTeachingSkill, Inbox));
         }
 
         if (!string.IsNullOrWhiteSpace(workspace) && Directory.Exists(workspace))

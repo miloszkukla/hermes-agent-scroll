@@ -7,12 +7,16 @@ namespace Hermes.Tools;
 
 public sealed partial class SkillCatalog
 {
-    private sealed record SkillChange(string Path, string? Original, string? NewText);
+    private sealed record SkillChange(string Path, string? Original, string? NewText, byte[]? Before = null);
 
     private string? Snapshot(string path) => File.Exists(_profile.Resolve(path)) ? _profile.ReadText(path, MaxFileBytes) : null;
 
-    internal async Task<ToolResult> ManageAsync(JsonElement args, ApprovalHandler approve, CancellationToken token, bool isTeachingSkill = false)
+    internal async Task<ToolResult> ManageAsync(JsonElement args, ApprovalHandler approve, CancellationToken token,
+        bool isTeachingSkill = false, ILibraryInbox? inbox = null)
     {
+        token.ThrowIfCancellationRequested();
+        bool staged = inbox?.Enabled("skills") == true;
+        if (staged) FileAccessPolicy.RejectLinkedAncestors(_profile.Root);
         var operations = args.Operations();
         var name = ValidateName(operations[0].Require("name"));
         if (operations.Any(item => item.Require("name") != name))
@@ -22,8 +26,16 @@ public sealed partial class SkillCatalog
             throw new InvalidOperationException("Bundled skills are read-only. Choose a new name for a local copy.");
         if (existing == null && operations[0].Require("action") != "create")
             throw new FileNotFoundException("Create the skill before editing it.");
+        var category = existing != null ? existing.Category : operations[0].Text("category");
+        if (category == "") category = null;
+        if (operations.Any(item => item.Text("category") is { Length: > 0 } supplied && supplied != category))
+            throw new ArgumentException("Only a new skill can select a category. Edit an existing skill in its current category.");
         if (existing != null && operations[0].Require("action") == "delete" && operations.Length == 1)
         {
+            if (operations[0].Text("file_path") is { Length: > 0 } file && file != MainFile)
+                throw new ArgumentException("Use remove_file for a supporting file. Delete archives the entire skill.");
+            if (staged)
+                return StageArchive(existing, inbox!, token);
             var original = Snapshot(existing.Path);
             await ToolJson.ConfirmAsync(approve, new("skill_manage", $"Archive skill {name}",
                 $"Move the entire skill and its supporting files to the profile trash.\n\n{existing.Path}"), token).ConfigureAwait(false);
@@ -34,23 +46,25 @@ public sealed partial class SkillCatalog
             return ToolJson.Result(new { success = true, name, archived = true });
         }
 
-        var category = existing?.Category ?? operations[0].Text("category");
         var main = existing?.Path ?? LocalPath(name, category);
         var directory = Path.GetDirectoryName(main)!;
         if (existing == null && Directory.Exists(directory))
             throw new IOException("A skill or category already exists at that location.");
-        var originalMain = Snapshot(main);
+        var mainBytes = staged ? ReadProposalFile(main) : null;
+        var originalMain = staged ? ProposalText(mainBytes) : Snapshot(main);
         var changes = new Dictionary<string, SkillChange>(StringComparer.OrdinalIgnoreCase);
         foreach (var item in operations)
         {
+            token.ThrowIfCancellationRequested();
             var action = item.Require("action");
             var supplied = item.Text("file_path");
             var path = string.IsNullOrEmpty(supplied) || supplied == MainFile ? main :
                 _profile.Resolve(Path.Join(directory, Resource(supplied)));
             if (!changes.TryGetValue(path, out var change))
             {
-                var old = Snapshot(path);
-                change = new SkillChange(path, old, old);
+                var before = staged ? path == main ? mainBytes : ReadProposalFile(path) : null;
+                var old = staged ? ProposalText(before) : Snapshot(path);
+                change = new SkillChange(path, old, old, before);
             }
             if (path != change.Path)
                 throw new ArgumentException("Use one spelling for each resource path.");
@@ -83,6 +97,8 @@ public sealed partial class SkillCatalog
                 throw new ArgumentException("Split this skill update into smaller batches for review.");
         }
 
+        if (staged)
+            return StageEdits(inbox!, name, category, main, mainBytes, edits, existing == null, isTeachingSkill, token);
         await ToolJson.ConfirmAsync(approve, new("skill_manage", $"{(existing == null ? "Create" : "Update")} skill {name}",
             preview.ToString()), token).ConfigureAwait(false);
         using (await LibraryLease.AcquireAsync(_profile, token).ConfigureAwait(false))

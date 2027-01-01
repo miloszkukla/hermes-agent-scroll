@@ -40,12 +40,49 @@ internal readonly record struct DatabaseIdentity(ulong Device, ulong FileId)
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { return null; }
     }
 
+    // Lifetime files are opened independently of SQLite. Check the locked descriptor,
+    // including its birth timestamp to distinguish a rapidly recycled inode.
+    internal static (DatabaseIdentity Id, long Birth, long Fraction)? MarkerIdentity(SafeFileHandle file)
+    {
+        static bool Private(ushort mode, uint user, uint links) =>
+            mode == 0x8180 && user == EffectiveUser() && links == 1;
+
+        if (OperatingSystem.IsLinux())
+        {
+            const int EmptyPath = 0x1000;
+            if (LinuxStat(file.DangerousGetHandle().ToInt32(), "", EmptyPath, 0xfff, out var info) == 0 &&
+                Private(info.Mode, info.User, info.Links))
+            {
+                var id = new DatabaseIdentity(((ulong)info.Major << 32) | info.Minor, info.Inode);
+                return (info.Mask & 0x800) != 0 ? (id, info.Birth, info.Nanos) : (id, info.Change, info.ChangeNanos);
+            }
+        }
+        else if (OperatingSystem.IsMacOS())
+        {
+            int result = RuntimeInformation.ProcessArchitecture == Architecture.X64
+                ? DarwinFileStat64(file, out var info) : DarwinFileStat(file, out info);
+            if (result == 0 && Private(info.Mode, info.User, info.Links))
+                return (new(info.Device, info.Inode), info.Birth, info.Nanos);
+        }
+        else if (OperatingSystem.IsWindows() && GetFileInformationByHandle(file, out var windows) &&
+            (windows.Attributes & (FileAttributes.Directory | FileAttributes.Device | FileAttributes.ReparsePoint)) == 0 &&
+            windows.Links == 1)
+            return (new(windows.Volume, ((ulong)windows.High << 32) | windows.Low), windows.Created, 0);
+        return null;
+    }
+
     [StructLayout(LayoutKind.Explicit, Size = 256)]
     private struct StatX
     {
+        [FieldOffset(0)] internal uint Mask;
         [FieldOffset(16)] internal uint Links;
+        [FieldOffset(20)] internal uint User;
         [FieldOffset(28)] internal ushort Mode;
         [FieldOffset(32)] internal ulong Inode;
+        [FieldOffset(80)] internal long Birth;
+        [FieldOffset(88)] internal uint Nanos;
+        [FieldOffset(96)] internal long Change;
+        [FieldOffset(104)] internal uint ChangeNanos;
         [FieldOffset(136)] internal uint Major;
         [FieldOffset(140)] internal uint Minor;
     }
@@ -57,11 +94,16 @@ internal readonly record struct DatabaseIdentity(ulong Device, ulong FileId)
         [FieldOffset(4)] internal ushort Mode;
         [FieldOffset(6)] internal ushort Links;
         [FieldOffset(8)] internal ulong Inode;
+        [FieldOffset(16)] internal uint User;
+        [FieldOffset(80)] internal long Birth;
+        [FieldOffset(88)] internal long Nanos;
     }
 
     [StructLayout(LayoutKind.Explicit, Size = 52)]
     private struct WindowsFileInfo
     {
+        [FieldOffset(0)] internal FileAttributes Attributes;
+        [FieldOffset(4)] internal long Created;
         [FieldOffset(28)] internal uint Volume;
         [FieldOffset(40)] internal uint Links;
         [FieldOffset(44)] internal uint High;
@@ -76,6 +118,15 @@ internal readonly record struct DatabaseIdentity(ulong Device, ulong FileId)
 
     [DllImport("libc", EntryPoint = "lstat")]
     private static extern int DarwinStat(string path, out MacStat stat);
+
+    [DllImport("libc", EntryPoint = "fstat$INODE64")]
+    private static extern int DarwinFileStat64(SafeFileHandle file, out MacStat stat);
+
+    [DllImport("libc", EntryPoint = "fstat")]
+    private static extern int DarwinFileStat(SafeFileHandle file, out MacStat stat);
+
+    [DllImport("libc", EntryPoint = "geteuid")]
+    private static extern uint EffectiveUser();
 
     [DllImport("kernel32")]
     private static extern bool GetFileInformationByHandle(SafeFileHandle file, out WindowsFileInfo information);

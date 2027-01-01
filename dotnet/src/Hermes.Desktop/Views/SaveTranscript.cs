@@ -41,7 +41,7 @@ public sealed partial class MainWindow
                 sheet.Form.Children.Add(CodeText(preview.Path));
                 sheet.Form.Children.Add(Ui.Label(preview.Omissions, "muted"));
                 sheet.Form.Children.Add(Ui.Label("Review for private information before sharing. Only the text below will be saved."));
-                ShowExportText(sheet, preview.Content);
+                ShowReviewText(sheet, preview.Content, "Transcript preview");
                 return await sheet.OpenAsync(this, sheet.Cancel, ct) && Current();
             }, ct);
             string? path = await Task.Run(() => host.SaveAsync(id, command, Review, token), token);
@@ -91,9 +91,9 @@ public sealed partial class MainWindow
             redact.IsChecked == true);
     }
 
-    private static void ShowExportText(Sheet sheet, string content)
+    private static void ShowReviewText(Sheet sheet, string content, string label)
     {
-        var text = Ui.Input(null, "Transcript preview", 12);
+        var text = Ui.Input(null, label, 12);
         text.IsReadOnly = true;
         text.FontFamily = Ui.Font("MonoFont");
         var offsets = new List<int> { 0 };

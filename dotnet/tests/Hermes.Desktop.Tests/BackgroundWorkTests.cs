@@ -10,6 +10,35 @@ namespace Hermes.Desktop.Tests;
 
 public sealed partial class WindowTests
 {
+    [AvaloniaTheory]
+    [InlineData(SideJobKind.Background)]
+    [InlineData(SideJobKind.Review)]
+    public Task DesktopBackgroundPanelCanStopTheSelectedTaskFromAnotherClient(SideJobKind kind) =>
+        WithWindowAsync(async (window, _) =>
+        {
+            var chat = window.CurrentChat;
+            chat.Draft = "Summarize the release";
+            await window.SendAsync();
+            var id = chat.Id!;
+            var provider = new FixtureProvider { WaitForBackground = true };
+            using var owner = new AgentHost(window.Host.Profile, _ => provider);
+            var handle = await owner.StartSideJobAsync(id, kind, "Review the release",
+                (_, _) => Task.FromResult(true), Token);
+            Assert.NotNull(handle);
+            await provider.BackgroundStarted.Task.WaitAsync(TimeSpan.FromSeconds(15), Token);
+            chat.Draft = "/bg";
+            await window.SendAsync();
+            Button? Stop() => window.Inspector.GetVisualDescendants().OfType<Button>()
+                .SingleOrDefault(button => button.Content as string == "Stop task");
+            await UntilAsync(() => Stop() != null, "A running task from a different client had no stop control.");
+            Click(Stop()!);
+            Assert.Equal(SideJobStatus.Cancelled, (await handle.Completion.WaitAsync(TimeSpan.FromSeconds(20), Token)).Status);
+            await UntilAsync(() => Stop() == null, "Stop remained available for a settled task.");
+            Assert.Null(window.Host.Store.SideJob(id, handle.Id)!.Summary);
+            Assert.False(owner.TryStopSideJob(id, handle.Id));
+            provider.ReleaseBackground.TrySetResult();
+        }, ConfigureProject);
+
     [AvaloniaFact]
     public Task DesktopBackgroundTasksHaveIndependentAdmissionQueueAndCompletion() =>
         WithWindowAsync(async (window, provider) =>

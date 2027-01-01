@@ -53,8 +53,14 @@ public sealed partial class CliApplication
     {
         token.ThrowIfCancellationRequested();
         diagnostics.WriteLine(Clean($"\n{request.ToolName} — {request.Description}"));
+        PrintTerminalPreview(request.Details);
+        DiscardTerminalInput(token);
+        return await ConfirmOnceAsync("Allow once?", token);
+    }
+
+    private void PrintTerminalPreview(string details)
+    {
         // Preserve the full selection, including CRLF. A standalone carriage return could overwrite a terminal line.
-        string details = request.Details;
         if (details.Replace("\r\n", "\n").Any(UnsafePreviewCharacter))
         {
             diagnostics.WriteLine("Exact preview with control characters escaped as JSON");
@@ -62,8 +68,6 @@ public sealed partial class CliApplication
         }
         else diagnostics.WriteLine(details);
         diagnostics.Flush();
-        DiscardTerminalInput(token);
-        return await ConfirmOnceAsync("Allow once?", token);
     }
 
     private void DiscardTerminalInput(CancellationToken token)

@@ -35,6 +35,8 @@ To extend a tool, check how the catalog is constructed and how a call is execute
 
 ## Fast iteration
 
+Use the [Linux client lifetime check](ClientLifetimes.md) to reproduce an operator using a second runtime directory, verify cross-client stop and recover interrupted operations after process death. It creates disposable profiles and uses local fixtures.
+
 On Linux with the util-linux `script` command, use `dotnet run --file scripts/CheckGoalRecovery.cs -- PATH_TO_HERMES_CLI` to stop a disposable client during an approved tool and during a goal evaluation. The harness uses a local model fixture. It checks that status and restart do not replay work, then verifies a new approval for resume.
 
 Build the client you are working on, then run its targeted suite. Avoid mixing a Debug restore with a Release build using `--no-restore` because the Avalonia debugger dependency is conditional.

@@ -81,17 +81,7 @@ public sealed partial class MainWindow
                 if (chat.Id == null) throw new InvalidOperationException("Use /new NAME to start a named chat or send a message first.");
                 await RenameAsync(chat.Id, value);
             }
-            if (draft != null && chat.Draft == draft)
-            {
-                var previous = chat.SavedText ?? "";
-                // Autosave can run between "/ne" and "/new". Keep unrelated drafts on the source tab.
-                if (previous.StartsWith('/') && verb.StartsWith(previous, StringComparison.OrdinalIgnoreCase))
-                {
-                    chat.Draft = "";
-                    await SaveDraftAsync(chat);
-                }
-                else chat.Draft = previous;
-            }
+            if (draft != null && chat.Draft == draft) await RestoreCommandDraftAsync(chat, verb);
         }
         catch (OperationCanceledException) when (token.IsCancellationRequested) { }
         catch (Exception ex) when (ex is not OutOfMemoryException)
@@ -102,5 +92,17 @@ public sealed partial class MainWindow
 
         bool Current() => !_closing && _current == chat && _host == host && _gateway == gateway &&
             (draft == null || chat.Draft == draft) && !chat.Removed && !chat.DraftConflict;
+    }
+
+    private async Task RestoreCommandDraftAsync(ChatViewModel chat, string verb)
+    {
+        var previous = chat.SavedText ?? "";
+        // Autosave can run between "/ne" and "/new". Keep unrelated drafts on the source tab.
+        if (previous.StartsWith('/') && verb.StartsWith(previous, StringComparison.OrdinalIgnoreCase))
+        {
+            chat.Draft = "";
+            await SaveDraftAsync(chat);
+        }
+        else chat.Draft = previous;
     }
 }

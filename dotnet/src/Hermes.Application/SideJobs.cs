@@ -87,15 +87,16 @@ public sealed partial class AgentHost
         }
     }
 
+    /// <summary>Request a private stop once. The owning host handles cancellation and publishes the final receipt.</summary>
     public bool TryStopSideJob(string sessionId, string jobId)
     {
         lock (_jobGate)
         {
-            if (_jobsClosed) return false;
+            if (_jobsClosed || !Store.RequestSideJobStop(sessionId, jobId)) return false;
             var job = _sideJobs.SingleOrDefault(j => !j.Plan.Session.ApiManaged && j.Plan.Session.Id == sessionId &&
                 j.Lease != null && j.Lease.Id == jobId);
-            if (job?.Lease == null || job.Result.Task.IsCompleted || !Store.RequestSideJobStop(job.Lease)) return false;
-            job.Stopping = StopSideJobAsync(job);
+            // Another host owns its own cancellation source. Its supervisor observes Stopping.
+            if (job != null) job.Stopping ??= StopSideJobAsync(job);
             return true;
         }
     }
@@ -171,10 +172,8 @@ public sealed partial class AgentHost
             }
             Pause.EnsureRunning();
             token.ThrowIfCancellationRequested();
-            job.Lease = operationId == null
-                ? Store.StartSideJob(plan.Session, plan.Route, plan.Kind, plan.Options.Model, plan.Review, plan.Secrets)
-                : Store.StartApiSideJob(plan.Session, plan.Route, plan.Kind, plan.Options.Model, workspace,
-                    operationId, plan.Review, plan.Secrets);
+            job.Lease = Store.TryStartSideExecution(plan.Session, plan.Route, plan.Kind, plan.Options.Model,
+                plan.Review, plan.Secrets, workspace, operationId) ?? throw new SideJobBusyException();
             plan.Review = null;
             _ = SuperviseSideJobAsync(job, job.Lease, operationId == null ? CancellationToken.None : token);
             return job.Lease.Id;
@@ -215,8 +214,9 @@ public sealed partial class AgentHost
             bool timedOut = !cancelled && lifetime.IsCancellationRequested;
             if (cancelled) status = SideJobStatus.Cancelled;
             else if (timedOut) status = SideJobStatus.Incomplete;
-            if (run.IsCompleted) _sideJobs.Remove(job);
-            SettleSideJob(job, lease, status, text, timedOut);
+            bool exited = run.IsCompleted;
+            if (exited) _sideJobs.Remove(job);
+            SettleSideJob(job, lease, status, text, timedOut, retainExecution: !exited);
         }
 
         // Even a provider ignoring cancellation cannot free a slot for unlimited new work.
@@ -256,13 +256,14 @@ public sealed partial class AgentHost
     }
 
     // Call while holding _jobGate. No completion or cancellation subscriber runs inline on this lock.
-    private void SettleSideJob(OpenSideJob job, SideJobLease lease, SideJobStatus status, string? text, bool timedOut)
+    private void SettleSideJob(OpenSideJob job, SideJobLease lease, SideJobStatus status, string? text, bool timedOut,
+        bool retainExecution)
     {
         if (job.Result.Task.IsCompleted) return;
         try
         {
             var answer = status == SideJobStatus.Completed ? text : null;
-            if (Store.FinishSideJob(lease, status, lease.Api ? null : answer, job.Plan.OmitFromSummary))
+            if (Store.FinishSideJob(lease, status, lease.Api ? null : answer, job.Plan.OmitFromSummary, retainExecution))
             {
                 job.Result.TrySetResult(new(lease.Receipt, lease.Api && lease.Receipt.Status == SideJobStatus.Completed ?
                     answer : null, timedOut));
@@ -322,7 +323,7 @@ public sealed partial class AgentHost
             {
                 job.Stopping ??= StopSideJobAsync(job);
                 if (job.Lease != null)
-                    SettleSideJob(job, job.Lease, SideJobStatus.Cancelled, null, false);
+                    SettleSideJob(job, job.Lease, SideJobStatus.Cancelled, null, false, retainExecution: true);
             }
         }
     }

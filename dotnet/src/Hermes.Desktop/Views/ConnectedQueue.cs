@@ -142,6 +142,7 @@ public sealed partial class MainWindow
                     var text = await PromptAsync(queue.SupportsQueueUpdates ? "Edit queued message" : "Replace at end of queue",
                         "Message", item.Text, true);
                     if (text == null || _current != chat || _gateway != client) return;
+                    CheckQueuedWriteControl(text);
                     if (WorkspaceReferences.HasReferences(text))
                         throw new InvalidOperationException("Local project references cannot be attached to a gateway edit.");
                     if (queue.SupportsQueueUpdates) await client.EditQueuedAsync(queue, item.AdmissionId, text, _lifetime.Token);

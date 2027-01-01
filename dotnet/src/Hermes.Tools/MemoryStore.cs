@@ -12,6 +12,7 @@ public sealed record MemoryOperation(string Action, string? Content = null, stri
 public sealed partial class MemoryStore
 {
     private const string Separator = "\n§\n";
+    private const int FileLimit = 256 * 1024;
     private readonly FileAccessPolicy _profile;
     public const int MemoryLimit = 2200;
     public const int UserLimit = 1375;
@@ -25,13 +26,15 @@ public sealed partial class MemoryStore
         _ => throw new ArgumentException("Target must be 'memory' or 'user'.")
     };
 
-    private string FilePath(string target)
+    private static string RelativePath(string target)
     {
         _ = Limit(target);
-        return _profile.Resolve(Path.Join("memories", target == "memory" ? "MEMORY.md" : "USER.md"));
+        return target == "memory" ? "memories/MEMORY.md" : "memories/USER.md";
     }
 
-    private string? Snapshot(string path) => File.Exists(path) ? _profile.ReadText(path, 256 * 1024) : null;
+    private string FilePath(string target) => _profile.Resolve(RelativePath(target));
+
+    private string? Snapshot(string path) => File.Exists(path) ? _profile.ReadText(path, FileLimit) : null;
 
     private static string[] Parse(string? content) =>
         (content ?? "").ReplaceLineEndings("\n").Split(Separator, StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
@@ -49,17 +52,21 @@ public sealed partial class MemoryStore
         return next;
     }
 
-    internal async Task<ToolResult> ExecuteAsync(JsonElement args, ApprovalHandler approve, CancellationToken token)
+    internal async Task<ToolResult> ExecuteAsync(JsonElement args, ApprovalHandler approve, CancellationToken token,
+        ILibraryInbox? inbox = null)
     {
         var target = args.Require("target");
         var path = FilePath(target);
         var operations = args.Operations().Select(op => new MemoryOperation(op.Require("action"),
             op.Text("content") ?? op.Text("new_text"), op.Text("old_text"))).ToArray();
-        var current = Snapshot(path);
+        token.ThrowIfCancellationRequested();
+        var image = inbox?.Enabled("memory") == true ? ReadImage(RelativePath(target)) : null;
+        var current = image == null ? Snapshot(path) : DecodeImage(image.Bytes);
         var next = Apply(current, target, operations);
         var updated = string.Join(Separator, next);
         if (!Parse(current).SequenceEqual(next))
         {
+            if (image != null) return Stage(inbox!, image, target, updated, token);
             var details = $"Current entries\n{SecretRedactor.Redact(current ?? "(empty)")}\n\nNew entries\n{SecretRedactor.Redact(updated)}";
             await ToolJson.ConfirmAsync(approve, new("memory", $"Update {Path.GetFileName(path)} for future chats", details), token)
                 .ConfigureAwait(false);
@@ -125,11 +132,16 @@ public sealed partial class MemoryStore
         }
 
         string[] result = [.. entries.Distinct(StringComparer.Ordinal)];
-        var total = string.Join(Separator, result).EnumerateRunes().Count();
+        ValidateSize(current, target, string.Join(Separator, result));
+        return result;
+    }
+
+    private static void ValidateSize(string? current, string target, string updated)
+    {
+        var total = updated.EnumerateRunes().Count();
         var limit = Limit(target);
         if (total > limit && total >= (current ?? "").EnumerateRunes().Count())
             throw new ArgumentException($"This update would use {total} of {limit} characters. Shorten it or remove an entry in the same batch.");
-        return result;
     }
 
     // Memory is injected into future prompts. Reject common instruction overrides and credential-shaped text.

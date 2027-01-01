@@ -4,6 +4,10 @@ Use **Learn from this chat** in the desktop command menu or type `/learn` in a c
 
 A review makes one additional request to the selected model. Provider charges may apply. The desktop asks for confirmation first. In the interactive [command line](CLI.md), entering the command authorizes that request. Each proposed write needs a separate decision. Read the text before accepting it, since an accepted suggestion can influence later chats.
 
+## When to approve changes
+
+The default is live review. To defer the decision, use `/memory approval on`, `/skills approval on` or both before the review. The [desktop](Desktop.md#review-memory-and-skill-proposals) and [terminal](TerminalWrites.md) share these settings. The review still needs permission to send conversation excerpts. Each deferred suggestion counts as staged until you decide it. Returning to live review does not apply or discard earlier proposals.
+
 ## Automatic offers
 
 Automatic review is off by default. In desktop **Settings → Behavior**, enable **Offer memory and skill reviews after useful work**. The equivalent profile setting in the CLI is `hermes-dotnet config set auto-review true`. Use `false` to turn it off.

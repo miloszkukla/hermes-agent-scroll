@@ -73,7 +73,7 @@ public sealed partial class SessionStore
     internal WorkerOutcome? ApiWorker(string id, string? expectedWorkspace, string workerId) =>
         Guid.TryParseExact(workerId, "N", out _) ? ReadWorkers(new(id, true, expectedWorkspace), workerId).SingleOrDefault() : null;
 
-    private IReadOnlyList<WorkerOutcome> ReadWorkers(WorkerScope scope, string? workerId) => Read(tx =>
+    private IReadOnlyList<WorkerOutcome> ReadWorkers(WorkerScope scope, string? workerId) => ReadLifetimes(tx =>
     {
         var items = new List<WorkerOutcome>();
         if (!WorkerParent(tx, scope)) return items;
@@ -90,7 +90,7 @@ public sealed partial class SessionStore
         while (row.Read())
         {
             var status = (WorkerStatus)row.GetInt32(4);
-            if (status == WorkerStatus.Running && !(alive ??= WorkerAlive(row.GetString(8))))
+            if (status == WorkerStatus.Running && !(alive ??= LifetimeActive(tx, row.GetString(8), MarkerKind.Owner)))
                 status = WorkerStatus.Interrupted;
             items.Add(new(row.GetString(0), scope.Parent, row.GetString(1), row.GetInt32(2), row.GetBoolean(3), status,
                 Text(row, 5), Utc(row.GetInt64(6)), row.IsDBNull(7) ? null : Utc(row.GetInt64(7))));
@@ -126,7 +126,7 @@ public sealed partial class SessionStore
                 throw new InvalidOperationException("This chat already has active workers. Wait before starting more.");
         }
 
-        _workerLifetime ??= new Mutex(false, WorkerName(_workerOwner), WorkerOptions);
+        EnsureWorkerLifetime(tx);
         var batch = Guid.NewGuid().ToString("N");
         var now = DateTimeOffset.UtcNow;
         var items = new WorkerOutcome[count];

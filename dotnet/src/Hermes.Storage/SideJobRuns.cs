@@ -11,20 +11,30 @@ public sealed partial class SessionStore
 
     internal SideJobLease StartSideJob(SessionInfo session, SessionRoute? route, SideJobKind kind, string model,
         SideQuestionSnapshot? review = null, IEnumerable<string>? knownSecrets = null) =>
-        ReserveSideJob(session, route, kind, model, review, knownSecrets, null, null);
+        ReserveSideJob(session, route, kind, model, review, knownSecrets, null, null) ?? throw SideLimit();
 
     internal SideJobLease StartApiSideJob(SessionInfo session, SessionRoute? route, SideJobKind kind, string model,
         string? expectedWorkspace, string operationId, SideQuestionSnapshot? review = null,
         IEnumerable<string>? knownSecrets = null)
     {
         if (!ValidSideId(operationId)) throw new ArgumentException("Expected a server operation ID.", nameof(operationId));
-        return ReserveSideJob(session, route, kind, model, review, knownSecrets, expectedWorkspace, operationId);
+        return ReserveSideJob(session, route, kind, model, review, knownSecrets, expectedWorkspace, operationId) ?? throw SideLimit();
     }
 
-    private SideJobLease ReserveSideJob(SessionInfo session, SessionRoute? route, SideJobKind kind, string model,
-        SideQuestionSnapshot? review, IEnumerable<string>? knownSecrets, string? expectedWorkspace, string? operation)
+    private static InvalidOperationException SideLimit() =>
+        new("This chat already has the maximum number of active side jobs.");
+
+    internal SideJobLease? TryStartSideExecution(SessionInfo session, SessionRoute? route, SideJobKind kind, string model,
+        SideQuestionSnapshot? review, IEnumerable<string>? knownSecrets, string? expectedWorkspace, string? operation) =>
+        ReserveSideJob(session, route, kind, model, review, knownSecrets, expectedWorkspace, operation, supervised: true);
+
+    private SideJobLease? ReserveSideJob(SessionInfo session, SessionRoute? route, SideJobKind kind, string model,
+        SideQuestionSnapshot? review, IEnumerable<string>? knownSecrets, string? expectedWorkspace, string? operation,
+        bool supervised = false)
     {
         ArgumentNullException.ThrowIfNull(session);
+        if (operation != null && !ValidSideId(operation))
+            throw new ArgumentException("Expected a server operation ID.", nameof(operation));
         if (!Enum.IsDefined(kind)) throw new ArgumentOutOfRangeException(nameof(kind));
         if ((kind == SideJobKind.Review) != (review != null))
             throw new ArgumentException("Only a review requires a conversation snapshot.", nameof(review));
@@ -36,7 +46,7 @@ public sealed partial class SessionStore
         try { return Write(Reserve); }
         catch { pending?.Dispose(); throw; }
 
-        SideJobLease Reserve(SqliteTransaction tx)
+        SideJobLease? Reserve(SqliteTransaction tx)
         {
             var (current, destination) = SideDestination(tx, id, api, expectedWorkspace);
             if (current.Archived || current.CreatedAt != session.CreatedAt || current.Workspace != session.Workspace ||
@@ -47,11 +57,7 @@ public sealed partial class SessionStore
                 throw new InvalidOperationException("Review a fresh snapshot of this conversation.");
 
             RecoverSideJobs(tx, id, api);
-            using var count = Command(tx, """
-                SELECT COUNT(*) FROM side_jobs WHERE session_id=$id AND api=$api AND finished IS NULL
-                """, ("id", id), ("api", api));
-            if ((long)count.ExecuteScalar()! >= (api ? 1 : SideJobLimit))
-                throw new InvalidOperationException("This chat already has the maximum number of active side jobs.");
+            if (!SideExecutionAvailable(tx, id, api)) return null;
             if (api)
             {
                 using var admit = Command(tx, """
@@ -61,11 +67,11 @@ public sealed partial class SessionStore
                     throw new InvalidOperationException("This side request was already admitted.");
             }
 
-            _workerLifetime ??= new Mutex(false, WorkerName(_workerOwner), WorkerOptions);
+            EnsureWorkerLifetime(tx);
             var receipt = new SideJobReceipt(operation ?? Guid.NewGuid().ToString("N"), id, kind,
                 SideJobStatus.Running, label, null, new(0, 0), 0, DateTimeOffset.UtcNow, null);
             var lease = pending = new SideJobLease(this, receipt, api);
-            lease.Activate(new Mutex(false, WorkerName(lease.Ticket), WorkerOptions));
+            lease.Activate(CreateLifetime(tx, lease.Ticket, MarkerKind.Execution));
             using var insert = Command(tx, """
                 INSERT INTO side_jobs(id,session_id,api,kind,status,model,started,owner,ticket)
                 VALUES($job,$id,$api,$kind,0,$model,$now,$owner,$ticket)
@@ -73,6 +79,12 @@ public sealed partial class SessionStore
                 ("model", api ? "" : label), ("now", receipt.StartedAt.UtcTicks), ("owner", _workerOwner),
                 ("ticket", lease.Ticket));
             insert.ExecuteNonQuery();
+            if (supervised)
+            {
+                using var hold = Command(tx, "INSERT INTO side_executions(session_id,api,ticket) VALUES($id,$api,$ticket)",
+                    ("id", id), ("api", api), ("ticket", lease.Ticket));
+                hold.ExecuteNonQuery();
+            }
             return lease;
         }
     }
@@ -156,7 +168,7 @@ public sealed partial class SessionStore
     }
 
     internal bool FinishSideJob(SideJobLease lease, SideJobStatus status, string? summary = null,
-        IEnumerable<string>? knownSecrets = null)
+        IEnumerable<string>? knownSecrets = null, bool retainExecution = false)
     {
         ArgumentNullException.ThrowIfNull(lease);
         if (status is < SideJobStatus.Completed or > SideJobStatus.Incomplete)
@@ -173,10 +185,11 @@ public sealed partial class SessionStore
                 Status = result, Summary = result == SideJobStatus.Completed ? report : null,
                 FinishedAt = new DateTimeOffset(Math.Max(current.StartedAt.UtcTicks, DateTimeOffset.UtcNow.UtcTicks), TimeSpan.Zero)
             };
-        });
+        }, retainExecution: retainExecution);
     }
 
-    private bool ChangeSideJob(SideJobLease lease, Func<SideJobReceipt, SideJobReceipt?> change, TokenUsage? delta = null)
+    private bool ChangeSideJob(SideJobLease lease, Func<SideJobReceipt, SideJobReceipt?> change, TokenUsage? delta = null,
+        bool retainExecution = false)
     {
         ArgumentNullException.ThrowIfNull(lease);
         return lease.Change(this, prior =>
@@ -214,9 +227,13 @@ public sealed partial class SessionStore
                     RecordUsage(tx, id, DateOnly.FromDateTime(DateTime.UtcNow), prior.Model == WithheldModel ? null : prior.Model,
                         delta.InputTokens, delta.OutputTokens, delta.CachedTokens, 1);
                 }
-                if (next.FinishedAt != null) TrimSideJobs(tx, id, lease.Api);
+                if (next.FinishedAt != null)
+                {
+                    if (!retainExecution) DropSideExecution(tx, id, lease.Api, lease.Ticket);
+                    TrimSideJobs(tx, id, lease.Api);
+                }
                 return next;
             });
-        });
+        }, retainExecution);
     }
 }

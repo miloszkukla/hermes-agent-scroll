@@ -4,29 +4,19 @@ namespace Hermes.Storage;
 
 public sealed partial class SessionStore
 {
-    // One random lifetime marker per store that starts children. Holding the handle, without
-    // acquiring the mutex, works across async continuations and ends with Dispose or process exit.
-    // Reopening never transfers ownership. No timeouts can mistake a slow worker for a dead one.
-    private readonly string _workerOwner = Guid.NewGuid().ToString("N");
-    private Mutex? _workerLifetime;
+    private string _workerOwner = Guid.NewGuid().ToString("N");
+    private LifetimeLease? _workerLifetime;
 
-    private static NamedWaitHandleOptions WorkerOptions => new() { CurrentUserOnly = true, CurrentSessionOnly = false };
-    private static string WorkerName(string owner) => $"Hermes.Worker.{owner}";
-
-    private bool WorkerAlive(string owner)
+    private void EnsureWorkerLifetime(SqliteTransaction tx)
     {
-        if (owner == _workerOwner) return _workerLifetime != null;
-        if (!Guid.TryParseExact(owner, "N", out _)) throw new InvalidDataException("Invalid worker owner.");
-        try
+        if (_workerLifetime == null)
+            _workerLifetime = CreateLifetime(tx, _workerOwner, MarkerKind.Owner);
+        else
         {
-            if (!Mutex.TryOpenExisting(WorkerName(owner), WorkerOptions, out var peer)) return false;
-            peer.Dispose();
-            return true;
-        }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
-        {
-            // An uninspectable peer is not evidence that the peer stopped.
-            return true;
+            _workerLifetime.Recheck();
+            using var check = Command(tx, "SELECT 1 FROM lifetime_markers WHERE token=$owner AND kind=$kind AND stamp=$stamp",
+                ("owner", _workerOwner), ("kind", (int)MarkerKind.Owner), ("stamp", _workerLifetime.Stamp));
+            if (check.ExecuteScalar() == null) throw new IOException("The local operation registration changed.");
         }
     }
 
@@ -49,7 +39,7 @@ public sealed partial class SessionStore
             while (rows.Read())
             {
                 string owner = rows.GetString(0);
-                if (!WorkerAlive(owner)) inactive.Add(owner);
+                if (!LifetimeActive(tx, owner, MarkerKind.Owner)) inactive.Add(owner);
             }
         }
         int count = 0;

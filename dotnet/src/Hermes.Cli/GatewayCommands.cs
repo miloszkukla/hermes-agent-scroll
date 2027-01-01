@@ -100,6 +100,7 @@ public sealed partial class CliApplication
         if (_args.Has("skills"))
             throw new ArgumentException("Skills must be selected on the gateway profile.");
         string? text = await InitialQueryAsync(_args.Command == "gateway" ? 2 : 1, token);
+        GuardWriteControl(text);
         var files = await ReadFilesAsync(token);
         if (!Interactive && string.IsNullOrWhiteSpace(text) && files.Count == 0)
             throw new ArgumentException("Provide a gateway prompt with -z or pipe it via stdin.");
@@ -133,6 +134,12 @@ public sealed partial class CliApplication
                 bool pasted = _editor?.LiteralInput == true;
                 if (text == null || !pasted && text.Trim() is "/quit" or "/exit")
                     break;
+                if (IsWriteControl(text))
+                {
+                    diagnostics.WriteLine(WriteControlRefusal);
+                    text = null;
+                    continue;
+                }
                 bool literal = pasted || QueueCommand.IsCommand(text);
                 if (literal && !pasted)
                 {

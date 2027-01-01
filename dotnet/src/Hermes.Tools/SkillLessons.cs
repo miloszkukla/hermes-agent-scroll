@@ -8,6 +8,7 @@ namespace Hermes.Tools;
 internal sealed class SkillLessonSource(SkillInfo info, byte[] bytes)
 {
     internal SkillInfo Info { get; } = info;
+    internal string? Identity { get; init; }
     internal string Text { get; } = FileAccessPolicy.Decode(bytes);
     internal DateTime LastWriteUtc { get; } = File.GetLastWriteTimeUtc(info.Path);
     internal ReadOnlyMemory<byte> Bytes { get; } = bytes;
@@ -20,12 +21,18 @@ public sealed partial class SkillCatalog
         var info = Find(name);
         var scope = info.IsBundled ? Package : _profile;
         FileAccessPolicy.RejectLinkedAncestors(scope.Root);
-        return new SkillLessonSource(info, scope.ReadBytes(info.Path, MaxFileBytes));
+        if (info.IsBundled) return new SkillLessonSource(info, scope.ReadBytes(info.Path, MaxFileBytes));
+        var path = _profile.Relative(info.Path);
+        var identity = LibraryIdentity.Capture(_profile, [path]);
+        var bytes = ReadProposalFile(info.Path);
+        if (bytes == null || identity != LibraryIdentity.Capture(_profile, [path]))
+            throw new IOException("The skill changed while it was being read.");
+        return new SkillLessonSource(info, bytes) { Identity = identity };
     }
 
     // Only the main guide can receive a new paragraph. Never rewrite its original bytes or visit supporting files.
     internal async Task<ToolResult> AppendLessonAsync(SkillLessonSource source, string lesson,
-        ApprovalHandler approve, CancellationToken token)
+        ApprovalHandler approve, CancellationToken token, ILibraryInbox? inbox = null)
     {
         var info = source.Info;
         var original = source.Text;
@@ -38,7 +45,8 @@ public sealed partial class SkillCatalog
             FileAccessPolicy.RejectLinkedAncestors(_profile.Root);
             var active = Find(info.Name);
             return !active.IsBundled && active.Path == info.Path &&
-                source.Bytes.Span.SequenceEqual(_profile.ReadBytes(active.Path, MaxFileBytes));
+                source.Identity == LibraryIdentity.Capture(_profile, [_profile.Relative(info.Path)]) &&
+                source.Bytes.Span.SequenceEqual(ReadProposalFile(active.Path));
         }
 
         try
@@ -53,6 +61,13 @@ public sealed partial class SkillCatalog
                 SecretRedactor.Redact(updated) != updated || !Current())
                 return ToolJson.Error("The reviewed guide is unavailable or changed.");
             ValidateSkill(updated, info.Path, info.Category);
+            if (inbox?.Enabled("skills") == true)
+            {
+                var file = new LibraryFile(_profile.Relative(info.Path), source.Bytes.ToArray(),
+                    [.. source.Bytes.Span, .. Encoding.UTF8.GetBytes(suffix)]);
+                return StageProposal(inbox, new("skills", info.Name, info.Category, "lesson", [file],
+                    Identity: source.Identity), token);
+            }
             var diff = TextPatch.Diff(_profile.Relative(info.Path), original, updated);
             await ToolJson.ConfirmAsync(approve, new("skill_manage", $"Append a lesson to skill {info.Name}", diff), token)
                 .ConfigureAwait(false);

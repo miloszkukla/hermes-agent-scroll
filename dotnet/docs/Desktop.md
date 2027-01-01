@@ -58,7 +58,7 @@ Check the model, endpoint, access and exact task or review evidence before appro
 
 ![One background result alongside the finished reply and queued follow-up](images/background-result.png)
 
-Open **Background tasks** with `/bg` or `/bg --list`. Choose **View result**, **Copy result** or **Stop task**. A foreground **Stop** leaves independent tasks alone. Switch chats as needed. To stop a private task, return to its original chat in the same window. Finish or stop private tasks before switching agents or connections. Closing the app stops private work. An interrupted task never restarts by itself.
+Open **Background tasks** with `/bg` or `/bg --list`. Choose **View result**, **Copy result** or **Stop task**. A foreground **Stop** leaves independent tasks alone. Switch chats as needed. To stop a private task, open its original chat in any local client using the same profile. Finish or stop private tasks before switching agents or connections. Closing the app stops private work. An interrupted task never restarts by itself.
 
 An original Hermes gateway may run commands, edit files, save another chat and show the result to other viewers. **Stop waiting** leaves that owner in control. A native owner requires `--allow-background` and an approved workspace. Its answer goes only to the requesting connection. Connected lists are temporary. See [private and gateway controls](TerminalBackground.md) for mode differences.
 
@@ -148,6 +148,19 @@ Use `/resume` to browse active chats or `/resume search startup` to narrow the r
 
 A connected chat uses the current gateway’s list and permissions. An original Hermes gateway may reopen an existing conversation when given a name. The desktop asks before using this operation. A native owner supports exclusive named creation. No prompt is sent by selecting a chat.
 
+## Review memory and skill proposals
+
+Choose **Memory → Proposals** or **Skills → Proposals**. You can also use **Ctrl+K → Review memory proposals** or **Review skill proposals**. The first view shows when and where each suggestion was made. Open **Review** to see its text.
+
+1. Choose **Review later** for memory or skills and confirm. These are separate settings for the current agent. By default you receive live approval requests.
+2. Ask the agent to remember something or use `/learn` on a completed chat. Staged suggestions are private. They do not update a file or become part of the library until you apply them.
+3. Use `/memory pending` or `/skills pending`. Open a row to compare each file’s original contents with its proposed replacement. Check any additional pages. A skill archive moves the entire listed folder to the profile trash.
+4. Choose **Apply change**, **Reject** or **Cancel**. Cancel leaves the proposal waiting. A conflicting file change requires a fresh proposal. If publishing was interrupted, check the files before dismissing the record. Dismissal leaves any completed edits in place.
+
+![Reviewing a proposed change to agent notes](images/memory-proposal.png)
+
+Switching back to live approval leaves pending suggestions available for review. Your direct edits in **Memory** and **Skills** still save normally. Ask mode and the matching toolset are required to apply agent edits. See [terminal commands](TerminalWrites.md), [storage and recovery](WriteInboxStorage.md) and [skill restrictions](SkillProposals.md).
+
 ## Save a transcript
 
 Enter `/save` to choose a format and a new filename. Use `/save html "release notes.html" redact` for an offline HTML file or `/save md` for a Markdown file in the profile's `sessions/saved` folder. A relative filename uses the selected local project. Existing files are protected.
@@ -224,6 +237,7 @@ Use **Agents** to create or switch profiles or [import a profile](Migration.md).
 | `/projects` | Group related folders, choose a working folder or browse the [project library](Projects.md). **Use as default** changes where later chats start. |
 | `/soul` and `/memory` | Edit the agent identity for new chats or review saved notes. |
 | `/skills` and `/hub` | Browse, create or transfer skills. Search the [official catalog](SkillHub.md) offline and approve an exact package preview before installation. |
+| `/memory pending`, `/skills pending` | [Compare proposed edits](#review-memory-and-skill-proposals) and decide each one. |
 | `/learn` | Review suggestions for [memory and skills](Learning.md). Model calls and writes need separate decisions. |
 | `/journey` | Explore your [Star Map](Starmap.md) of skill activity. Choose whether to show memory notes. |
 | `/backup` and `/restore` | Preview an [unencrypted local archive](Backup.md) or restore it as a new profile. Saved gateway drafts are excluded. |

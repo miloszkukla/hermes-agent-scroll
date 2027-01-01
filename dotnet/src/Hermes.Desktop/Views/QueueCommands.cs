@@ -15,6 +15,8 @@ public sealed partial class MainWindow
         try
         {
             var command = QueueCommand.Parse(draft);
+            if (command.Action is QueueAction.Add or QueueAction.Edit or QueueAction.Steer)
+                CheckQueuedWriteControl(command.Text);
             chat.Warning = null;
             if (command.Action == QueueAction.Stop)
             {

@@ -56,7 +56,7 @@ In a private chat, `/bg` starts a separate task and `/review` uses an approved s
 
 Each private chat can have two active jobs across all local windows and terminals. The chat keeps the latest 50 finished receipts. A receipt shows the job ID, kind, status, model, timing, reported tokens and request count. A successful job may also retain a redacted finding of up to 32 KiB of UTF-8 text. Hermes masks known credentials and paths, with a narrow exception for simple relative source references such as `src/Foo.cs:42`. Findings can still contain sensitive project information. Keep the profile directory private.
 
-You can inspect a job from another window. Only the original owner can stop an individual job or report completion. A stop request withholds a late answer. Archiving the chat from any window stops its active jobs, even if you immediately restore the chat. When an owner exits unexpectedly, the next lookup marks its unfinished work interrupted and leaves other owners' jobs running. Opening the chat never repeats a job. Check the last result before starting another request.
+From any local client using the same profile, you can inspect a private job or request a stop by its exact chat and task IDs. The original owner handles cancellation and reports completion. An active provider keeps its slot until it exits, even if it ignores the stop request. A stop request withholds a late answer. Archiving the chat from any window stops its active jobs, even if you immediately restore the chat. When the original marker confirms an owner has exited, the next lookup marks its unfinished work interrupted and leaves other owners' jobs running. See [recovering interrupted operations](OperationRecovery.md) for missing markers and version-one upgrades. Opening the chat never repeats a job. Check the last result before starting another request.
 
 Reported usage is added to the parent chat and its [usage history](Usage.md) even when a job is later cancelled or its receipt expires. A provider may have processed a request before the app received usage. An unsafe model label is withheld and its tokens remain unpriced.
 
@@ -87,6 +87,18 @@ The .NET method `SessionStore.Observe(id)` reads the current chat details and vi
 Use the cursor with the same profile and conversation. A missing chat returns `null`. If a positive cursor is no longer visible in this chat, `Reset` is true and the result replaces the whole view. Compaction leaves the original visible messages in place. Hidden summaries cannot become cursors. A branch starts a separate history.
 
 Clients should also compare their previous message count plus the received rows with `Session.MessageCount`. A mismatch calls for a fresh read from zero. The cursor identifies a single row. In-place edits by external database writers are unsupported.
+
+## Saving a private transcript
+
+Use `/save md`, `/save json` or `/save html` in a private local chat. You can add a new filename and a final `redact` option, for example `/save html "release notes.html" redact`. Review the destination and file contents before you approve. A changed conversation requires a fresh preview. Without a filename, the file goes under `sessions/saved` in this profile. Profile backups exclude that directory.
+
+All three formats include committed user and assistant text, including messages retained through compaction. The JSON is a transcript for sharing. Tool arguments and results, embedded media, expanded file contents, internal prompts, separate reasoning fields, drafts and pending messages stay out of the file.
+
+An imported assistant reply can contain private text between tags such as `<think>` and `</think>`. Saving removes recognized thinking blocks before preview, even without `redact`. Tag names are case-insensitive and opening tags may have attributes. Supported names include `think`, `thinking`, `reasoning`, `thought`, `reasoning_scratchpad`, `mm:think`, `思考`, `反思`, `推理` and `推敲`.
+
+An unclosed opening tag hides the rest of that assistant reply, even in the middle of a sentence. Literal user text, quoted examples, inline code and fenced code remain visible. Saving leaves the original stored messages unchanged.
+
+Configured credentials are masked. The optional scan catches additional credential patterns. Check the preview for confidential text, especially unmarked reasoning or private details repeated in an answer.
 
 ## Importing Python Hermes history
 

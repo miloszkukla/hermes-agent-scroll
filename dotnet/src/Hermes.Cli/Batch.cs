@@ -51,6 +51,7 @@ public sealed partial class CliApplication
             try
             {
                 (id, string prompt) = ParseBatchItem(line);
+                GuardWriteControl(prompt);
                 ArgumentException.ThrowIfNullOrWhiteSpace(prompt);
                 _host.Pause.EnsureRunning();
                 session = _host.CreateChat(workspace: workspace).Id;

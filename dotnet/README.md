@@ -64,6 +64,8 @@ dotnet run --file scripts/Publish.cs -- linux-x64 artifacts
 
 ## Profiles and privacy
 
+**Upgrading an existing native profile** — close all older desktop, terminal and service instances first. The session database now tracks active operations across runtime directories. See [operation recovery](docs/OperationRecovery.md) for older jobs and edits that require a decision after an interrupted upgrade.
+
 The default root is `HermesDotNet` inside the operating system’s local application data directory. Each agent has its own `profiles/<name>` directory. Pass `--home ROOT --profile NAME` to the CLI or desktop to use a chosen location. The native store is separate from the Python app’s home. Use [migration](docs/Migration.md) to copy supported data into a fresh profile.
 
 Chat history, file attachments, memory, routines, cached images and saved drafts can contain sensitive content. The local profile is unencrypted. Keep it private and outside repositories. Model calls can transmit conversation context, selected project instructions, uploaded assets and tool results to the configured endpoint. Hosted calls can incur charges. The desktop runs enabled routines while open. Messaging, API serving and inbound webhooks require explicit setup.

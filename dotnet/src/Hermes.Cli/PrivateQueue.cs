@@ -38,6 +38,7 @@ public sealed partial class CliApplication
     {
         if (!CanReviewLocalInput || !LocalTerminal || !active && _editor?.RestoredSteering == true)
             throw new InvalidOperationException("Use queue controls in an interactive private local chat.");
+        GuardWriteControl(command.Text);
         if (command.Action == QueueAction.Steer || !active && command.Action == QueueAction.Stop)
             throw new InvalidOperationException("There is no active turn in this terminal. Nothing was sent.");
         if (command.Action == QueueAction.Stop)

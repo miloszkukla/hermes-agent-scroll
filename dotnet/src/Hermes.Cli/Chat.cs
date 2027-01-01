@@ -156,6 +156,7 @@ public sealed partial class CliApplication
     private async Task<int> ChatAsync(CancellationToken token)
     {
         string? question = await InitialQueryAsync(1, token);
+        GuardWriteControl(question);
         using var questions = new TerminalSideQuestions(diagnostics, token);
         UseEditor(questions: questions);
         var chat = new Conversation(questions) { Model = _args.Get("model") };
@@ -221,6 +222,7 @@ public sealed partial class CliApplication
                     chat.Rewind = null;
                 }
                 bool controls = typed && _editor?.LiteralInput != true;
+                if (!controls) GuardWriteControl(question);
                 if (controls && question == "/draft" && chat.Held is { } held)
                 {
                     await SubmitHeldAsync(chat, held, token);
@@ -280,6 +282,11 @@ public sealed partial class CliApplication
 
         if (IsSessionCommand(action) && (!CanReviewLocalInput || !LocalTerminal || _editor?.RestoredSteering == true))
             throw new InvalidOperationException("Select private chats in an interactive terminal.");
+        if (WriteCommand.Parse(action, argument) is { } write)
+        {
+            await ReviewWritesAsync(write, token);
+            return true;
+        }
 
         switch (action)
         {
@@ -471,6 +478,7 @@ public sealed partial class CliApplication
                 break;
             case "/skills":
                 ShowSkills();
+                if (argument.Length == 0) WriteHint("skills");
                 break;
             case "/skill":
                 if (argument.Length == 0)
@@ -486,6 +494,7 @@ public sealed partial class CliApplication
                 break;
             case "/memory":
                 ShowMemory(argument.Length == 0 ? "memory" : argument);
+                if (argument.Length == 0) WriteHint("memory");
                 break;
             case "/journey":
                 if (argument is not ("" or "--include-memory"))
@@ -538,6 +547,8 @@ public sealed partial class CliApplication
         /projects   /project ID [DIR]    /workspace [DIR]
         /export [FILE]   /model [ID|pick]   /models   /status
         /settings   /skills   /skill NAME   /tools   /memory [user]   /cron
+        /memory or /skills followed by pending, approval [on|off|status], diff ID, approve ID or reject ID.
+        Use approve all or reject all for individual reviews. Decline to stop the list.
         /journey [--include-memory]   /inbox [RUN_ID]
         /attach PATH   /detach   /checkpoints   /rollback [ID]   /learn [FOCUS]   /help   /quit
         /diff [working|staged|all|session] [--stat] [PATH]

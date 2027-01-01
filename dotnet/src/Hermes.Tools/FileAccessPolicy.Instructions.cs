@@ -30,7 +30,16 @@ internal sealed partial class FileAccessPolicy
         }
     }
 
-    internal static byte[] ReadInstructions(string path, SafeFileHandle pin, FileStamp expected)
+    internal static byte[] ReadInstructions(string path, SafeFileHandle pin, FileStamp expected) =>
+        ReadPinned(path, pin, expected, AgentsFile.MaxBytes,
+            "AGENTS.md must fit in 64 KiB for complete review.", "AGENTS.md changed while it was being read.");
+
+    internal static byte[] ReadPinned(string path, SafeFileHandle pin, FileStamp expected, int maxBytes) =>
+        ReadPinned(path, pin, expected, maxBytes,
+            "The library file exceeds the review limit.", "The library file changed while it was being read.");
+
+    private static byte[] ReadPinned(string path, SafeFileHandle pin, FileStamp expected, int maxBytes,
+        string oversized, string changed)
     {
         // Keep only a metadata handle open across ReplaceFile on Windows. Hold the Unix
         // descriptor across review and always read from offset zero, independent of its cursor.
@@ -39,14 +48,14 @@ internal sealed partial class FileAccessPolicy
         var handle = reader ?? pin;
         CheckPlanHandle(handle, expected);
         long length = RandomAccess.GetLength(handle);
-        if (length is < 0 or > AgentsFile.MaxBytes)
-            throw new InvalidDataException("AGENTS.md must fit in 64 KiB for complete review.");
+        if (length < 0 || length > maxBytes)
+            throw new InvalidDataException(oversized);
         var bytes = new byte[checked((int)length)];
         long count = OperatingSystem.IsWindows()
             ? RandomAccess.Read(handle, bytes, 0)
             : ReadAt(handle, bytes, (nuint)length, 0);
         if (count != length || RandomAccess.GetLength(handle) != length || Stamp(path) != expected)
-            throw new IOException("AGENTS.md changed while it was being read.");
+            throw new IOException(changed);
         return bytes;
     }
 

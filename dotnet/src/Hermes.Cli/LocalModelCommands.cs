@@ -138,6 +138,11 @@ public sealed partial class CliApplication
             if (!local.IsRunning || local.Completion.IsCompleted) break;
             if (line == null) return 0;
             if (string.IsNullOrWhiteSpace(line)) continue;
+            if (IsWriteControl(line))
+            {
+                diagnostics.WriteLine(WriteControlRefusal);
+                continue;
+            }
             bool controls = _editor?.LiteralInput != true;
             if (controls && line.Trim().Equals("/draft", StringComparison.OrdinalIgnoreCase) && held != null)
                 line = held;

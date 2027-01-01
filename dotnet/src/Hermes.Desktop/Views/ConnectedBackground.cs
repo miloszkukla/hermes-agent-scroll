@@ -116,8 +116,8 @@ public sealed partial class MainWindow
         if (chat != _current || _closing || chat.Removed || chat.Id is not { } id) return;
         if (!chat.Remote)
         {
-            if (!_ownedJobs.Contains((id, jobId)) || !_host.TryStopSideJob(id, jobId))
-                throw new InvalidOperationException("This task has ended or belongs to another client. Review /bg for its status.");
+            if (!_host.TryStopSideJob(id, jobId))
+                throw new InvalidOperationException("This task has stopped or is no longer available. Review /bg for its status.");
             return;
         }
         var job = _ownerJobs.FirstOrDefault(item => item.Chat == chat && item.Id == jobId);

@@ -125,7 +125,10 @@ internal sealed class TerminalEditor(TextWriter terminal, IReadOnlyList<string> 
                     Draw(previous, new Frame([""], 0, 0), true);
                     previous = null;
                     if (purpose is not ("you" or "edit") || !buffer.Paste(paste))
+                    {
+                        if (purpose == "ask") buffer.Load("");
                         terminal.WriteLine("Paste ignored. Use ordinary text in the message editor only.");
+                    }
                     else
                     {
                         if (purpose == "you") LiteralInput = true;
@@ -197,7 +200,7 @@ internal sealed class TerminalEditor(TextWriter terminal, IReadOnlyList<string> 
         while (length < text.Length && !char.IsWhiteSpace(text[length])) length++;
         string command = text[..length].ToString().ToLowerInvariant();
         return command is "/btw" or "/plan" or "/init" or "/prompt" or "/compose" or "/save" ||
-            BackgroundCommand.IsCommand(command) || CliApplication.IsSessionCommand(command);
+            BackgroundCommand.IsCommand(command) || CliApplication.IsSessionCommand(command) || CliApplication.IsWriteControl(line);
     }
 
     private void Draw(Frame? previous, Frame current, bool submit)

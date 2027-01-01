@@ -4,19 +4,19 @@ The source target was [Hermes Agent on main at 3adeaf6](https://github.com/milos
 
 ## Release results
 
-The clean Linux x64 build used .NET SDK 11.0.101, runtime 11.0.1 and Avalonia 12.1.6. Restore and compilation ran with warnings treated as errors. All **6,033 tests** passed in **28 test projects**, including both optional gateway checks. There were no skipped tests or build warnings. Counts come from the individual Release TRX reports. Each data-driven case counts as one test.
+The clean Linux x64 build used .NET SDK 11.0.101, runtime 11.0.1 and Avalonia 12.1.6. Restore and compilation ran with warnings treated as errors. All **6,381 tests** passed in **28 test projects**, including both optional gateway checks. There were no skipped tests or build warnings. Counts come from the individual Release TRX reports. Each data-driven case counts as one test.
 
 | Test area | Passed | Test area | Passed | Test area | Passed |
 | --- | ---: | --- | ---: | --- | ---: |
 | A2A | 54 | History | 94 | Server | 210 |
-| Application | 1025 | Images | 67 | SessionServer | 154 |
-| Audio | 19 | Learning | 112 | SkillHub | 65 |
-| Backup | 65 | LocalModels | 139 | Speech | 77 |
+| Application | 1109 | Images | 67 | SessionServer | 154 |
+| Audio | 19 | Learning | 119 | SkillHub | 65 |
+| Backup | 68 | LocalModels | 139 | Speech | 77 |
 | Board | 25 | Mcp | 54 | Starmap | 31 |
-| Cli | 566 | Messaging | 355 | Storage | 315 |
-| Code | 55 | Migration | 123 | Tools | 733 |
+| Cli | 610 | Messaging | 355 | Storage | 367 |
+| Code | 55 | Migration | 123 | Tools | 879 |
 | Context | 149 | Portal | 81 | Web | 118 |
-| Desktop | 209 | Routines | 181 |  |  |
+| Desktop | 221 | Routines | 181 |  |  |
 | Gateway | 539 | Runtime | 418 |  |  |
 
 ## Reproduce from source
@@ -87,7 +87,15 @@ XAML_MCP=1 dotnet run --project src/Hermes.Desktop -- --home /path/to/disposable
 - **Transcript review** — A competing writer created the proposed HTML file while the preview was open. The desktop preserved that file. With a new destination the export produced a private `0600` file with the reviewed content and no executable HTML elements. Saving made no additional provider request.
 - **Linked worktrees** — A Linux Git worktree with a relative pointer and separate common directory showed distinct staged, working and untracked paths. Only the selected checkout contributed changes. Replacing the pointer during consent blocked the preview. Neither operation called a model. Git fixtures included detached HEAD, packed refs and SHA-256 repositories.
 
+- **Imported conversations** — Six real imports reproduced inline assistant thinking in Markdown, JSON and HTML export previews with and without optional redaction. The corrected previews omitted recognized private blocks. Literal examples, user text and stored originals remained intact. The checks include malformed and unfinished tags.
+- **Deferred library decisions** — One .NET desktop and a separate CLI shared a fresh Linux profile. The CLI rejected a pending note while the desktop review was still open. The old desktop decision could not publish it. A second reviewed note was written with permissions `0600` and no extra model call. PTY checks included pasted approvals, Ctrl+C and `--yes`.
+- **Private library durability** — A Linux child process retained a publication ticket through store disposal and source chat deletion. Killing it left the original bytes available for inspection as an interrupted change. Another client could not rerun it. Database snapshots excluded pending contents and decision authority.
+
 - **Oversized peer requests** — Ten consecutive test runs checked chunked and fixed-length JSON at the 65,536-byte A2A boundary and one byte over it. A 66,000-character streaming upload also returned HTTP 413 in all ten runs. No oversized input reached a provider.
+
+- **Client lifetimes** — The same Linux harness reproduced premature interruption on the older build with separate `XDG_RUNTIME_DIR` values. The corrected build passed five consecutive orderly-shutdown and crash pairs. A second process could stop work while two uncooperative providers retained their slots. Recovery after exit required no replay. [Reproduce the check](ClientLifetimes.md).
+
+- **Desktop and terminal** — A Linux desktop started `/bg measure startup` against a held local fixture. A separate CLI with a different Linux runtime directory stopped the exact job. The desktop displayed Cancelled. The resulting row had no summary and no retained execution slot. Legacy CLI tests confirmed that status omits transcript data, redirected input cannot approve interruption and existing conversation text survives an approved interruption.
 
 ## Package checks and limits
 

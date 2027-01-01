@@ -32,7 +32,7 @@ public sealed record SearchHit(SessionInfo Session, long? Sequence, string Snipp
 public sealed partial class SessionStore : IDisposable
 {
     private const int ApplicationId = 0x484D5331;
-    private const int SchemaVersion = 1;
+    private const int SchemaVersion = 2;
     private readonly Lock _gate = new();
     private readonly SqliteConnection _db;
     private readonly string? _databasePath;
@@ -113,12 +113,13 @@ public sealed partial class SessionStore : IDisposable
             int id = row.GetInt32(0);
             int version = row.GetInt32(1);
             bool empty = id == 0 && version == 0 && !row.GetBoolean(2);
-            if (!empty && (id != ApplicationId || version != SchemaVersion))
+            if (!empty && (id != ApplicationId || version is < 1 or > SchemaVersion))
                 throw new InvalidDataException("This is not a supported native Hermes database. Use import to copy a Python state.db.");
         }
 
         check.CommandText = "PRAGMA journal_mode=WAL; PRAGMA synchronous=FULL;";
         check.ExecuteNonQuery();
+        _db.CreateFunction("hermes_lifetime_v2", () => SchemaVersion, isDeterministic: true);
         _db.CreateCollation("chat_title", (a, b) => StringComparer.OrdinalIgnoreCase.Compare(a?.Normalize(), b?.Normalize()));
         _db.CreateFunction("contains_literal", (string value, string query) =>
             value.Contains(query, StringComparison.OrdinalIgnoreCase), isDeterministic: true);
@@ -126,6 +127,20 @@ public sealed partial class SessionStore : IDisposable
             ProjectContains(folder, WorkspacePath(workspace)), isDeterministic: true);
         Write(tx =>
         {
+            bool upgrade;
+            using (var current = Command(tx, """
+                SELECT user_version, EXISTS(SELECT 1 FROM sqlite_schema WHERE name IN ('lifetime_markers','legacy_lifetimes'))
+                FROM pragma_user_version
+                """))
+            using (var row = current.ExecuteReader())
+            {
+                row.Read();
+                if (row.GetInt64(0) is < 0 or > SchemaVersion)
+                    throw new InvalidDataException("The conversation database changed during initialization.");
+                // A v1 initializer can have read the old header before our upgrade and
+                // waited for the writer lock. Never reclassify v2 work as legacy.
+                upgrade = row.GetInt64(0) == 1 && !row.GetBoolean(1);
+            }
             using var schema = Command(tx, $"""
                 PRAGMA application_id={ApplicationId};
                 PRAGMA user_version={SchemaVersion};
@@ -213,7 +228,10 @@ public sealed partial class SessionStore : IDisposable
             WorkerSchema(tx);
             SideJobSchema(tx);
             TitleSchema(tx);
+            LibrarySchema(tx);
+            LifetimeSchema(tx, upgrade);
         });
+        CollectLifetimes(scan: true);
     }
 
     private static readonly string SessionColumns = SessionColumnsFor("");
@@ -392,11 +410,21 @@ public sealed partial class SessionStore : IDisposable
         {
             ObjectDisposedException.ThrowIf(_disposed, this);
             CheckIdentity();
-            using var tx = _db.BeginTransaction(deferred);
-            T value = operation(tx);
-            CheckIdentity();
-            tx.Commit();
-            return value;
+            bool committed = false;
+            try
+            {
+                using var tx = _db.BeginTransaction(deferred);
+                T value = operation(tx);
+                CheckIdentity();
+                _markers?.Recheck();
+                tx.Commit();
+                committed = true;
+                return value;
+            }
+            finally
+            {
+                if (_markers != null) CloseMarkers(committed, deferred);
+            }
         }
     }
 
@@ -423,8 +451,8 @@ public sealed partial class SessionStore : IDisposable
         {
             if (_disposed)
                 return;
-            _disposed = true;
             _workerLifetime?.Dispose();
+            _disposed = true;
             Replaced();
             _db.Dispose();
         }

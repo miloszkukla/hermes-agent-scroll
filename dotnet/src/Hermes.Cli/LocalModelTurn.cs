@@ -15,6 +15,7 @@ public sealed partial class CliApplication
         try
         {
             var command = QueueCommand.Parse(line);
+            GuardWriteControl(command.Text);
             switch (command.Action)
             {
                 case QueueAction.Add when !active && !held:
@@ -77,6 +78,11 @@ public sealed partial class CliApplication
                     var line = await editor.ReadAsync(token, "local", "/");
                     if (string.IsNullOrWhiteSpace(line)) continue;
                     string command = SplitCommand(line).Command;
+                    if (IsWriteControl(line))
+                    {
+                        diagnostics.WriteLine(WriteControlRefusal);
+                        continue;
+                    }
                     if (BackgroundCommand.IsCommand(command))
                     {
                         diagnostics.WriteLine(LocalBackgroundUnavailable);

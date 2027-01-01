@@ -19,14 +19,14 @@ internal sealed class SideJobLease(SessionStore owner, SideJobReceipt initial, b
 {
     private readonly Lock _gate = new();
     private SideJobReceipt _receipt = initial;
-    private Mutex? _lifetime;
+    private LifetimeLease? _lifetime;
 
     internal string Id => Receipt.Id;
     internal SideJobReceipt Receipt => Volatile.Read(ref _receipt);
     internal bool Api { get; } = api;
     internal string Ticket { get; } = Guid.NewGuid().ToString("N");
 
-    internal void Activate(Mutex lifetime) => _lifetime = lifetime;
+    internal void Activate(LifetimeLease lifetime) => _lifetime = lifetime;
 
     internal bool Check(SessionStore source, Func<SideJobReceipt, bool> read)
     {
@@ -43,14 +43,14 @@ internal sealed class SideJobLease(SessionStore owner, SideJobReceipt initial, b
         }
     }
 
-    internal bool Change(SessionStore source, Func<SideJobReceipt, SideJobReceipt?> commit)
+    internal bool Change(SessionStore source, Func<SideJobReceipt, SideJobReceipt?> commit, bool retainExecution = false)
     {
         if (!ReferenceEquals(owner, source)) return false;
         lock (_gate)
         {
             if (_lifetime == null || _receipt.FinishedAt != null || commit(_receipt) is not { } next) return false;
             Volatile.Write(ref _receipt, next);
-            if (next.FinishedAt != null) Dispose();
+            if (next.FinishedAt != null && !retainExecution) Dispose();
             return true;
         }
     }
@@ -93,6 +93,12 @@ public sealed partial class SessionStore
                 CHECK(summary IS NULL OR (api=0 AND status=2))
             ) STRICT;
             CREATE INDEX IF NOT EXISTS side_job_parent ON side_jobs(session_id,api,finished DESC,seq DESC);
+            CREATE TABLE IF NOT EXISTS side_executions (
+                session_id TEXT NOT NULL REFERENCES sessions(id) ON DELETE CASCADE,
+                api INTEGER NOT NULL CHECK(api IN (0,1)),
+                ticket TEXT NOT NULL CHECK(length(ticket)=32),
+                PRIMARY KEY(session_id,api,ticket)
+            ) STRICT, WITHOUT ROWID;
             CREATE TRIGGER IF NOT EXISTS stop_archived_side_jobs AFTER UPDATE OF archived ON sessions
                 WHEN new.archived=1 BEGIN
                 UPDATE side_jobs SET status=1 WHERE session_id=new.id AND status=0;
@@ -124,7 +130,7 @@ public sealed partial class SessionStore
     {
         // Ordinary polling is read-only. Recheck a lost owner under the writer lock so a
         // different task finishing at the same time cannot be overwritten by recovery.
-        return Read(tx => Select(tx, false)) ?? Write(tx => Select(tx, true))!;
+        return ReadLifetimes(tx => Select(tx, false)) ?? Write(tx => Select(tx, true))!;
 
         IReadOnlyList<SideJobReceipt>? Select(SqliteTransaction tx, bool repair)
         {
@@ -139,7 +145,7 @@ public sealed partial class SessionStore
             var items = new List<SideJobReceipt>();
             while (row.Read())
             {
-                if (!repair && row.IsDBNull(10) && !SideJobAlive(row.GetString(11), row.GetString(12))) return null;
+                if (!repair && row.IsDBNull(10) && !SideJobAlive(tx, row.GetString(11), row.GetString(12))) return null;
                 items.Add(new(row.GetString(0), id, (SideJobKind)row.GetInt32(1), (SideJobStatus)row.GetInt32(2),
                     row.GetString(3), Text(row, 4), new(row.GetInt64(5), row.GetInt64(6), row.GetInt64(7)),
                     row.GetInt64(8), Utc(row.GetInt64(9)), row.IsDBNull(10) ? null : Utc(row.GetInt64(10))));
@@ -150,7 +156,13 @@ public sealed partial class SessionStore
 
     // The host may have abandoned one task after a failed final write while a sibling is
     // still generating. Only loss of the store lifetime interrupts all that store's jobs.
-    private bool SideJobAlive(string owner, string ticket) => WorkerAlive(owner) && WorkerAlive(ticket);
+    private bool SideJobAlive(SqliteTransaction tx, string owner, string ticket)
+    {
+        // Check both even if a process died so settlement can collect both original files.
+        bool attached = LifetimeActive(tx, owner, MarkerKind.Owner);
+        bool executing = LifetimeActive(tx, ticket, MarkerKind.Execution);
+        return attached && executing;
+    }
 
     private void RecoverSideJobs(SqliteTransaction tx, string id, bool api)
     {
@@ -160,7 +172,7 @@ public sealed partial class SessionStore
         var dead = new List<(string Owner, string Ticket)>();
         using (var row = probe.ExecuteReader())
             while (row.Read())
-                if (!SideJobAlive(row.GetString(0), row.GetString(1))) dead.Add((row.GetString(0), row.GetString(1)));
+                if (!SideJobAlive(tx, row.GetString(0), row.GetString(1))) dead.Add((row.GetString(0), row.GetString(1)));
         foreach (var (owner, ticket) in dead)
         {
             using var recover = Command(tx, """

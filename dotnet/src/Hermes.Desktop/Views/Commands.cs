@@ -93,6 +93,8 @@ public sealed partial class MainWindow
         ("Browse Skills Hub", () => SkillHubAsync()),
         ("Star Map", JourneyAsync),
         ("Memory", MemoryAsync),
+        ("Review memory proposals", () => OpenWriteInboxAsync("memory")),
+        ("Review skill proposals", () => OpenWriteInboxAsync("skills")),
         ("Edit agent identity", () => IdentityAsync(this)),
         ("Learn from this chat", () => LearnAsync(null)),
         ("File checkpoints", () => CheckpointsAsync(false)),
@@ -354,6 +356,7 @@ public sealed partial class MainWindow
         /prompt [TEXT] or /compose [TEXT]  ·  edit or send a multiline prompt
         /save [md | html | json] [FILENAME] [redact]  ·  review a transcript
         /skills  /hub [query]  /memory  /cron  /inbox  /kanban  /messaging  /settings
+        /memory or /skills with pending, approval on|off, diff ID, approve ID or reject ID
         /learn [focus]  /journey  /soul  /checkpoints  /file-history  /rollback [ID]  /activity
         /context  /compress [--preview] [--keep N | focus]  /insights [days]  /usage  /api  /webhooks
         /retry  /undo [N]  /rewind [N | fork N]  /split  /personality

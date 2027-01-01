@@ -94,6 +94,7 @@ For a private `chat` session with a selected workspace, type `Review @file:READM
 | `/checkpoints`, `/rollback [ID]` | Inspect in-memory file snapshots or ask to restore the most recent or selected edit. |
 | `/file-history [PATH]`, `/checkpoint-diff ID PATH`, `/save-version ID PATH --as NEW_PATH` | Review a file change locally or request a new copy of its earlier contents. |
 | `/learn [FOCUS]` | Ask the model to review the current conversation and propose reusable lessons. |
+| `/memory pending`, `/skills pending` | [Review proposed library changes](TerminalWrites.md) one at a time. Use `approval on` after either command name to hold future proposals. |
 | `/journey [--include-memory]` | Show this profile's local learning timeline. |
 | `/inbox [RUN_ID]` | Inspect routine results without changing read flags. |
 | `/workspace [DIR]` | Display the workspace or begin a new conversation in another directory. |
@@ -294,6 +295,8 @@ The agent can request execution in an interactive local workspace with Ask mode 
 The allowed timeout is 1–600 seconds. The callback limit is 0–50. Set `maxToolCalls` to zero to disable tool callbacks. Normal tool approvals still apply to callbacks. The defaults are 300 seconds and 50 calls.
 
 ## Sessions and migration
+
+Close older native clients before upgrading a profile. If an earlier installation stopped during a worker, background job or library edit, check the held records with `hermes-dotnet sessions recover-legacy --json`. After every older instance using this profile has exited, run `hermes-dotnet sessions recover-legacy interrupt` in a local terminal and review the counts. The command always asks for approval when there is work to release, even with `--yes`. It marks work interrupted without retrying it. Inspect the affected files before repeating an edit. See [operation recovery](OperationRecovery.md).
 
 Inspect private work from another terminal using the same profile.
 

@@ -10,7 +10,10 @@ using Hermes.Tools;
 
 namespace Hermes.Learning;
 
-public sealed record LearningResult(ReviewSignals Signals, int Suggested, int Applied, int Declined, int Skipped, string Message);
+public sealed record LearningResult(ReviewSignals Signals, int Suggested, int Applied, int Declined, int Skipped, string Message)
+{
+    public int Staged { get; init; }
+}
 
 /// <summary>Reviews a completed interactive turn using a single tool-free provider request.</summary>
 public sealed class LearningReviewer
@@ -33,6 +36,7 @@ public sealed class LearningReviewer
     private readonly int _memoryInterval;
     private readonly int _skillInterval;
     private readonly SessionStore? _store;
+    internal Func<string, string, IReadOnlyList<string>, ILibraryInbox>? CreateInbox { get; init; }
     private readonly ConcurrentDictionary<string, byte> _running = new(StringComparer.Ordinal);
     private readonly ConcurrentDictionary<string, (long Memory, long Skills)> _local = new(StringComparer.Ordinal);
 
@@ -56,7 +60,13 @@ public sealed class LearningReviewer
         cancellationToken.ThrowIfCancellationRequested();
         var signals = new ReviewSignals(0, 0, false, false, false, false, false, []);
         int suggested = 0, applied = 0, declined = 0, skipped = 0;
-        LearningResult Result(string message) => new(signals, suggested, applied, declined, skipped, message);
+        ILibraryInbox? inbox = null;
+        LearningResult Result(string message)
+        {
+            int staged = inbox?.StagedCount ?? 0;
+            if (staged > 0) message += $" Staged {staged} for review. Check /memory pending or /skills pending.";
+            return new(signals, suggested, applied, declined, skipped, message) { Staged = staged };
+        }
 
         if (!_running.TryAdd(sessionId, 0))
             return Result(force ? "This conversation is already being reviewed." : "");
@@ -124,7 +134,8 @@ public sealed class LearningReviewer
             }
 
             // The optional existing-guide target is a local snapshot. Model input never supplies a path or patch.
-            await using var tools = new WorkspaceTools(_profileHome, null, Confirm) { IsTeachingSkill = force };
+            inbox = CreateInbox?.Invoke(sessionId, force ? "learn" : "review", secrets);
+            await using var tools = new WorkspaceTools(_profileHome, null, Confirm) { IsTeachingSkill = force, Inbox = inbox };
             var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
             int notes = 0, guides = 0;
             foreach (var draft in drafts)
@@ -143,10 +154,12 @@ public sealed class LearningReviewer
                 }
 
                 prompted = approved = false;
+                int before = inbox?.StagedCount ?? 0;
                 var result = update
-                    ? await tools.Skills.AppendLessonAsync(request.Guide!, content, Confirm, cancellationToken).ConfigureAwait(false)
+                    ? await tools.Skills.AppendLessonAsync(request.Guide!, content, Confirm, cancellationToken, inbox).ConfigureAwait(false)
                     : await tools.ExecuteAsync(call!, cancellationToken).ConfigureAwait(false);
                 cancellationToken.ThrowIfCancellationRequested();
+                if (inbox?.StagedCount > before) continue;
                 if (prompted && !approved)
                     declined++;
                 else if (approved && !result.IsError)

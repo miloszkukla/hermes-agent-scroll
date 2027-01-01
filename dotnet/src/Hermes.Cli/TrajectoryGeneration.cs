@@ -20,6 +20,7 @@ public sealed partial class CliApplication
             TrajectoryCodec.Field(record, "input") ?? HumanPrompt(record);
         if (string.IsNullOrWhiteSpace(prompt))
             throw new ArgumentException("Expected a text prompt, prompt field or first human message.");
+        GuardWriteControl(prompt);
         var metadata = record["metadata"]?.DeepClone() as JsonObject ?? new JsonObject();
         if (record["id"] is { } id)
             metadata["id"] = id.DeepClone();

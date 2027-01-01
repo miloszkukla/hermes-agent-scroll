@@ -318,6 +318,7 @@ public sealed partial class CliApplication(
         sessions model ID [--model MODEL]       Review or switch this chat's provider and model
         sessions plan ID                        Show the saved task list
         sessions agents ID [tail WORKER]        Inspect stored worker outcomes in a private chat
+        sessions recover-legacy [interrupt]     Review operations left by older clients
         sessions goal ID [pause]                Inspect or pause a foreground goal
         sessions loop ID [pause]                Inspect or pause recurring checks
         sessions recall [QUERY]                 Browse, filter or inspect past conversations

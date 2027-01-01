@@ -90,6 +90,11 @@ public sealed partial class CliApplication
             if (string.IsNullOrWhiteSpace(line))
                 return;
             var (command, argument) = SplitCommand(line);
+            if (IsWriteControl(line))
+            {
+                diagnostics.WriteLine(WriteControlRefusal);
+                return;
+            }
             if (BackgroundCommand.IsCommand(command))
             {
                 await PrivateJobAsync(chat, command, argument, lifetime.Token, active: true);
@@ -129,6 +134,7 @@ public sealed partial class CliApplication
             try
             {
                 var request = QueueCommand.Parse(line);
+                GuardWriteControl(request.Text);
                 if (request.Action != QueueAction.Steer)
                     await PrivateQueueAsync(chat, request, lifetime.Token, active: true);
                 else if (LocalTerminal && steering.TrySubmit(request.Text, out var delivery))

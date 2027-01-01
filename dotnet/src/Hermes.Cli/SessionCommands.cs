@@ -110,6 +110,8 @@ public sealed partial class CliApplication
                 return Search(_args.Join(offset));
             case "recall":
                 return Recall(_args.Join(offset), token);
+            case "recover-legacy":
+                return await RecoverLegacyAsync(offset, token);
             case "import" or "import-hermes":
                 string path = _args.Require(offset, "Supply the session file path.");
                 bool restore = _args.Has("restore-workspace");
