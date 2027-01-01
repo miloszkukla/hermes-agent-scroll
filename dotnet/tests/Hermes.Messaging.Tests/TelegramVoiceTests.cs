@@ -288,6 +288,40 @@ public sealed class TelegramVoiceTests : IDisposable
         Assert.Empty(platform.Replies);
     }
 
+    [Theory]
+    [InlineData("/sethome")]
+    [InlineData("/set-home")]
+    [InlineData("/topic status")]
+    [InlineData("/handoff pull")]
+    [InlineData("@ExampleBot /handoff pull")]
+    [InlineData("/handoff accept a1234567890123456789012345678901")]
+    public async Task Transfer_controls_require_typed_text_without_a_voice_note(string command)
+    {
+        using var ledger = new MessageLedger(Database);
+        using var platform = new TelegramHttp();
+        using var provider = new SpeechHttp { Transcript = command };
+        using var client = new HttpClient(platform);
+        using var speech = new SpeechClient(provider, _ => Secret);
+        var adapter = new TelegramAdapter(Settings(), client, speech);
+        await adapter.IdentifyAsync(Token);
+        Assert.Null(adapter.Parse(Update(caption: command)));
+        Assert.Equal(0, platform.Lookups);
+        int calls = 0;
+        var pump = new MessagePump(ledger, adapter, (_, _) => throw new InvalidOperationException(),
+            (_, _, _) => throw new InvalidOperationException(), transfer: (_, _) =>
+            {
+                calls++;
+                return Task.FromResult<MessagingControlResult?>(null);
+            });
+        var input = adapter.Parse(Update())!;
+        pump.Offer(input);
+        await pump.DrainAsync(Token);
+        Assert.Equal(0, calls);
+        Assert.Equal(1, provider.Calls);
+        Assert.Contains("send your message as text", Assert.Single(platform.Replies).Text("text"));
+        Assert.Null(ledger.GetRoute(input.ScopeId));
+    }
+
     [Fact]
     public async Task Queued_direct_note_keeps_its_route_and_transcribed_commands_cannot_reset_the_chat()
     {

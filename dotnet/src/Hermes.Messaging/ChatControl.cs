@@ -81,6 +81,7 @@ internal static partial class ChatControl
         /resume — list named chats here. Use /resume full for unnamed chats, /resume search WORD or /resume NAME
         /branch [name] or /fork — continue on an independent copy in this chat
         /whoami — check your access and sender identity
+        /topic, /sethome and /handoff — private Telegram controls only
         /mute [on|off|30m|status] or /unmute — silence your ordinary messages here
         /footer [on|off|status] — show the selected model alias and reply time
         /status — check this chat
@@ -96,6 +97,7 @@ internal static partial class ChatControl
     {
         request = null;
         option = "";
+        if (TransferControl.Reserved(message.Text)) return TransferControl.Command;
         if (message.Voice != null)
             return null;
         string text = message.Text.Trim();

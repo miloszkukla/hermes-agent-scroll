@@ -44,6 +44,12 @@ public sealed partial class CliApplication
                 continue;
             }
             var key = await pending;
+            if (IdleKey(key))
+            {
+                await editor.NextKeyAsync(token);
+                diagnostics.WriteLine(IdleCommandHint);
+                continue;
+            }
             bool toggle = key.Key == ConsoleKey.T && key.Modifiers.HasFlag(ConsoleModifiers.Control);
             if (!toggle && key.KeyChar != '/') break; // Leave ordinary typeahead for the next composer.
             await editor.NextKeyAsync(token);
@@ -55,6 +61,7 @@ public sealed partial class CliApplication
                 if (string.IsNullOrWhiteSpace(line)) continue;
                 var (verb, argument) = SplitCommand(line);
                 if (WriteControlReason(line) is { } refusal) diagnostics.WriteLine(refusal);
+                else if (IdleCommand(verb)) diagnostics.WriteLine(IdleCommandHint);
                 else if (verb is "/agents" or "/tasks") await GatewayWorkersSlashAsync(client, id, argument, token);
                 else if (BackgroundCommand.IsCommand(verb) && editor.Questions is { } jobs)
                     await GatewayJobAsync(client, jobs, id, verb, argument, token, active: true);

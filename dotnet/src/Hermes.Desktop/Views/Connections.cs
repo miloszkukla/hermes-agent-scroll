@@ -57,8 +57,10 @@ public sealed partial class MainWindow
             _gateway = null;
             await current.DisposeAsync();
             ResetViews();
+            var displayError = LoadPrivateDisplay();
             if (_host.Settings.LastSession is { } last && _host.Store.Get(last) != null) await OpenAsync(last);
             else await FreshAsync();
+            if (displayError != null) _current.Warning = displayError;
             return;
         }
 
@@ -149,6 +151,7 @@ public sealed partial class MainWindow
         await SaveDraftAsync(_current);
         ResetViews();
         _gateway = client;
+        ApplyDisplay(true, true);
         _requiresTicket = requiresTicket;
         client.Received += ev => Dispatcher.UIThread.Post(() =>
         {
@@ -174,6 +177,7 @@ public sealed partial class MainWindow
 
     private void ResetViews()
     {
+        EndLiveView();
         HideInspector();
         _resumeList = null;
         CollapseSplit();

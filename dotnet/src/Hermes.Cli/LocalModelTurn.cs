@@ -68,6 +68,12 @@ public sealed partial class CliApplication
                 if (ready == readable) { await readable; readable = null; }
                 else if (ready == key)
                 {
+                    if (IdleKey(await key))
+                    {
+                        await editor.NextKeyAsync(token);
+                        diagnostics.WriteLine(IdleCommandHint);
+                        continue;
+                    }
                     if ((await key).KeyChar != '/')
                     {
                         // This belongs to the next prompt. Leave the key in the editor and keep streaming.
@@ -81,6 +87,11 @@ public sealed partial class CliApplication
                     if (WriteControlReason(line) is { } refusal)
                     {
                         diagnostics.WriteLine(refusal);
+                        continue;
+                    }
+                    if (IdleCommand(command))
+                    {
+                        diagnostics.WriteLine(IdleCommandHint);
                         continue;
                     }
                     if (BackgroundCommand.IsCommand(command))

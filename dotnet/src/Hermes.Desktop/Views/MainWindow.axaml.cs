@@ -83,6 +83,7 @@ public sealed partial class MainWindow : Window
     private async Task StartAsync(DesktopLaunch? launch = null)
     {
         App.SetAppearance(_host.Settings);
+        var displayError = LoadPrivateDisplay();
         _ready = true;
         SetArt();
         FitPanels();
@@ -102,6 +103,7 @@ public sealed partial class MainWindow : Window
                 };
             await FreshAsync();
         }
+        if (displayError != null) _current.Warning = displayError;
         ApplyTrayPreference();
         _refreshTimer.Start();
         _observationTimer.Start();
@@ -156,6 +158,7 @@ public sealed partial class MainWindow : Window
         }
         finally { _checkingClose = false; }
         _closing = true;
+        EndLiveView();
         RemoveTray();
         _refreshTimer.Stop();
         _observationTimer.Stop();
@@ -257,6 +260,7 @@ public sealed partial class MainWindow : Window
         }
         _draftTimer.Stop();
         _current.PropertyChanged -= DraftChanged;
+        if (_current != chat) EndLiveView();
         _current = chat;
         RestoreInput(chat);
         RestoreBackgroundLabel(chat);

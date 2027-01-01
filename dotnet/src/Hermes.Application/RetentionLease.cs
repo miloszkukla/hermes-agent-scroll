@@ -1,7 +1,5 @@
 using Hermes.Core;
-using Hermes.Storage;
 using Hermes.Tools;
-using Microsoft.Win32.SafeHandles;
 
 namespace Hermes.Application;
 
@@ -11,7 +9,7 @@ internal sealed class RetentionLease : IDisposable
 {
     private readonly string _path;
     private readonly FileAccessPolicy.FileStamp _identity;
-    private SafeFileHandle _handle;
+    private ProfileFileLock _handle;
 
     private RetentionLease(string home, string name, bool exclusive, bool create)
     {
@@ -21,16 +19,16 @@ internal sealed class RetentionLease : IDisposable
         _path = Path.Combine(folder, name);
         if (create && !LibraryIdentity.Exists(_path))
         {
-            try { LifetimeFile.Open(_path, create: true, exclusive: true).Dispose(); }
+            try { ProfileFileLock.Open(_path, create: true, exclusive: true).Dispose(); }
             catch (IOException) when (LibraryIdentity.Exists(_path)) { }
         }
         _identity = FileAccessPolicy.Stamp(_path);
         _handle = Open(exclusive);
     }
 
-    private SafeFileHandle Open(bool exclusive)
+    private ProfileFileLock Open(bool exclusive)
     {
-        var handle = LifetimeFile.Open(_path, create: false, exclusive);
+        var handle = ProfileFileLock.Open(_path, create: false, exclusive);
         try
         {
             Check(handle);
@@ -43,9 +41,9 @@ internal sealed class RetentionLease : IDisposable
         }
     }
 
-    private void Check(SafeFileHandle handle)
+    private void Check(ProfileFileLock handle)
     {
-        FileAccessPolicy.CheckPlanHandle(handle, _identity);
+        FileAccessPolicy.CheckPlanHandle(handle.Handle, _identity);
         if (FileAccessPolicy.Stamp(_path) != _identity) throw new IOException("The profile lease changed.");
     }
 

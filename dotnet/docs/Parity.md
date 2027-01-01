@@ -57,6 +57,10 @@ Import and preview now inspect an isolated snapshot and honor logical display or
 | [Curator](https://github.com/miloszkukla/hermes-agent-scroll/blob/3adeaf6889d7de273a430f43b72c1df0ed474d2e/agent/curator.py) | The [local curator](Curator.md) reports stale guides after 14 days and offers individual archive reviews after 30. A policy and move receipt track pins, pause and restoration. Only eligible, verified agent guides can be archived. | Change a supporting file while the review is open, interrupt a move and restore to a nonempty destination. Check `Tools/CuratorRecoveryTests.cs` and `Desktop/CuratorTests.cs`. |
 | [Profile notes](https://github.com/miloszkukla/hermes-agent-scroll/blob/3adeaf6889d7de273a430f43b72c1df0ed474d2e/tools/memory_tool_store.py) | Prompt notes could remain stale after a reviewed memory change. Eligible native chats receive updated notes on the next request while preserving earlier messages. Large skill catalogs retain names before descriptions. | Change notes, compact and restore a backup. Imported, shared and previously unenrolled histories must stay isolated. Check `Application/ConversationPromptTests.cs` and `Tools/MemoryPromptGuardTests.cs`. |
 
+### Live replies on this device
+
+For two local clients on the same device, [live viewing](LiveReply.md) adds an optional one-turn preview alongside the committed conversation. The writer explicitly invites one viewer who already has access to that private chat. The recipient cannot approve tools, steer, interrupt or resume the active provider stream from the preview. It can miss very short replies. A disconnection leaves the writer running and the saved messages remain authoritative. See [transport checks](LiveTransport.md).
+
 ## Gateway restart recovery
 
 Main’s [discard command](https://github.com/miloszkukla/hermes-agent-scroll/blob/3adeaf6889d7de273a430f43b72c1df0ed474d2e/hermes_cli/cli_chat_turn_mixin.py#L755-L790) identifies one admission. Its [authority](https://github.com/miloszkukla/hermes-agent-scroll/blob/3adeaf6889d7de273a430f43b72c1df0ed474d2e/gateway/session_authority.py#L1281) can resolve a whole lost execution, preserve a captured result and start waiting work. Both [Avalonia](Desktop.md#recover-a-lost-gateway-turn) and the [terminal](TerminalDiscard.md) review the affected group before one decision. Uncertain replies require receipt checks.
@@ -72,6 +76,12 @@ Main’s [session handler](https://github.com/miloszkukla/hermes-agent-scroll/bl
 The [terminal editor](TerminalComposer.md) and [Avalonia editor](Desktop.md#compose-a-longer-prompt) handle multiline text without reinterpreting a pasted slash command. Draft conflicts and refused file previews leave the message unsent. An editor failure cannot authorize a seeded prompt.
 
 Main’s [session exporter](https://github.com/miloszkukla/hermes-agent-scroll/blob/3adeaf6889d7de273a430f43b72c1df0ed474d2e/hermes_cli/session_export.py) distinguishes readable transcripts from restorable JSON. Native `/save` reviews one bounded snapshot of committed conversation text, checks it again at publication and refuses to replace an existing file. All three native `/save` formats are transcripts. The separate JSON backup includes more sensitive state. See [save a transcript](Desktop.md#save-a-transcript).
+
+### Clipboard
+
+The [main commands](https://github.com/miloszkukla/hermes-agent-scroll/blob/3adeaf6889d7de273a430f43b72c1df0ed474d2e/hermes_cli/cli_commands_session_tools.py#L196-L242) copy the last usable reply or a numbered response and add a clipboard image to the next prompt. Both native clients now support these commands in attended private chats. [Response selection](ResponseSelection.md) uses committed history, including pages outside the current view, and skips failed turns by default. [Terminal image paste](TerminalClipboard.md) accepts PNG on the local desktop. Avalonia accepts a platform bitmap. Older imports may already contain metadata flattened into visible text.
+
+**Check** · Put a tool call, a failed turn, a code fence and private reasoning in a chat. Copy by number and by default. Confirm the clipboard contains visible text only. Paste a PNG and inspect it before sending. Confirm the provider received no extra requests.
 
 ## Long conversations
 
@@ -92,6 +102,12 @@ Main’s [classic prompt picker](https://github.com/miloszkukla/hermes-agent-scr
 **Shared history** · Main’s [lost-reply tests](https://github.com/miloszkukla/hermes-agent-scroll/blob/3adeaf6889d7de273a430f43b72c1df0ed474d2e/apps/desktop/src/api/canonical-rewind-lost-reply.test.ts) exercise a different failure. If the owner already committed the rewind, selecting the newest prompt again would remove another turn. A connected desktop retains the request identity and target through a lost reply. After an acknowledged change, only the canonical refresh is repeated. The native owner limits this operation to idle registered API sessions, stores an audit copy of removed rows, and can reconcile its intent and receipt after an interruption. This never undoes external work.
 
 **Check** · With two C# viewers and a disposable Python owner, a relay dropped a committed reply and a later refresh. Both operations recovered without a second cut. The observer received each new canonical view. Image prompts were refused. Separate native checks covered HTTP turns, pending followers, duplicate prompt text, file changes, active tool batches, compaction, competing edits, persisted idempotency receipts and interrupted writes. See `Storage/PromptHistoryTests.cs`, `Storage/ApiRewindTests.cs` and `RewindTests.cs` in Application, Desktop and Server.
+
+## Processing speed and costs
+
+The [main window logic](https://github.com/miloszkukla/hermes-agent-scroll/blob/3adeaf6889d7de273a430f43b72c1df0ed474d2e/agent/fast_mode.py#L57-L85) uses elapsed time to limit `auto` and `cold`. Both clients can now [review the exact model and endpoint](FastMode.md) for direct private messages on eligible routes. [Request and response tiers](FastAccounting.md) have separate accounting. A missing tier or charge is never inferred from ordinary model prices. Global defaults, managed Codex sessions, Bedrock and automatic retry of unsupported tiers remain outside this path.
+
+**Check** · Let an approval cross the 60-second mark. Inspect the next outbound payload and usage row. Change the key during review or before dispatch and verify that no request reaches the provider. Confirm that a declined selection, a queued follow-up and a second chat retain their own ordinary settings.
 
 ## Local model inspection and launch
 
@@ -155,6 +171,10 @@ Seven templates are usable without extra services. Nine remain unavailable until
 
 Native preferences are per platform, bot, sender, chat and thread. One group member cannot silence other senders or change their footers. The native footer limits output to the public model selection and wall time. It omits paths, credentials, deployment identity and token counts.
 
+Main’s [home selection](https://github.com/miloszkukla/hermes-agent-scroll/blob/3adeaf6889d7de273a430f43b72c1df0ed474d2e/gateway/slash_commands.py#L974) also serves delivery workflows. The native [Telegram DM controls](MessagingTransfers.md) use a separate, revocable destination for [continuation notes](Transfers.md). A recipient’s pull retrieves the exact reviewed message. A second command can place it into a fresh isolated conversation. Native `/handoff` leaves the original owner, tools and history in place. `/topic` reports the private thread. It cannot change Telegram’s topic settings.
+
+**Check** · Use the same sender under another bot or in a neighboring topic, revoke a pin, deliver a command predating approval and restart after writing the recipient conversation. Each retry needs an explicit command. A stored note can never authorize a provider call on its own.
+
 ## Independent tasks and reviews
 
 Main’s [background prompt](https://github.com/miloszkukla/hermes-agent-scroll/blob/3adeaf6889d7de273a430f43b72c1df0ed474d2e/tui_gateway/methods_prompt.py#L1392) starts an agent with its own conversation. Its [review command](https://github.com/miloszkukla/hermes-agent-scroll/blob/3adeaf6889d7de273a430f43b72c1df0ed474d2e/hermes_cli/cli_commands_mixin.py#L1481) hands a conversation snapshot and optional focus to a reviewer. Main can integrate a completion into the parent session.
@@ -217,6 +237,14 @@ Main [queues an inspection prompt](https://github.com/miloszkukla/hermes-agent-s
 | [SQLite previews](https://github.com/miloszkukla/hermes-agent-scroll/blob/3adeaf6889d7de273a430f43b72c1df0ed474d2e/tools/builtin/files/extract.py) | A regular, closed database can supply a [bounded schema and row-count preview](../src/Hermes.Tools/README.md#sqlite-previews) via an isolated snapshot. Live or WAL-mode databases and sidecars are excluded. | `Tools/SqlitePreviewTests.cs` checks that the original file and any live connection remain usable. |
 | [Provider cooldowns](https://github.com/miloszkukla/hermes-agent-scroll/blob/3adeaf6889d7de273a430f43b72c1df0ed474d2e/agent/retry_utils.py) | Some explicit or fractional cooldowns previously fell back to a one-second retry. The native [runtime](../src/Hermes.Runtime/README.md) now preserves bounded wait guidance and suppresses unsafe replay after ambiguous or started responses. | `Runtime/ProviderCooldownTests.cs`, `Runtime/CooldownBoundaries.cs` and `Runtime/VendorCooldownTests.cs`. |
 
+## Finding commands and inspecting settings
+
+The [main registry](https://github.com/miloszkukla/hermes-agent-scroll/blob/3adeaf6889d7de273a430f43b72c1df0ed474d2e/hermes_cli/commands.py#L312-L342) includes a palette, redraw, version and diagnostic commands. The native [terminal picker](TerminalPalette.md) limits results to the current connection and stages a selection for a second Enter. Avalonia uses its existing command center with an optional search phrase. Both clients have [version and diagnostic reports](Diagnostics.md) that leave out paths, names, credentials and chat content. Here `/debug` has no upload action.
+
+**Check** · Filter on a narrow terminal, resize, cancel with a draft and exercise the shortcut during active queue handling. In a connected chat check that diagnostics omit private profile settings. In Avalonia, keep an attachment and an unsent message across the report.
+
+The [timestamp and status commands](https://github.com/miloszkukla/hermes-agent-scroll/blob/3adeaf6889d7de273a430f43b72c1df0ed474d2e/hermes_cli/commands.py#L196-L202) work with their aliases. [Terminal display](TerminalDisplay.md) describes the static busy mark, platform limits on battery readings and the distinction between live and saved times. Desktop preserves access to running services while hiding counters. Connected choices do not edit the remote profile.
+
 ## Everyday workflows
 
 - **First use.** Main’s [onboarding flow](https://github.com/miloszkukla/hermes-agent-scroll/blob/3adeaf6889d7de273a430f43b72c1df0ed474d2e/apps/desktop/src/components/onboarding/flow.tsx) gives a provider-specific recovery path. The Avalonia setup now separates installed local servers, hosted presets and custom endpoints. Loading a model list uses the selected route. Changing destinations clears temporary credentials. Failed discovery permits manual entry. A message typed before setup remains a draft. See `Desktop/ModelSetupTests.cs`. The [web settings form](Web.md) also supports search, extraction, public-page navigation, domain rules, timeouts and cache limits without hand-writing JSON.
@@ -225,7 +253,7 @@ Main [queues an inspection prompt](https://github.com/miloszkukla/hermes-agent-s
 
 ## Remaining differences by user impact
 
-1. **Shared control.** Private local clients observe committed messages. Only the owning client receives live token deltas and handles its permissions. A gateway shares live session state within its own access scope. Attaching to a gateway never publishes all local private chats.
+1. **Shared control.** Private local clients observe committed messages. One explicitly invited client can [preview a reply](LiveReply.md) on the same device. The writer retains all turn controls and permissions. A gateway shares live session state within its own access scope. Attaching to a gateway never publishes all local private chats.
 2. **Provider and local runtime coverage.** Managed launch covers an existing Linux CPU engine and one local text model. Main’s [model eligibility and staged installation](https://github.com/miloszkukla/hermes-agent-scroll/blob/3adeaf6889d7de273a430f43b72c1df0ed474d2e/apps/desktop/src/store/local-setup-offer.ts), provider-specific login catalog and cloud account management are broader. A model preset describes a compatible protocol. Real vendor conformance and billing require separate checks.
 3. **Runtime integrations.** The managed tools cover selected workflows. Python plugins, full interactive browser control, machine-specific capture, cloud sandbox fleets, every messaging adapter and every proprietary model transport remain outside this build. Existing Python users can keep those integrations on their original gateway.
 4. **Distribution.** The release includes native self-contained packages. Platform installer integration, automatic updates, signing and notarization remain separate work. The [verification record](Verification.md) distinguishes Linux execution from cross-platform packaging.

@@ -17,8 +17,18 @@ public sealed partial class MainWindow
 
     private void CheckQueuedOperator(string text)
     {
+        if (Matches(text.AsSpan().TrimStart(), "/fast"))
+            throw new InvalidOperationException(FastHint);
+        if (ClipboardCommand(text.AsSpan().TrimStart()))
+            throw new InvalidOperationException(ClipboardHint);
+        if (LiveCommand(text) || LiveReplyShare.ContainsInvitation(text))
+            throw new InvalidOperationException(LiveInputHint);
+        if (TransferControl(text.AsSpan().TrimStart()))
+            throw new InvalidOperationException(TransferHint);
         if (Matches(text.AsSpan().TrimStart(), "/discard"))
             throw new InvalidOperationException(DiscardQueueWarning);
+        if (NavigationCommand(text.AsSpan().TrimStart()))
+            throw new InvalidOperationException(NavigationHint);
         if (Matches(text.AsSpan().TrimStart(), "/autoprune"))
             throw new InvalidOperationException(RetentionQueueWarning);
         if (Matches(text.AsSpan().TrimStart(), "/moa"))

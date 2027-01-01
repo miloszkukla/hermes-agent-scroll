@@ -51,10 +51,12 @@ public sealed partial class MainWindow
 
     private bool CanManageProfile(ChatViewModel chat, AgentHost host) =>
         !_closing && !_checkingClose && _host == host && _current == chat && _gateway == null &&
-        chat.HasComposer && !chat.Busy && !chat.Remote && !chat.IsGroup && !chat.RunsLocalModel && chat.CanPost;
+        chat.HasComposer && !chat.Busy && !chat.Remote && !chat.IsGroup && !chat.RunsLocalModel && chat.CanPost &&
+        _live?.Chat != chat;
 
     internal static bool IsOperatorCommand(string text)
     {
+        if (LiveReplyShare.ContainsInvitation(text)) return true;
         var line = text.AsSpan().Trim();
         if (line.Length < 2 || line[0] != '/') return false;
         return Matches(line, "/pause") || Matches(line, "/agents") || Matches(line, "/tasks") ||
@@ -62,7 +64,8 @@ public sealed partial class MainWindow
             BackgroundDraft(line) || ComposeCommand(line) || Matches(line, "/save") || SessionCommand(line) ||
             WriteControl(line) || TemplateControl(line) || BundleControl(line) || Matches(line, "/curator") ||
             Matches(line, "/autoprune") || Matches(line, "/moa") || Matches(line, "/worktree") ||
-            Matches(line, "/discard") || QueueCommand.IsCommand(text);
+            Matches(line, "/discard") || Matches(line, "/live") || Matches(line, "/fast") || TransferControl(line) ||
+            NavigationCommand(line) || ClipboardCommand(line) || QueueCommand.IsCommand(text);
     }
 
     private static bool Matches(ReadOnlySpan<char> line, string name) =>
@@ -79,12 +82,25 @@ public sealed partial class MainWindow
         TemplateControl(draft.AsSpan().TrimStart()) || BundleControl(draft.AsSpan().TrimStart()) ||
         Matches(draft.AsSpan().TrimStart(), "/curator") || Matches(draft.AsSpan().TrimStart(), "/autoprune") ||
         Matches(draft.AsSpan().TrimStart(), "/moa") || Matches(draft.AsSpan().TrimStart(), "/worktree") ||
-        Matches(draft.AsSpan().TrimStart(), "/discard");
+        Matches(draft.AsSpan().TrimStart(), "/discard") || Matches(draft.AsSpan().TrimStart(), "/fast") ||
+        ClipboardCommand(draft.AsSpan().TrimStart()) || NavigationCommand(draft.AsSpan().TrimStart()) || TransferControl(draft.AsSpan().TrimStart()) ||
+        LiveCommand(draft) || LiveReplyShare.ContainsInvitation(draft);
 
     private Task OperatorCommandAsync(ChatViewModel chat)
     {
         string text = chat.Draft.Trim();
+        if (LiveReplyShare.ContainsInvitation(text))
+        {
+            chat.Warning = LiveInputHint;
+            return Task.CompletedTask;
+        }
+        if (LiveCommand(text)) return LiveControlAsync(chat, chat.Draft);
+        if (LiveBlocksCommands(chat)) return Task.CompletedTask;
+        if (Matches(text, "/fast")) return FastAsync(chat, chat.Draft);
+        if (ClipboardCommand(text)) return ClipboardAsync(chat, chat.Draft);
+        if (TransferControl(text)) return TransferAsync(chat, chat.Draft);
         if (Matches(text, "/discard")) return ReviewDiscardAsync(chat, chat.Draft);
+        if (NavigationCommand(text)) return NavigationAsync(chat, text);
         if (Matches(text, "/autoprune")) return RetentionAsync(chat, chat.Draft);
         if (Matches(text, "/moa")) return MixtureAsync(chat, chat.Draft);
         if (Matches(text, "/worktree")) return WorktreeAsync(chat, chat.Draft);

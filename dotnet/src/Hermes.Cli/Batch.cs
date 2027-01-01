@@ -51,6 +51,11 @@ public sealed partial class CliApplication
             try
             {
                 (id, string prompt) = ParseBatchItem(line);
+                if (HasLiveInvitation(id))
+                {
+                    id = null;
+                    throw new ArgumentException(InvitationRefusal);
+                }
                 GuardWriteControl(prompt);
                 ArgumentException.ThrowIfNullOrWhiteSpace(prompt);
                 _host.Pause.EnsureRunning();

@@ -78,6 +78,11 @@ For a private `chat` session with a selected workspace, type `Review @file:READM
 | `/q`, `/q TEXT`, `/q drain` | [Inspect, edit and review](TerminalQueue.md) pending prompts. Leave chat with `/quit` or `/exit`. |
 | `/s TEXT`, `/stop` | Guide the current turn or interrupt it and hold pending private messages. |
 | `/diff [SCOPE] [--stat] [PATH ...]` | [Compare working, staged, all or session changes](GitChanges.md) on this device. [Review linked worktree access](TerminalDiff.md) for each preview. |
+| `/live share`, `/live watch`, `/live status`, `/live stop` | [Share one private reply](TerminalLive.md) with a read-only viewer on the same device. Enter the invitation only in the masked field. |
+| `/sethome`, `/handoff` | [Approve or revoke a Telegram destination](Transfers.md), then review a continuation note. A pull discloses the note. |
+| `/ts`, `/timestamps`, `/sb`, `/statusbar` | [Message times and status](TerminalDisplay.md), including the busy indicator and battery. |
+| `/palette [TEXT]`, `/help [TEXT]`, `/redraw` | [Search for a command](TerminalPalette.md), filter help or redraw the current prompt with Ctrl+L. A picker selection stages a command for editing. |
+| `/version`, `/v`, `/debug` | [Local version and diagnostic summary](Diagnostics.md). Connected chats omit settings. Nothing is uploaded. |
 | `/worktree [list\|audit [ID]\|new NAME\|prune --dry-run]` | [Inspect a local checkout or approve a new one](TerminalWorktrees.md). Creation keeps the current project selected. |
 | `/pause [REASON]`, `/pause status`, `/pause off` | Hold, inspect or resume new work on the local profile. |
 | `/goal`, `/goal set TEXT`, `/goal resume [N]`, `/subgoal add TEXT` | Inspect, save or run a [bounded goal](Goals.md) with optional success criteria. |
@@ -105,6 +110,8 @@ For a private `chat` session with a selected workspace, type `Review @file:READM
 | `/inbox [RUN_ID]` | Inspect routine results without changing read flags. |
 | `/workspace [DIR]` | Display the workspace or begin a new conversation in another directory. |
 | `/projects`, `/project ID [DIR]` | List named projects or switch to a fresh conversation in one member folder. |
+| `/copy [NUMBER]`, `/paste` | Use the [local clipboard](TerminalClipboard.md) for a saved assistant reply or stage a PNG. Review the attachment before sending. |
+| `/fast [MODE]` | [Review processing speed](TerminalFast.md) for direct private turns. Faster tiers may cost more. Use `/fast off` to clear. |
 | `/model [ID\|pick]`, `/models`, `/settings`, `/status` | Inspect settings or set the current conversation's model. |
 | `/personality [NAME]` | List built-in reply styles or select one for this conversation. |
 | `/skills`, `/skill NAME`, `/tools`, `/memory [user]`, `/cron` | Inspect local resources. A selected skill applies to the next prompt. |
@@ -112,7 +119,7 @@ For a private `chat` session with a selected workspace, type `Review @file:READM
 | `/attach PATH`, `/detach` | Attach files to the next prompt or clear pending files. |
 | `/help`, `/quit` | Display the command list or exit. |
 
-End an input line with a backslash for a multiline message. On a supported terminal, Alt+Enter also inserts a newline. Up and Down move between lines or recall earlier prompts. Ctrl+P and Ctrl+N browse history directly. Tab and Shift+Tab cycle matching slash commands. Ctrl+U clears to the start of the line and Escape clears the draft. History stays in memory and excludes permission answers. Redirected streams use plain line input.
+End an input line with a backslash for a multiline message. On a supported terminal, Alt+Enter also inserts a newline. Up and Down move between lines or recall earlier prompts. Ctrl+P opens the [command picker](TerminalPalette.md) and Ctrl+N recalls the next entry. Tab and Shift+Tab cycle matching slash commands. Ctrl+U clears to the start of the line and Escape clears the draft. History stays in memory and excludes permission answers. Redirected streams use plain line input.
 
 During an interactive native turn, type `/steer TEXT` or press Ctrl+G to open the steering prompt. Press Enter to submit the note. Output resumes after you finish editing. A queue acknowledgement means the host accepted the note for delivery. The subsequent saved-message notice confirms it was added to the conversation. Steering takes effect between model requests and preserves tool call/result pairs. Ctrl+C cancels the active native turn. Press Ctrl+C at the prompt to exit.
 

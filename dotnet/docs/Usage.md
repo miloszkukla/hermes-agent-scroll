@@ -1,6 +1,6 @@
 # Token usage
 
-Open **Token usage** in the desktop command center or enter `/usage` in a local chat. For the CLI, select the same profile to see its recorded usage across conversations.
+Open **Token usage** in the desktop command center for the current chat and a summary across the selected profile. In a private terminal chat, `/usage` shows only the current conversation. Run the CLI's `usage` command to see the profile across conversations.
 
 ```bash
 hermes-dotnet -p default usage
@@ -14,10 +14,29 @@ When working from source, replace `hermes-dotnet` with `dotnet run --project src
 ## Reading the numbers
 
 - Input and output are tokens reported by providers. Cached tokens are reported separately and already represented in input where supported. Add input and output for the combined count. Never add cached tokens a second time.
-- A request counts one recorded usage report. A user turn can require multiple model calls, especially with tool use or delegated work. Calls that report no usage cannot be counted. Context size estimates are independent of these counters.
+- A request counts one recorded model call. A user turn can require multiple calls, especially with tool use or delegated work. Service-tier and Mixture of Agents records can count a request even when its token counts are incomplete. Other calls without usage reports can be absent from these totals. Context size estimates are independent of these counters.
 - Daily totals use the UTC day when the usage report was recorded. Model totals use the model selected for the call, including an alternate subagent model. Changing the model later leaves prior entries intact.
 - A session keeps its totals when renamed, compacted or archived. A branch starts with zero usage despite sharing earlier messages. Deleting a session removes its usage from the report. Imported sessions add their recorded totals, including any repeated imports.
 - All-time reports include every session in this profile, including empty and archived chats. A date-filtered report includes only sessions with a usage record in that interval. Separate native profiles, messaging routes and gateway sessions have separate histories.
+
+## Requested and reported service tiers
+
+The **Service tiers** section compares what Hermes requested with what the provider reported. Each row groups requests by model and both tier values. These requests already count toward model, day, session and profile totals. Older or ordinary calls without tier information can appear only in the totals.
+
+| What you see | How to read it |
+| --- | --- |
+| Requested `priority`, reported `default` | The provider reported a different tier. Hermes keeps both values and leaves these tokens unpriced. |
+| Missing or no tier reported | The response had no tier. Hermes makes no assumption about the tier served. |
+| Reported `unknown` | The response contained an unrecognized or conflicting tier value. |
+| Unknown usage | The provider omitted some or all token counts, or the response ended without complete usage. Any reported tokens still count. These requests have no cost estimate. |
+
+For example, one `normal` request with a `default` response uses 1,000 input tokens. A second request asks for `priority` and reports 600 input tokens. The input total is 1,600. Only the first 1,000 tokens can use the ordinary input rate. A third request with no token counts increases the request total to three and the unknown usage count to one.
+
+Only complete, tier-tracked requests asking for `normal` and reporting `normal`, `default` or `standard` can use the profile's ordinary model rates. Other tier combinations, including fast requests, stay unpriced. Calls recorded without tier tracking keep the existing model pricing rules. A partial estimate covers only the eligible tokens with configured prices. An unpriced call can still incur charges. Check your provider's billing records for the actual amount.
+
+The desktop lists up to 20 tier groups. The private chat command lists up to 12. For the full selection, use `hermes-dotnet usage --json`. The [service tier accounting guide](FastAccounting.md) explains the `serviceTiers` fields and how they relate to `estimate.unpriced`. Hermes matches model IDs before filtering sensitive display labels.
+
+See [Fast mode](FastMode.md) and [terminal controls](TerminalFast.md) for how to request a service tier.
 
 ## Requests to several providers
 
@@ -27,7 +46,7 @@ A cancelled, unsuccessful or interrupted call can contribute to the total. If th
 
 ## Optional cost estimates
 
-Open **Settings → Model → Token prices** and enter rates for the exact model IDs shown in `/usage`. Choose **Save prices** to update this profile immediately, even if you later cancel Settings. You can also create `profiles/<name>/pricing.json` under the native data root. Reopen `/usage` or run `hermes-dotnet -p <name> usage` to see the estimate. Removing the file disables estimates. Hermes never fetches rates for this report.
+Open **Settings → Model → Token prices** and enter rates for the exact model IDs. If a sensitive label was withheld in the report, use the original ID from your model configuration. Choose **Save prices** to update this profile immediately, even if you later cancel Settings. You can also create `profiles/<name>/pricing.json` under the native data root. Reopen **Token usage** or run `hermes-dotnet -p <name> usage` to see the estimate. Removing the file disables estimates. Hermes never fetches rates for this report.
 
 The following example uses fictional prices in **USD per million tokens**.
 

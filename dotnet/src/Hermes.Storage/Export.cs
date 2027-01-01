@@ -45,6 +45,7 @@ public sealed partial class SessionStore
 
     private static IReadOnlyList<object>? ExportUsage(SqliteTransaction tx, string id)
     {
+        var tiers = ExportTiers(tx, id);
         using var select = Command(tx, """
             SELECT day, model, input_tokens, output_tokens, cached_tokens, requests
             FROM usage_by_day WHERE session_id=$id ORDER BY day, model
@@ -59,7 +60,8 @@ public sealed partial class SessionStore
                 input_tokens = row.GetInt64(2),
                 output_tokens = row.GetInt64(3),
                 cached_tokens = row.GetInt64(4),
-                requests = row.GetInt64(5)
+                requests = row.GetInt64(5),
+                service_tiers = tiers.GetValueOrDefault((row.GetInt32(0), row.GetString(1)))
             });
         return days.Count == 0 ? null : days;
     }

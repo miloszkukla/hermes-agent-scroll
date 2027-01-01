@@ -114,7 +114,7 @@ public sealed partial class MainWindow
 
     internal Task SendAsync() => SendComposerAsync();
 
-    private async Task SendComposerAsync(bool expandReferences = true, string? payload = null)
+    private async Task SendComposerAsync(bool expandReferences = true, string? payload = null, bool direct = true)
     {
         var chat = _current;
         if (payload == null && !chat.Submitting && chat.HasComposer && IsOperatorCommand(chat.Draft))
@@ -126,6 +126,20 @@ public sealed partial class MainWindow
         var text = payload ?? chat.Draft.Trim();
         if (text.Length == 0 && chat.Files.Count == 0) return;
         chat.Warning = null;
+        LiveView? live = _live?.Chat == chat ? _live : null;
+        if (LiveReplyShare.ContainsInvitation(text) || live != null && (live.Share == null || text.StartsWith('/') ||
+            payload != null || !expandReferences || chat.Files.Count != 0 || WorkspaceReferences.HasReferences(text)))
+        {
+            chat.Warning = LiveReplyShare.ContainsInvitation(text) ? LiveInputHint :
+                "Only the owner can share a plain text reply. Disconnect live viewing for other messages.";
+            return;
+        }
+        if (live?.Share is { } share && (!share.Connected || share.Closed))
+        {
+            RefreshLiveView();
+            chat.Warning = "No viewer connected. Check the invitation or disconnect to send privately. Your draft is still here.";
+            return;
+        }
         if (payload == null && text.StartsWith('/') && IsBundleShortcut(text))
         {
             await InvokeBundleAsync(chat, chat.Draft);
@@ -170,6 +184,9 @@ public sealed partial class MainWindow
         host.ValidateModel(chat.Model);
         var files = chat.Files.ToArray();
         var originalDraft = chat.Draft;
+        var fast = direct && expandReferences && payload == null && !originalDraft.TrimStart().StartsWith('/') &&
+            files.Length == 0 && !WorkspaceReferences.HasReferences(text) && !AttachedContext.IsExpanded(text)
+            ? chat.Fast : null;
         ReviewedWorkspaceInput? review = null;
         if (expandReferences && WorkspaceReferences.HasReferences(text))
         {
@@ -184,17 +201,29 @@ public sealed partial class MainWindow
             }
             finally { chat.Submitting = false; }
         }
-        if (review != null && HoldNewWork(chat) || !PrepareLocalChat(chat)) return;
-        await RunLocalTurnsAsync(chat, new ChatMessage("user", text, Attachments: files), originalDraft, workspaceInput: review);
+        if (review != null && HoldNewWork(chat) || !PrepareLocalChat(chat, keepSpeed: fast != null)) return;
+        if (live != null)
+        {
+            live.Sending = true;
+            RefreshLiveView();
+            if (_live != live) return;
+        }
+        try
+        {
+            await RunLocalTurnsAsync(chat, new ChatMessage("user", text, Attachments: files), originalDraft,
+                workspaceInput: review, share: live?.Share, fast: fast);
+        }
+        finally { if (live != null && _live == live) EndLiveView(); }
     }
 
-    private bool PrepareLocalChat(ChatViewModel chat, string? title = null)
+    private bool PrepareLocalChat(ChatViewModel chat, string? title = null, bool keepSpeed = false)
     {
         var host = _host;
         var originalDraft = chat.Draft;
         if (chat.Id == null)
         {
             var row = host.CreateInteractiveChat(title, chat.Workspace, chat.Model);
+            if (!keepSpeed) chat.Fast = null;
             chat.Id = row.Id;
             chat.Title = row.Title;
             if (_personalities.Remove("", out var personality)) _personalities[row.Id] = personality;
@@ -214,7 +243,8 @@ public sealed partial class MainWindow
 
     private async Task<bool> SendLocalTurnAsync(ChatViewModel chat, ChatMessage? input, string? originalDraft,
         QueueClaim? queued, Preferences? settings, CancellationToken token, SessionGoal? goal = null, int? additionalTurns = null,
-        SessionLoop? loop = null, ReviewedWorkspaceInput? workspaceInput = null)
+        SessionLoop? loop = null, ReviewedWorkspaceInput? workspaceInput = null, LiveReplyShare? share = null,
+        FastSelection? fast = null)
     {
         var host = _host;
         var id = chat.Id!;
@@ -320,6 +350,8 @@ public sealed partial class MainWindow
                 message => Dispatcher.UIThread.Post(() => chat.Warning = message), steering, Personality: PersonalityFor(chat))
             {
                 WorkspaceInput = workspaceInput,
+                LiveReply = share,
+                Fast = fast,
                 OfferFallbacks = workspaceInput == null && (input == null || !AttachedContext.IsExpanded(input.Content)),
                 Desktop = (request, ct) => OnDispatcherAsync(() => ApplyDesktopRequestAsync(chat, request, ct), ct)
             };

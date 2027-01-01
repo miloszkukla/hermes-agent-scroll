@@ -191,6 +191,7 @@ public sealed class HostTests : IDisposable
 
     private sealed class Poller : HttpMessageHandler
     {
+        private readonly TaskCompletionSource _statusSent = new(TaskCreationOptions.RunContinuationsAsynchronously);
         internal TaskCompletionSource Completed { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
         internal TaskCompletionSource Polling { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
         internal List<string> Sent { get; } = [];
@@ -205,6 +206,13 @@ public sealed class HostTests : IDisposable
             {
                 if (body.Number("offset") is long offset)
                 {
+                    // A reset during generation intentionally withdraws outstanding replies.
+                    // This fixture tests a reset after the prior prompt and status were answered.
+                    if (offset == 5)
+                    {
+                        await _statusSent.Task.WaitAsync(token);
+                        return Ok(JsonSerializer.Serialize(new { ok = true, result = new[] { Update(5, 12, "!new") } }));
+                    }
                     Offset = offset;
                     Polling.TrySetResult();
                     await Task.Delay(Timeout.Infinite, token);
@@ -223,11 +231,13 @@ public sealed class HostTests : IDisposable
                     result = new[]
                     {
                         Update(1, 12, "private prompt"), Update(1, 12, "duplicate"), Update(3, 99, "denied"),
-                        Update(4, 12, "!status"), Update(5, 12, "!new")
+                        Update(4, 12, "!status")
                     }
                 }));
             }
             Sent.Add(body.Text("text") ?? "");
+            if (Sent.Count == 2)
+                _statusSent.TrySetResult();
             if (Sent.Count == 3)
                 Completed.TrySetResult();
             return Ok(Success);

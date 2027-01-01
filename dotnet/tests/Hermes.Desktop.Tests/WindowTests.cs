@@ -180,12 +180,17 @@ public sealed partial class WindowTests
 
     private static async Task WithWindowAsync(Func<MainWindow, FixtureProvider, Task> test,
         Action<AgentHost>? setup = null, DesktopLaunch? launch = null,
-        Hermes.Portal.NousPortal? portal = null, IReportChannels? reports = null)
+        Hermes.Portal.NousPortal? portal = null, IReportChannels? reports = null, Func<string, string?>? transferRead = null,
+        Action<ProviderOptions>? observed = null)
     {
         var root = Directory.CreateTempSubdirectory("HermesDesktop-");
         var profile = new Profile(root.FullName);
         var provider = new FixtureProvider();
-        var host = new AgentHost(profile, _ => provider, reports, portal);
+        var host = new AgentHost(profile, options => { observed?.Invoke(options); return provider; }, reports, portal)
+        {
+            TransferEnvironment = transferRead ?? Environment.GetEnvironmentVariable,
+            TransferClock = transferRead == null ? TimeProvider.System : new TransferTime()
+        };
         host.Configure(host.Settings with { Model = "local-model" });
         setup?.Invoke(host);
         App.SetAppearance(host.Settings.Theme);

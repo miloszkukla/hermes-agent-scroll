@@ -63,6 +63,9 @@ public sealed partial class MainWindow
         ("New chat", FreshAsync),
         ("Resume a chat", () => SessionCommandAsync(_current, "/resume", null)),
         ("Compose a prompt", () => ComposeAsync(_current)),
+        ("Processing speed", () => FastAsync(_current)),
+        (PrimaryPane.ShowTimestamps ? "Hide message times" : "Show message times", () => DisplayAsync(_current, true)),
+        (UsageButton.IsVisible ? "Hide usage and context" : "Show usage and context", () => DisplayAsync(_current, false)),
         ("Save transcript", () => SaveTranscriptAsync(_current)),
         ("Close current tab", CloseCurrentTabAsync),
         (SplitOpen ? "Keep focused chat" : "Split chats", () => SplitAsync()),
@@ -89,6 +92,7 @@ public sealed partial class MainWindow
         ("Choose project", () => PickProjectAsync()),
         ("Attach files", AttachAsync),
         ("Paste image from clipboard", PasteImageAsync),
+        ("Copy latest private response", () => ClipboardAsync(_current)),
         ("Record a voice note", RecordVoiceAsync),
         ("Transcribe a voice note", TranscribeAsync),
         ("Skills", SkillsAsync),
@@ -106,6 +110,8 @@ public sealed partial class MainWindow
         ("Git changes", () => ShowChangesAsync()),
         ("Git worktrees", () => WorktreeAsync(_current)),
         ("Chat activity", ShowActivityAsync),
+        ("Live reply viewing", () => LiveControlAsync(_current)),
+        ("Telegram handoff", () => TransferAsync(_current)),
         ("Background tasks and reviews", () => ShowBackgroundAsync()),
         ("Subagent activity", ShowWorkersAsync),
         ("Ask a side question", () => OpenSideQuestionAsync(_current)),
@@ -127,18 +133,27 @@ public sealed partial class MainWindow
         ("Branch chat", () => _current.Id == null ? FreshAsync() : BranchByIdAsync(_current.Id)),
         ("Settings", () => SettingsAsync()),
         ("Appearance", () => AppearanceAsync()),
+        ("Local diagnostics", ShowDiagnosticsAsync),
+        ("About Hermes", ShowVersionAsync),
         ("Keyboard shortcuts", HelpAsync)
     ];
 
-    private void Palette(object? sender, RoutedEventArgs e) => Run(async () =>
+    private void Palette(object? sender, RoutedEventArgs e) => Run(() => CommandCenterAsync());
+
+    private async Task CommandCenterAsync(string? search = null)
     {
+        var chat = _current;
+        if (LiveBlocksCommands(chat)) return;
+        var host = _host;
         var commands = CommandsList();
-        var chosen = await PickAsync(this, "Command center", commands.Select(c => c.Title).ToArray());
-        if (chosen != null) await commands.First(c => c.Title == chosen).Run();
-    });
+        var chosen = await PickAsync(this, "Command center", commands.Select(c => c.Title).ToArray(), search);
+        if (chosen != null && !_closing && _current == chat && _host == host && !LiveBlocksCommands(chat))
+            await commands.First(c => c.Title == chosen).Run();
+    }
 
     internal void CommandMenu(Control target)
     {
+        if (LiveBlocksCommands(_current)) return;
         var commands = new List<(string, Action)>();
         foreach (var name in new[] { "new", "model", "local", "goal", "projects", "skills", "memory", "learn", "undo", "status", "compress", "branch", "cron", "kanban", "help" })
         {
@@ -362,6 +377,8 @@ public sealed partial class MainWindow
         Ctrl+F             Find in this chat
         Ctrl+O             Choose project
         Ctrl+Shift+V       Attach clipboard image
+        /copy [NUMBER]     Copy an assistant response from the private chat
+        /paste             Attach the clipboard image without sending
         Ctrl+,             Preferences
         Ctrl+L             Focus composer
         Shift+Enter        New line
@@ -391,6 +408,8 @@ public sealed partial class MainWindow
         /q or /queue  ·  list follow-ups, add TEXT, edit N TEXT, rm N, move A B, clear
         /q hold or /q drain  ·  hold or review the saved queue
         /discard [admission ID]  ·  review a lost turn on its original connected owner
+        /live [share|watch|status|stop]  ·  view one private reply on this device
+        /sethome  /handoff [telegram]  ·  offer a private continuation note
         /s or /steer TEXT  ·  add guidance to the current turn
         /stop  ·  interrupt the current turn
         /diff [working|staged|all|session] [--stat] [path]  ·  compare local changes
@@ -398,6 +417,9 @@ public sealed partial class MainWindow
         /pause [REASON]  /pause status  /pause off  ·  local agent
         /loop [INTERVAL] TASK [--times N] [--until CONDITION]
         /moa [question]  /bundles  /curator  /recall [query]  /images  /sources  /export [json]  /backup  /restore  /autoprune  /help
+        /palette [filter]  /version or /v  /debug (local summary only)
+        /fast [normal|fast|auto|cold|ultrafast|status]  ·  review processing speed for private turns
+        /timestamps or /ts [on|off|status]  /statusbar or /sb [on|off|status] (usage and context)
 
         Start with a skill name, such as /code-review,
         followed by your task. Connected chats forward

@@ -27,6 +27,7 @@ public sealed partial class MainWindow
             bool paused = await Task.Run(() => host.Pause.IsPaused, _lifetime.Token);
             if (_closing || _checkingClose || host != _host || _gateway != null) return;
             ShowDispatchState(paused);
+            RefreshLiveView();
             bool refresh = false;
             foreach (var chat in new[] { _current, OtherPane?.DataContext as ChatViewModel })
             {
@@ -64,6 +65,7 @@ public sealed partial class MainWindow
                 UpdateLocalQueueLabel(chat);
                 ShowOwnership(chat, result.Occupied);
                 chat.AppendWindow(view);
+                RefreshLiveView();
                 chat.Activity = "";
                 if (view.Messages.Count > 0 || view.Reset)
                 {

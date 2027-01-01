@@ -52,7 +52,7 @@ public sealed partial class CliApplication(
     private Arguments _args = null!;
     private AgentHost _host = null!;
     private bool CanAsk => terminal && !_args.Quiet;
-    private static string Version => typeof(CliApplication).Assembly.GetName().Version?.ToString(3) ?? "1.0";
+    private static string Version => HermesDiagnostics.Version;
 
     public bool Interrupt()
     {
@@ -69,6 +69,7 @@ public sealed partial class CliApplication(
     {
         try
         {
+            if (args.Any(HasLiveInvitation)) throw new ArgumentException(InvitationRefusal);
             _args = Arguments.Parse(args);
             _seenBundles.Clear();
             if (_args.Has("help") || _args.Command == "help")
@@ -143,6 +144,9 @@ public sealed partial class CliApplication(
         {
             _editor?.Dispose();
             _editor = null;
+            _displaySurface = null;
+            _display = new();
+            RecordInput(null, null);
         }
     }
 
@@ -254,7 +258,7 @@ public sealed partial class CliApplication(
         return answer;
     }
 
-    private async Task<string?> ReadLineAsync(CancellationToken token)
+    private async Task<string?> ReadLineAsync(CancellationToken token, bool prompt = false)
     {
         token.ThrowIfCancellationRequested();
         if (_editor != null)
@@ -268,9 +272,16 @@ public sealed partial class CliApplication(
             _pendingLine ??= Task.Run(input.ReadLine);
             string? line = await _pendingLine.WaitAsync(token);
             _pendingLine = null;
-            return line;
+            return SafeLine(line);
         }
-        return await input.ReadLineAsync(token);
+        return SafeLine(await input.ReadLineAsync(token));
+
+        string? SafeLine(string? line)
+        {
+            if (prompt || !HasLiveInvitation(line)) return line;
+            diagnostics.WriteLine(InvitationRefusal);
+            return null;
+        }
     }
 
     private static string Workspace(string path)

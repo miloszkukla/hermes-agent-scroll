@@ -12,6 +12,15 @@ namespace Hermes.Desktop.Views;
 
 public sealed partial class ChatView : UserControl
 {
+    public static readonly StyledProperty<bool> ShowTimestampsProperty =
+        AvaloniaProperty.Register<ChatView, bool>(nameof(ShowTimestamps), true);
+
+    public bool ShowTimestamps
+    {
+        get => GetValue(ShowTimestampsProperty);
+        set => SetValue(ShowTimestampsProperty, value);
+    }
+
     private ChatViewModel? _chat;
     private ScrollViewer? _scroll;
     private bool _jumpPending;
@@ -67,6 +76,8 @@ public sealed partial class ChatView : UserControl
 
     private void Changed(object? sender, PropertyChangedEventArgs e)
     {
+        if (e.PropertyName == nameof(ChatViewModel.LiveText) && _chat?.HasLiveText == true)
+            Dispatcher.UIThread.Post(() => LiveScroll.ScrollToEnd(), DispatcherPriority.Background);
         if (e.PropertyName == nameof(ChatViewModel.Draft)) UpdateCompletions();
         if (e.PropertyName is nameof(ChatViewModel.Busy) or nameof(ChatViewModel.Submitting) or
             nameof(ChatViewModel.Workspace) or nameof(ChatViewModel.HasComposer)) DismissCompletions();
@@ -100,7 +111,8 @@ public sealed partial class ChatView : UserControl
         ToolTip.SetTip(SteerButton, command ? "Run this command" : "Add this text to the active turn  ·  Ctrl+G");
         SteerButton.IsEnabled = !_chat.Submitting && !string.IsNullOrWhiteSpace(_chat.Draft) && (command || _chat.Files.Count == 0);
         QueueButton.IsVisible = _chat.QueueLabel != null;
-        SendButton.IsEnabled = !_chat.Busy && !_chat.Submitting && _chat.CanPost && (!string.IsNullOrWhiteSpace(_chat.Draft) || _chat.Files.Count != 0);
+        SendButton.IsEnabled = !_chat.Busy && !_chat.Submitting && (_chat.CanPost || MainWindow.LiveCommand(_chat.Draft)) &&
+            (!string.IsNullOrWhiteSpace(_chat.Draft) || _chat.Files.Count != 0);
         SendButton.Classes.Set("primary", SendButton.IsEnabled);
         SendButton.Classes.Set("compact", !SendButton.IsEnabled);
         if (empty) Jump.IsVisible = false;
@@ -169,6 +181,12 @@ public sealed partial class ChatView : UserControl
         if (_chat is { ApiManaged: true, Id: { } id }) Owner.Run(() => Owner.BranchByIdAsync(id));
     }
     private void Stop(object? sender, RoutedEventArgs e) => Owner.Run(Owner.StopAsync);
+    private void EndPreview(object? sender, RoutedEventArgs e) => Owner.EndLiveView(_chat);
+
+    private void NormalSpeed(object? sender, RoutedEventArgs e)
+    {
+        if (_chat != null) MainWindow.ClearSpeed(_chat);
+    }
     private void Steer(object? sender, RoutedEventArgs e)
     {
         if (_chat != null && MainWindow.IsOperatorCommand(_chat.Draft)) Owner.Run(Owner.SendAsync);

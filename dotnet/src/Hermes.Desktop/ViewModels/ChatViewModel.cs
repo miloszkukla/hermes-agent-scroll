@@ -53,7 +53,7 @@ public sealed partial class ChatItem : ObservableObject
     public bool CanEdit { get; init; }
     public string? Author { get; init; }
     public bool HasAuthor => !string.IsNullOrEmpty(Author);
-    public string Time => Source.Timestamp?.ToLocalTime().ToString("HH:mm") ?? "";
+    public string Time => DisplayPreferences.MessageTime(Source.Timestamp).Trim('[', ']');
     public string AttachmentNames => string.Join("  ·  ", Source.Attachments?.Select(a => a.Name) ?? []);
     public bool HasAttachments => Source.Attachments?.Count > 0;
     public bool HasGeneratedImage { get; init; }
@@ -138,6 +138,20 @@ public sealed partial class ChatViewModel : ObservableObject
     [ObservableProperty] public partial bool DraftConflict { get; set; }
     [ObservableProperty] public partial bool Removed { get; set; }
     [ObservableProperty] public partial bool WorkingElsewhere { get; set; }
+    [ObservableProperty] public partial string? LiveStatus { get; set; }
+    [ObservableProperty] public partial string? LiveText { get; set; }
+    [ObservableProperty] public partial FastSelection? Fast { get; set; }
+    public bool HasFast => Fast != null;
+    public string FastLabel => Fast == null ? "" : "Direct turns  ·  " + Fast.Summary;
+    partial void OnFastChanged(FastSelection? value)
+    {
+        OnPropertyChanged(nameof(HasFast));
+        OnPropertyChanged(nameof(FastLabel));
+    }
+    public bool HasLiveStatus => LiveStatus != null;
+    public bool HasLiveText => !string.IsNullOrEmpty(LiveText);
+    partial void OnLiveStatusChanged(string? value) => OnPropertyChanged(nameof(HasLiveStatus));
+    partial void OnLiveTextChanged(string? value) => OnPropertyChanged(nameof(HasLiveText));
     [ObservableProperty] public partial bool NeedsProviderReview { get; set; }
     [ObservableProperty] public partial SessionGoal? Goal { get; set; }
     [ObservableProperty] public partial SessionLoop? Loop { get; set; }
@@ -183,8 +197,16 @@ public sealed partial class ChatViewModel : ObservableObject
         string.IsNullOrWhiteSpace(Model) ? Remote ? "Gateway" : "Choose model" : Model;
     public string Usage => $"{InputTokens:N0} in  ·  {OutputTokens:N0} out";
 
-    partial void OnWorkspaceChanged(string? value) => OnPropertyChanged(nameof(Folder));
-    partial void OnArchivedChanged(bool value) => OnPropertyChanged(nameof(HasComposer));
+    partial void OnWorkspaceChanged(string? value)
+    {
+        Fast = null;
+        OnPropertyChanged(nameof(Folder));
+    }
+    partial void OnArchivedChanged(bool value)
+    {
+        if (value) Fast = null;
+        OnPropertyChanged(nameof(HasComposer));
+    }
     partial void OnRemovedChanged(bool value)
     {
         NavigationChanged();
@@ -202,8 +224,16 @@ public sealed partial class ChatViewModel : ObservableObject
         Warning = message;
         IsNotice = HasWarning;
     }
-    partial void OnModelChanged(string? value) => OnPropertyChanged(nameof(ModelLabel));
-    partial void OnNeedsProviderReviewChanged(bool value) => OnPropertyChanged(nameof(ModelLabel));
+    partial void OnModelChanged(string? value)
+    {
+        Fast = null;
+        OnPropertyChanged(nameof(ModelLabel));
+    }
+    partial void OnNeedsProviderReviewChanged(bool value)
+    {
+        if (value) Fast = null;
+        OnPropertyChanged(nameof(ModelLabel));
+    }
     partial void OnGoalChanged(SessionGoal? value)
     {
         OnPropertyChanged(nameof(HasGoal));

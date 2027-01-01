@@ -34,11 +34,13 @@ public sealed partial class CliApplication
 
         void Delta(string text)
         {
+            bool firstText = partial.Length == 0 && text.Length != 0;
             partial.Append(text);
             if (_args.StreamJson)
                 Emit(new { type = "text", text, timestamp = Timestamp() });
             else if (stream)
             {
+                if (firstText && TimeLabels) output.Write(AssistantLabel());
                 output.Write(Clean(text));
                 output.Flush();
             }
@@ -52,6 +54,7 @@ public sealed partial class CliApplication
                     output.WriteLine();
                 partial.Clear();
             }
+            if (message.Role == "user") LiveUser();
             if (message.Role == "assistant")
             {
                 if (partial.Length == 0 && message.Content.Length != 0)
@@ -93,6 +96,7 @@ public sealed partial class CliApplication
 
         void Usage(TokenUsage usage)
         {
+            RecordInput(id, usage.InputTokens);
             sent += usage.InputTokens;
             received += usage.OutputTokens;
             cached += usage.CachedTokens;
@@ -104,6 +108,7 @@ public sealed partial class CliApplication
         lock (_turnLock) _turn = cancel;
         try
         {
+            RecordInput(id, null);
             if (_args.StreamJson)
                 Emit(new { type = "system", subtype = "init", model, session_id = id, timestamp = Timestamp() });
             else if (first && !_args.Json && !_args.Quiet)
@@ -139,7 +144,7 @@ public sealed partial class CliApplication
             if (stream && partial.Length > 0)
                 output.WriteLine();
             else if (code == 0)
-                output.WriteLine(Clean(text));
+                output.WriteLine((text.Length == 0 ? "" : AssistantLabel()) + Clean(text));
             if (error != null)
                 diagnostics.WriteLine(error);
             if (_args.Has("verbose"))

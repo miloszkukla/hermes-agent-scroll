@@ -105,10 +105,12 @@
                   <Button Classes="compact" Click="Branch" IsVisible="{Binding CanBranch}" ToolTip.Tip="Branch from here" AutomationProperties.Name="Branch from here">
                     <ic:SymbolIcon Symbol="BranchFork" FontSize="15"/>
                   </Button>
-                  <TextBlock Text="{Binding Time}" Classes="signal" VerticalAlignment="Center"/>
+                  <TextBlock Text="{Binding Time}" Classes="signal" VerticalAlignment="Center"
+                             IsVisible="{Binding $parent[views:ChatView].ShowTimestamps}"/>
                 </StackPanel>
                 <StackPanel HorizontalAlignment="Right" Orientation="Horizontal" Spacing="4" IsVisible="{Binding IsUser}">
-                  <TextBlock Text="{Binding Time}" Classes="signal" VerticalAlignment="Center"/>
+                  <TextBlock Text="{Binding Time}" Classes="signal" VerticalAlignment="Center"
+                             IsVisible="{Binding $parent[views:ChatView].ShowTimestamps}"/>
                   <Button Classes="compact" Click="Edit" IsVisible="{Binding CanEdit}" ToolTip.Tip="Edit in a new branch" AutomationProperties.Name="Edit in a new branch">
                     <ic:SymbolIcon Symbol="Edit" FontSize="15"/>
                   </Button>
@@ -140,6 +142,29 @@
     <StackPanel x:Name="Entry" Grid.Row="3" VerticalAlignment="Bottom" Margin="20,0" MaxWidth="960" Spacing="14">
       <TextBlock x:Name="Greeting" Text="Welcome to Hermes Agent" IsVisible="False" FontSize="31"
                  TextAlignment="Center" TextWrapping="Wrap" FontWeight="SemiBold" Margin="0,0,0,4"/>
+      <Border IsVisible="{Binding HasFast}" Background="{DynamicResource Surface}" Padding="14,8" CornerRadius="10">
+        <Grid ColumnDefinitions="*,Auto" ColumnSpacing="10">
+          <StackPanel Spacing="2" VerticalAlignment="Center">
+            <TextBlock Classes="signal" Text="{Binding FastLabel}" ToolTip.Tip="{Binding FastLabel}"
+                       TextTrimming="CharacterEllipsis" MaxLines="1"/>
+            <TextBlock Classes="muted" Text="Higher charges may apply" TextWrapping="Wrap"/>
+          </StackPanel>
+          <Button Grid.Column="1" x:Name="NormalSpeedButton" Classes="outline" Click="NormalSpeed" Content="Normal"
+                  IsEnabled="{Binding !Busy}" ToolTip.Tip="Clear the speed preference for new messages"/>
+        </Grid>
+      </Border>
+      <Border IsVisible="{Binding HasLiveStatus}" Background="{DynamicResource Surface}" Padding="14,8" CornerRadius="10">
+        <StackPanel Spacing="6">
+          <Grid ColumnDefinitions="*,Auto" ColumnSpacing="10">
+            <TextBlock Classes="signal" Text="{Binding LiveStatus}" VerticalAlignment="Center" TextWrapping="Wrap"/>
+            <Button Grid.Column="1" Classes="outline" x:Name="EndPreviewButton" Click="EndPreview" Content="Disconnect"
+                    ToolTip.Tip="End live viewing. The reply continues in the original window."/>
+          </Grid>
+          <ScrollViewer IsVisible="{Binding HasLiveText}" MaxHeight="128" x:Name="LiveScroll">
+            <TextBlock Text="{Binding LiveText}" TextWrapping="Wrap" AutomationProperties.Name="Temporary live reply"/>
+          </ScrollViewer>
+        </StackPanel>
+      </Border>
       <Button x:Name="BackgroundButton" Classes="outline" IsVisible="{Binding HasBackground}"
               HorizontalAlignment="Left" Click="OpenBackground" Content="{Binding BackgroundLabel}"
               AutomationProperties.Name="Inspect background tasks and reviews"/>

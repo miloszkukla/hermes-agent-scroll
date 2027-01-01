@@ -3,7 +3,7 @@ using System.Text;
 namespace Hermes.Context;
 
 /// <summary>Recognizes thinking tags in a single assistant reply. Never run on user input.</summary>
-internal sealed class InlineReasoning
+internal sealed partial class InlineReasoning
 {
     private static readonly string[] Names =
     [
@@ -41,12 +41,15 @@ internal sealed class InlineReasoning
         return visible.ToString();
     }
 
-    internal string Feed(string text)
+    internal string Feed(string text) => Feed(text, clipboard: false);
+
+    private string Feed(string text, bool clipboard)
     {
         if (_discard || text.Length == 0) return "";
         var result = new StringBuilder(Math.Min(1024, text.Length));
-        foreach (char ch in text)
+        for (int offset = 0; offset < text.Length; offset++)
         {
+            char ch = text[offset];
             if (_discard) break;
             if (_attributeEnd != 0)
             {
@@ -67,6 +70,7 @@ internal sealed class InlineReasoning
             if (ch == '<' && (_hidden.Count != 0 || !Literal))
             {
                 _mention = null;
+                if (clipboard && SkipCall(text, ref offset, result)) continue;
                 _prefix[_length++] = ch;
             }
             else

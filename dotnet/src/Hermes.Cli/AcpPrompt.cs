@@ -153,6 +153,8 @@ internal sealed partial class AcpServer
         {
             host.Pause.EnsureRunning();
             var (text, files) = await ContentAsync(args, token);
+            CliApplication.GuardLiveControl(text);
+            CliApplication.GuardFastControl(text);
             CliApplication.GuardWorktreeControl(text);
             bool streamed = false;
             var calls = new List<ToolCall>();

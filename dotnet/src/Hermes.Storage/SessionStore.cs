@@ -220,6 +220,8 @@ public sealed partial class SessionStore : IDisposable
                     summary_for INTEGER
                 ) STRICT;
                 CREATE INDEX IF NOT EXISTS transcript ON messages(session_id, visible, id);
+                CREATE INDEX IF NOT EXISTS assistant_responses ON messages(session_id, id)
+                    WHERE visible=1 AND role='assistant' AND summary_for IS NULL;
                 CREATE VIRTUAL TABLE IF NOT EXISTS messages_fts USING fts5(
                     content, content='messages', content_rowid='id', tokenize='trigram'
                 );
@@ -244,6 +246,7 @@ public sealed partial class SessionStore : IDisposable
             WorkerSchema(tx);
             SideJobSchema(tx);
             TitleSchema(tx);
+            TransferSchema(tx);
             LibrarySchema(tx);
             LifetimeSchema(tx, upgrade);
             if (version == SchemaVersion)
@@ -255,6 +258,7 @@ public sealed partial class SessionStore : IDisposable
             // creation can still downgrade its header. Retire that proof forever.
             else if (lostProof) DisableRetention(tx);
             MixtureSchema(tx);
+            ServiceTierSchema(tx);
         });
         CollectLifetimes(scan: true);
     }
@@ -378,7 +382,12 @@ public sealed partial class SessionStore : IDisposable
     });
 
     public void AddUsage(string id, long inputTokens, long outputTokens, string? model = null,
-        long cachedTokens = 0, DateTimeOffset? timestamp = null) => Write(tx =>
+        long cachedTokens = 0, DateTimeOffset? timestamp = null) =>
+        Write(tx => RecordSessionUsage(tx, id, inputTokens, outputTokens, model, cachedTokens,
+            DateOnly.FromDateTime((timestamp ?? DateTimeOffset.UtcNow).UtcDateTime)));
+
+    private void RecordSessionUsage(SqliteTransaction tx, string id, long inputTokens, long outputTokens,
+        string? model, long cachedTokens, DateOnly day)
     {
         ArgumentOutOfRangeException.ThrowIfNegative(inputTokens);
         ArgumentOutOfRangeException.ThrowIfNegative(outputTokens);
@@ -393,9 +402,8 @@ public sealed partial class SessionStore : IDisposable
                 throw Missing();
             model ??= Text(row, 0);
         }
-        var day = DateOnly.FromDateTime((timestamp ?? DateTimeOffset.UtcNow).UtcDateTime);
         RecordUsage(tx, id, day, model, inputTokens, outputTokens, cachedTokens, 1);
-    });
+    }
 
     public void Delete(string id) => Write(tx =>
     {

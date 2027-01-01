@@ -199,7 +199,8 @@ public sealed partial class MainWindow
     }
 
     private async Task RunLocalTurnsAsync(ChatViewModel chat, ChatMessage? initial = null, string? draft = null,
-        SessionGoal? goal = null, int? additionalTurns = null, SessionLoop? loop = null, ReviewedWorkspaceInput? workspaceInput = null)
+        SessionGoal? goal = null, int? additionalTurns = null, SessionLoop? loop = null, ReviewedWorkspaceInput? workspaceInput = null,
+        LiveReplyShare? share = null, FastSelection? fast = null)
     {
         var host = _host;
         var id = chat.Id!;
@@ -228,7 +229,8 @@ public sealed partial class MainWindow
                 await SendLocalTurnAsync(chat, null, null, null, null, cts.Token, goal, additionalTurns, loop);
                 return;
             }
-            var success = initial == null || await SendLocalTurnAsync(chat, initial, draft, null, null, cts.Token, workspaceInput: workspaceInput);
+            var success = initial == null || await SendLocalTurnAsync(chat, initial, draft, null, null, cts.Token,
+                workspaceInput: workspaceInput, share: share, fast: fast);
             while (success && !_closing && !_checkingClose && !cts.IsCancellationRequested)
             {
                 if (chat.SavingInput is { } saving) await saving;

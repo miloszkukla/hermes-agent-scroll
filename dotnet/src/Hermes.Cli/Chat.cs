@@ -11,19 +11,18 @@ public sealed partial class CliApplication
 
     private void UseEditor(bool gateway = false, TerminalSideQuestions? questions = null)
     {
+        var surface = gateway ? TerminalSurface.Connected : _args.Command == "local" ? TerminalSurface.Local : TerminalSurface.Private;
+        bool chat = gateway || _args.Command is "chat" or "local";
+        if (chat) StartDisplay(surface);
         if (Interactive && terminal && ReferenceEquals(input, Console.In) && ReferenceEquals(diagnostics, Console.Error)
             && TerminalEditor.Supported)
         {
-            string[] commands = _args.Command is "bundles" or "curator" or "autoprune" or "moa" or "worktree" ? [] : _args.Command == "local" ? LocalChatCommands :
-                gateway ? ["/help", "/context", "/ctx", "/activity", "/plan", "/controls", "/agents", "/tasks", "/btw",
-                    "/bg", "/background", "/review", "/prompt", "/compose",
-                    "/new", "/reset", "/clear", "/resume", "/continue", "/title", "/rename", "/branch", "/fork",
-                    "/queue", "/q", "/steer", "/s", "/stop", "/discard", "/quit", "/exit"] :
-                SlashHelp.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries)
-                    .Where(s => s.StartsWith('/')).Concat(SkillCommands().Keys).Distinct().ToArray();
+            string[] commands = !chat ? [] : TerminalCatalog.BuiltIns(surface).Select(row => row.Name)
+                .Concat(surface == TerminalSurface.Private ? SkillCommands().Keys.Where(key => !DisplayCommand(key)) : []).Distinct().ToArray();
             _editor = new TerminalEditor(diagnostics, commands)
             {
                 Questions = questions,
+                PaletteEntries = chat ? () => PaletteEntries(surface) : null,
                 BundleInput = line => WriteControlReason(line) == BundleRefusal
             };
             if (!gateway && _args.Command == "chat" && _host.Settings.Allows(Toolset.Skills))
@@ -32,7 +31,7 @@ public sealed partial class CliApplication
         }
     }
 
-    private sealed class Conversation(TerminalSideQuestions questions)
+    private sealed class Conversation(TerminalSideQuestions questions) : IDisposable
     {
         public TerminalSideQuestions Questions { get; } = questions;
         public SessionInfo? Session;
@@ -50,13 +49,27 @@ public sealed partial class CliApplication
         public List<ChatAttachment> Files { get; } = [];
         public Dictionary<string, StagedInput> Parked { get; } = new(StringComparer.Ordinal);
         public string? Skill;
+        public FastSelection? Fast;
+        public LiveReplyShare? Live;
+        public SessionInfo? WhenArmed;
         public bool WatchWorkers;
         public bool First = true;
         public string Personality = "none";
         private readonly Dictionary<string, string> _styles = [];
 
+        public void Dispose() => StopLive();
+
+        public void StopLive()
+        {
+            Live?.Dispose();
+            Live = null;
+            WhenArmed = null;
+        }
+
         public void SwitchTo(SessionInfo? session, bool inheritStyle)
         {
+            Fast = null;
+            StopLive();
             Questions.Cancel();
             Questions.Jobs.Detach();
             ReferenceDraft = null;
@@ -118,36 +131,50 @@ public sealed partial class CliApplication
         {
             if (files.Count >= Attachments.Limit)
                 throw new ArgumentException($"Attach at most {Attachments.Limit} files.");
-            files.Add(await Attachments.ReadAsync(path, token));
+            files.Add(await ReadChatAttachmentAsync(path, token));
         }
         return files;
+    }
+
+    private static async Task<ChatAttachment> ReadChatAttachmentAsync(string path, CancellationToken token)
+    {
+        var file = await Attachments.ReadAsync(path, token);
+        LiveReplyShare.RejectInvitation("", [file]);
+        return file;
     }
 
     private async Task<string?> PromptAsync(CancellationToken token, Conversation? chat = null,
         TerminalSideQuestions? gateway = null)
     {
         var edit = chat?.Rewind;
+        string? speed = chat?.Fast is { } fast && edit == null ? FastCommand.Word(fast.Mode) : null;
         if (edit != null) DiscardTerminalInput(token);
         if (_editor != null)
         {
+            if (chat != null)
+                PrepareBar(chat.Session?.Id, chat.Model ?? chat.Session?.Model ?? _host.Settings.Model,
+                    _host.Settings.ContextWindow, chat.QueueHeld, chat.Files.Count);
             ReferenceCompletion? complete = CanReviewLocalInput && chat is { SelectedWorkspace: true, Workspace: not null }
                 ? (text, cursor, ct) => _host.SuggestWorkspaceReferencesAsync(chat.Session?.Id, text, cursor, chat.Workspace, ct)
                 : null;
             if (edit != null) return await _editor.ReadAsync(token, "edit", edit.Text, complete);
-            return await _editor.ReadAsync(token, suggest: complete, rewind: CanReviewLocalInput && chat?.Session != null);
+            return await _editor.ReadAsync(token, suggest: complete, rewind: CanReviewLocalInput && chat?.Session != null,
+                history: chat?.Live == null, speed: speed);
         }
         if (edit != null) ShowPlainEdit(edit);
+        if (speed != null) diagnostics.Write($"[{speed}] ");
         diagnostics.Write(edit == null ? "you › " : "edit › ");
         diagnostics.Flush();
         var notices = chat?.Questions ?? gateway;
-        var lineRead = ReadLineAsync(token);
+        var lineRead = ReadLineAsync(token, prompt: true);
         while (edit == null && notices?.Ready is { } ready && await Task.WhenAny(ready, lineRead) == ready)
         {
             token.ThrowIfCancellationRequested();
             notices.PublishReady();
             if (!lineRead.IsCompleted)
             {
-                diagnostics.Write("you › ");
+                    if (speed != null) diagnostics.Write($"[{speed}] ");
+                    diagnostics.Write("you › ");
                 diagnostics.Flush();
             }
         }
@@ -156,7 +183,7 @@ public sealed partial class CliApplication
         {
             diagnostics.Write("  … › ");
             diagnostics.Flush();
-            if (await ReadLineAsync(token) is not { } line)
+            if (await ReadLineAsync(token, prompt: true) is not { } line)
                 break;
             text = text[..^1] + "\n" + line;
         }
@@ -176,7 +203,7 @@ public sealed partial class CliApplication
             if (run.Ran) diagnostics.WriteLine(Clean(run.Summary));
             if (ask) diagnostics.WriteLine("Low disk space. Use /autoprune to review the 90-day chat retention option.");
         }
-        var chat = new Conversation(questions) { Model = _args.Get("model") };
+        using var chat = new Conversation(questions) { Model = _args.Get("model") };
         chat.SelectedWorkspace = _args.Has("workspace") || _args.Has("project") || _host.Settings.Workspace != null;
         chat.Files.AddRange(await ReadFilesAsync(token));
         if (!Interactive && (_args.Has("name") || _args.Has("create-if-missing")) &&
@@ -224,6 +251,13 @@ public sealed partial class CliApplication
             token.ThrowIfCancellationRequested();
             try
             {
+                if (HasLiveInvitation(question)) throw new ArgumentException(InvitationRefusal);
+                if (chat.Live != null && (chat.Rewind != null || question?.TrimStart().StartsWith('/') == true &&
+                    SplitCommand(question).Command != "/live"))
+                {
+                    chat.StopLive();
+                    diagnostics.WriteLine("Live sharing stopped before this command.");
+                }
                 if (typed && chat.Rewind != null)
                 {
                     if (string.IsNullOrWhiteSpace(question))
@@ -281,7 +315,10 @@ public sealed partial class CliApplication
                         throw new ArgumentException("Enter a question with -z, attach a file or pipe a prompt on stdin.");
                     continue;
                 }
-                int code = await SubmitConversationAsync(chat, question, token, typedLine: typed ? question : null);
+                int code = chat.Live != null
+                    ? await SubmitSharedTurnAsync(chat, question!, token)
+                    : await SubmitConversationAsync(chat, question, token, typedLine: typed ? question : null,
+                        fast: DirectFastMode(chat, question, typed));
                 if (!Interactive)
                     return code;
             }
@@ -289,7 +326,15 @@ public sealed partial class CliApplication
             {
                 diagnostics.WriteLine(SafeError(ex));
             }
-            finally { question = null; }
+            finally
+            {
+                question = null;
+                if (chat.Fast is { } choice && choice.SessionId != chat.Session?.Id)
+                {
+                    chat.Fast = null;
+                    diagnostics.WriteLine("Speed choice cleared. Use /fast in the new chat to review it again.");
+                }
+            }
         }
         while (Interactive && !token.IsCancellationRequested);
         return token.IsCancellationRequested ? 130 : 0;
@@ -304,6 +349,7 @@ public sealed partial class CliApplication
 
         if (IsSessionCommand(action) && (!CanReviewLocalInput || !LocalTerminal || _editor?.RestoredSteering == true))
             throw new InvalidOperationException("Select private chats in an interactive terminal.");
+        if (TerminalNavigation(TerminalSurface.Private, action, argument)) return true;
         if (WriteCommand.Parse(action, argument) is { } write)
         {
             await ReviewWritesAsync(write, token);
@@ -317,12 +363,20 @@ public sealed partial class CliApplication
 
         switch (action)
         {
+            case "/fast":
+                await FastCommandAsync(chat, command, argument, token);
+                break;
+            case "/live":
+                await LiveCommandAsync(chat, command, argument, token);
+                break;
             case "/discard":
                 throw new InvalidOperationException(DiscardRefusal);
             case "/quit" or "/exit":
                 return false;
             case "/help" or "/?":
                 output.WriteLine(SlashHelp);
+                output.WriteLine(TerminalCatalog.Help);
+                output.WriteLine("Use /help skills to list private skill shortcuts.");
                 break;
             case "/pause":
                 PauseSlash(argument);
@@ -450,6 +504,7 @@ public sealed partial class CliApplication
             case "/usage":
                 var session = Current();
                 output.WriteLine($"Session {session.Id} • {session.MessageCount} messages • {session.InputTokens} in • {session.OutputTokens} out");
+                if (!session.ApiManaged) SessionTiers(session.Id);
                 break;
             case "/export":
                 await ExportAsync(Current().Id, argument.Length == 0 ? null : argument, token);
@@ -493,6 +548,7 @@ public sealed partial class CliApplication
                     }
                     chat.Questions.Cancel();
                     chat.Model = argument;
+                    chat.Fast = null;
                     chat.ReferenceDraft = null;
                     chat.Held = null;
                 }
@@ -519,6 +575,9 @@ public sealed partial class CliApplication
                 break;
             case "/autoprune":
                 await AutopruneAsync(token, chat, argument);
+                break;
+            case "/sethome" or "/set-home" or "/handoff" or "/topic":
+                await TerminalTransferAsync(chat, action, argument, token);
                 break;
             case "/moa":
                 await MixtureSlashAsync(chat, argument, token);
@@ -553,10 +612,13 @@ public sealed partial class CliApplication
             case "/cron" or "/routines":
                 ShowRoutines();
                 break;
+            case "/copy" or "/paste":
+                await ClipboardCommandAsync(chat, command, action, argument, token);
+                break;
             case "/attach":
                 if (chat.Files.Count == Attachments.Limit)
                     throw new ArgumentException("Attachment limit reached.");
-                chat.Files.Add(await Attachments.ReadAsync(argument, token));
+                chat.Files.Add(await ReadChatAttachmentAsync(argument, token));
                 diagnostics.WriteLine($"{chat.Files.Count} files attached.");
                 break;
             case "/detach":
@@ -582,6 +644,8 @@ public sealed partial class CliApplication
         /agents [watch|status]   /tasks   /agents tail ID   /agents steer ID TEXT   /agents stop ID
         During a native turn, Ctrl+T toggles live worker updates.
         /btw QUESTION   /btw --cancel   Ask separately without changing the conversation.
+        /live share   /live watch   /live status   /live stop   Preview one reply in another local window.
+        /fast [status|normal|fast|auto|cold|ultrafast]   Review speed and possible extra cost for this chat.
         /bg TEXT   /background TEXT   /review [FOCUS]   Run a separately approved background task.
         /bg --list   /bg --show ID   /bg --stop ID   /bg -- TEXT
         /prompt [TEXT] or /compose [TEXT]   Review a message in an external editor.
@@ -609,9 +673,11 @@ public sealed partial class CliApplication
         /memory or /skills followed by pending, approval [on|off|status], diff ID, approve ID or reject ID.
         Use approve all or reject all for individual reviews. Decline to stop the list.
         /journey [--include-memory]   /inbox [RUN_ID]
+        /copy [NUMBER] copies a reply.   /paste stages a clipboard image in the current draft.
         /attach PATH   /detach   /checkpoints   /rollback [ID]   /learn [FOCUS]   /help   /quit
         /diff [working|staged|all|session] [--stat] [PATH]
         /worktree list   /worktree audit [ID]   /worktree new NAME   /worktree prune --dry-run
+        /sethome [approve ID|revoke]   /handoff [telegram|status|cancel]   Review a private continuation note
         /file-history [PATH]   /checkpoint-diff [--before|--after] ID PATH   /save-version ID PATH --as NEW_PATH
         Type a skill's name with a leading slash to run it now. Stack up to five before a question.
         Tab completes commands and local paths. Type @file:path:2-5 or @folder:src/ to review a selection.

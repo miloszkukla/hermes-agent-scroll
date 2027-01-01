@@ -9,12 +9,14 @@ namespace Hermes.Application;
 public sealed record UsageEstimate(decimal? AmountUsd, TokenUsage Priced, TokenUsage Unpriced,
     IReadOnlyList<ModelEstimate> Models)
 {
-    public bool IsPartial => AmountUsd.HasValue && UsagePricing.HasTokens(Unpriced);
+    internal bool Incomplete { get; init; }
+    public bool IsPartial => AmountUsd.HasValue && (Incomplete || UsagePricing.HasTokens(Unpriced));
 }
 
 public sealed record ModelEstimate(string? Model, decimal? AmountUsd, TokenUsage Priced, TokenUsage Unpriced)
 {
-    public bool IsPartial => AmountUsd.HasValue && UsagePricing.HasTokens(Unpriced);
+    internal bool Incomplete { get; init; }
+    public bool IsPartial => AmountUsd.HasValue && (Incomplete || UsagePricing.HasTokens(Unpriced));
 }
 
 /// <summary>Optional local USD estimates for tokens already selected by the profile's usage report.</summary>
@@ -38,11 +40,34 @@ public static class UsagePricing
         var models = new List<ModelEstimate>(report.Models.Count);
         var remaining = report.Totals;
         var unpriced = report.Totals;
+        var tiers = report.ServiceTiers.ToLookup(t => t.Model, StringComparer.Ordinal);
+        int matched = 0;
         foreach (var row in report.Models)
         {
             remaining = Subtract(remaining, row.Totals);
             card.TryGetValue(row.Model ?? "", out var rate);
-            var (input, output, cached) = row.Totals;
+            // Tier rows already contribute to the ordinary model totals. Remove
+            // their ineligible counters before splitting cached and regular input.
+            var eligible = row.Totals;
+            var unattributed = row.Totals;
+            long requests = row.Requests;
+            bool incomplete = false;
+            foreach (var tier in tiers[row.Model ?? ""])
+            {
+                if (tier.Requests <= 0 || tier.Requests > requests || tier.UnknownUsageRequests < 0 ||
+                    tier.UnknownUsageRequests > tier.Requests)
+                    throw new InvalidDataException("Inconsistent service tier requests.");
+                requests -= tier.Requests;
+                incomplete |= tier.UnknownUsageRequests > 0;
+                unattributed = Subtract(unattributed, tier.Totals);
+                eligible = Subtract(eligible, tier.Unpriced);
+                matched++;
+            }
+            if (requests == 0 && row.Requests > 0 && HasTokens(unattributed))
+                throw new InvalidDataException("Service tier usage does not match the model counters.");
+            // Direct single-request estimates can carry tier metadata on the counters.
+            if (Exclude(row.Totals.Tier) || Exclude(report.Totals.Tier)) eligible = new(0, 0);
+            var (input, output, cached) = eligible;
             // Cache reads are contained in input. If imported counters disagree, neither
             // input bucket is reliable, but an independent output charge remains usable.
             bool consistent = cached <= input;
@@ -55,12 +80,18 @@ public static class UsagePricing
             total += charge;
             unpriced = Subtract(unpriced, priced);
             models.Add(new(row.Model, HasTokens(priced) ? charge / 1_000_000m : null,
-                priced, Subtract(row.Totals, priced)));
+                priced, Subtract(row.Totals, priced)) { Incomplete = incomplete });
         }
+        if (matched != report.ServiceTiers.Count)
+            throw new InvalidDataException("Service tier usage does not match the selected models.");
         // Counts-only reports can intentionally omit all model attribution.
         var covered = Subtract(report.Totals, unpriced);
-        return new(HasTokens(covered) ? total / 1_000_000m : null, covered, unpriced, models.AsReadOnly());
+        return new(HasTokens(covered) ? total / 1_000_000m : null, covered, unpriced, models.AsReadOnly())
+            { Incomplete = report.UnknownUsageRequests > 0 || models.Any(m => m.Incomplete) };
     }
+
+    private static bool Exclude(ServiceTierUsage? tier) => tier != null &&
+        (tier.UnknownUsage || !ServiceTierSummary.Ordinary(tier.Requested, tier.Reported));
 
     internal static bool HasTokens(TokenUsage value) =>
         value.InputTokens > 0 || value.OutputTokens > 0 || value.CachedTokens > 0;

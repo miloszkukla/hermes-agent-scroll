@@ -100,7 +100,7 @@ public sealed partial class CliApplication
         CancellationToken token, bool gateway = false)
     {
         string[] secrets = TerminalSecrets();
-        if (SecretRedactor.Redact(seed, secrets) != seed)
+        if (HasLiveInvitation(seed) || SecretRedactor.Redact(seed, secrets) != seed)
             throw new ArgumentException("Remove sensitive text from the editor seed.");
         using var edit = CancellationTokenSource.CreateLinkedTokenSource(token);
         lock (_turnLock)
@@ -131,7 +131,7 @@ public sealed partial class CliApplication
 
         Task<bool> Review(string text, CancellationToken ct)
         {
-            if (SecretRedactor.Redact(text, secrets) != text)
+            if (HasLiveInvitation(text) || SecretRedactor.Redact(text, secrets) != text)
                 throw new InvalidOperationException("Remove sensitive text before sending the prompt. Nothing sent.");
             if (gateway && (WorkspaceReferences.HasReferences(text) || AttachedContext.IsExpanded(text)))
                 throw new InvalidOperationException("Review workspace references in a private local chat. Nothing sent.");

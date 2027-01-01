@@ -76,6 +76,12 @@ public sealed partial class MainWindow
         RequireComposer();
         var chat = _current;
         if (chat.IsGroup) throw new InvalidOperationException("Group chats currently support text messages only.");
+        var file = await ReadClipboardImageAsync();
+        if (_current == chat) AttachToDraft(file);
+    }
+
+    private async Task<ChatAttachment> ReadClipboardImageAsync()
+    {
         if (Clipboard == null) throw new InvalidOperationException("The clipboard is unavailable.");
         using var image = await Clipboard.TryGetBitmapAsync();
         if (image == null) throw new InvalidOperationException("Copy an image to the clipboard first.");
@@ -84,8 +90,7 @@ public sealed partial class MainWindow
         using var buffer = new MemoryStream();
         image.Save(buffer, PngBitmapEncoderOptions.Default);
         buffer.Position = 0;
-        var file = await Attachments.ReadAsync("clipboard.png", buffer, _lifetime.Token);
-        if (_current == chat) AttachToDraft(file);
+        return await Attachments.ReadAsync("clipboard.png", buffer, _lifetime.Token);
     }
 
     private void RequireComposer()

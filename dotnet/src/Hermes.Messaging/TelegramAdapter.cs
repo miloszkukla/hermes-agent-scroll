@@ -9,11 +9,12 @@ internal sealed partial class TelegramAdapter(AdapterSettings settings, HttpClie
 {
     private string? _username;
 
-    private async Task<JsonElement> CallAsync(string method, object body, CancellationToken token)
+    private async Task<JsonElement> CallAsync(string method, object body, CancellationToken token, Func<bool>? admitOnce = null)
     {
-        var response = await RequestAsync($"https://api.telegram.org/bot{Settings.Token}/{method}", body, token, delivery: method == "sendMessage")
+        var response = await RequestAsync($"https://api.telegram.org/bot{Settings.Token}/{method}", body, token,
+                delivery: method == "sendMessage", admitOnce: admitOnce)
             .ConfigureAwait(false);
-        if (!response.True("ok"))
+        if (!Unique(response) || !response.True("ok"))
             throw new HttpRequestException("Telegram request failed.");
         return response.Field("result");
     }
@@ -21,10 +22,12 @@ internal sealed partial class TelegramAdapter(AdapterSettings settings, HttpClie
     internal override async Task IdentifyAsync(CancellationToken token)
     {
         var bot = await CallAsync("getMe", new { }, token).ConfigureAwait(false);
-        if (bot.Number("id") is not > 0 || !bot.True("is_bot"))
+        if (!Unique(bot) || bot.Number("id") is not > 0 || !bot.True("is_bot"))
             throw new ConfigurationFailure();
         BotId = bot.Number("id")!.Value.ToString(CultureInfo.InvariantCulture);
         _username = bot.Text("username");
+        _topicsEnabled = Capability(bot, "has_topics_enabled");
+        _userTopics = Capability(bot, "allows_users_to_create_topics");
     }
 
     internal override async Task ListenAsync(Action<IncomingMessage> offer, CancellationToken token)
@@ -58,7 +61,8 @@ internal sealed partial class TelegramAdapter(AdapterSettings settings, HttpClie
         var chat = message.Field("chat");
         var author = message.Field("from");
         string? text = message.Text("text");
-        if (author.Field("is_bot").ValueKind != JsonValueKind.False ||
+        if (!Unique(update) || !Unique(message) || !Unique(chat) || !Unique(author) ||
+            author.Field("is_bot").ValueKind != JsonValueKind.False ||
             author.Number("id") is not long sender || sender <= 0 ||
             message.Number("message_id") is not long messageId || messageId <= 0 ||
             chat.Number("id") is not long peer || chat.Text("type") is not ("private" or "group" or "supergroup") ||
@@ -67,7 +71,7 @@ internal sealed partial class TelegramAdapter(AdapterSettings settings, HttpClie
             return null;
 
         bool direct = chat.Text("type") == "private";
-        if (direct && sender != peer || !direct && peer >= 0)
+        if (direct && (sender != peer || !UnambiguousTopic(message)) || !direct && peer >= 0)
             return null;
         TelegramVoice? voice = null;
         if (message.Field("voice").ValueKind == JsonValueKind.Object)
@@ -82,6 +86,7 @@ internal sealed partial class TelegramAdapter(AdapterSettings settings, HttpClie
             return null;
 
         bool mentioned = false;
+        string original = text;
         text = text.Trim();
         if (!string.IsNullOrEmpty(_username))
         {
@@ -104,8 +109,13 @@ internal sealed partial class TelegramAdapter(AdapterSettings settings, HttpClie
         string? topic = message.True("is_topic_message") && message.Number("message_thread_id") is > 0
             ? message.Number("message_thread_id")!.Value.ToString(CultureInfo.InvariantCulture)
             : null;
-        return new("telegram", BotId, sender.ToString(CultureInfo.InvariantCulture), peer.ToString(CultureInfo.InvariantCulture),
+        var input = new IncomingMessage("telegram", BotId, sender.ToString(CultureInfo.InvariantCulture), peer.ToString(CultureInfo.InvariantCulture),
             topic, messageId.ToString(CultureInfo.InvariantCulture), text, direct, mentioned) { Voice = voice };
+        if (!TransferControl.Reserved(text)) return AddressedControl(text) ? null : input;
+        if (voice != null || !PlainControl(message, original)) return null;
+        if (!direct) return input;
+        input = input with { TransferSentAt = message.Number("date") };
+        return Fresh(input) ? input with { TransferProof = Proof(input) } : null;
     }
 
     protected override Task SendChunkAsync(IncomingMessage message, string text, bool first, CancellationToken token) =>

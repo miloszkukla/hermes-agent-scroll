@@ -8,7 +8,8 @@ namespace Hermes.Cli;
 public sealed partial class CliApplication
 {
     private async Task<int> SubmitConversationAsync(Conversation chat, string? question, CancellationToken token,
-        ChatMessage? retry = null, ReviewedWorkspaceInput? review = null, string? typedLine = null, string? shortcut = null)
+        ChatMessage? retry = null, ReviewedWorkspaceInput? review = null, string? typedLine = null, string? shortcut = null,
+        LiveReplyShare? liveReply = null, FastSelection? fast = null)
     {
         if (retry == null && _host.Pause.IsPaused)
             return HoldInput(chat, question, typedLine, shortcut, chat.Rewind);
@@ -42,8 +43,14 @@ public sealed partial class CliApplication
         chat.Permit = null;
         int code = await RunTurnAsync(id, chat.Model ?? chat.Session.Model ?? _host.Settings.Model,
             (callbacks, ct) => NativeTurnAsync(chat, id, text, chat.Model, attachments,
-                callbacks with { Personality = chat.Personality, OfferFallbacks = Interactive && CanAsk, WorkspaceInput = review }, ct), chat.First, token,
+                callbacks with { Personality = chat.Personality, OfferFallbacks = Interactive && CanAsk && liveReply == null && fast == null,
+                    WorkspaceInput = review, LiveReply = liveReply, Fast = fast }, ct), chat.First, token,
             onPaused: () => held = true);
+        if (fast != null && code != 0)
+        {
+            chat.Fast = null;
+            diagnostics.WriteLine("Speed choice cleared. Review /fast again before a new direct message.");
+        }
         if (held && retry == null)
             return HoldInput(chat, question, typedLine, shortcut, editing ? new(null, "") : null, reported: true);
         if (retry == null)

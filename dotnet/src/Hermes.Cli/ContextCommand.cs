@@ -34,12 +34,14 @@ public sealed partial class CliApplication
         if (report.Categories.Count == 0 || report.ContextMax <= 0)
             return Print(new { available = false, reason = "context_unavailable" },
                 "The gateway has no context breakdown yet. Try again after the first turn.");
+        RecordContext(id, report);
         return Print(report, _args.Json ? "" : RenderContext(report, expanded: false));
     }
 
     private int ShowContext(string? id, bool expanded, CancellationToken token, string? workspace = null)
     {
         var report = id == null ? _host.NewContextBreakdown(workspace, token) : _host.ContextBreakdown(id, token);
+        RecordContext(id, report);
         return Print(report, _args.Json ? "" : RenderContext(report, expanded));
     }
 

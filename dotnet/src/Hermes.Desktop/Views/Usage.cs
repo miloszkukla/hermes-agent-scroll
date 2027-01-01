@@ -40,7 +40,8 @@ public sealed partial class MainWindow
             : host.ContextBreakdown(id, token, canUseDesktop: true), token);
         long context = budget.ContextUsed;
         if (chat != _current || host != _host) return;
-        sheet.Form.Children.Add(Ui.Label("CURRENT CHAT  //  " + chat.Title, "signal"));
+        var current = Ui.Label("", "signal");
+        sheet.Form.Children.Add(current);
         sheet.Form.Children.Add(Ui.Columns(Ui.Label(chat.Usage, "section"), Ui.Label($"Estimated context   {context:N0} / {host.Settings.ContextWindow:N0}", "muted"), "*,Auto"));
         sheet.Form.Children.Add(new ProgressBar { Height = 4, Maximum = host.Settings.ContextWindow, Value = Math.Min(context, host.Settings.ContextWindow) });
         sheet.Form.Children.Add(new Separator());
@@ -69,6 +70,8 @@ public sealed partial class MainWindow
             try { labels = await Task.Run(() => host.Mixtures.Labels(host.Mixtures.Read()), token); }
             catch (Exception ex) when (ex is not OperationCanceledException and not OutOfMemoryException) { labels = null; }
             if (request != generation || host != _host) return;
+            var names = new UsageLabels(labels == null ? null : labels.Visible);
+            current.Text = "CURRENT CHAT  //  " + names.Title(chat.Title);
             details.Children.Clear();
             var counters = new Grid { ColumnDefinitions = new("*,*,*"), ColumnSpacing = 14 };
             int index = 0;
@@ -86,17 +89,18 @@ public sealed partial class MainWindow
             string sessions = report.SessionCount == 1 ? "1 conversation" : $"{report.SessionCount:N0} conversations";
             details.Children.Add(Ui.Label($"{requests}   ·   {sessions}   ·   UTC", "muted"));
             if (report.UnknownUsageRequests > 0)
-                details.Children.Add(Ui.Label($"Mixture requests with unknown usage   {report.UnknownUsageRequests:N0}. Totals include only known tokens and costs.", "signal"));
+                details.Children.Add(Ui.Label($"Unknown usage for {Ui.Quantity(report.UnknownUsageRequests, "request")}. Totals include only reported tokens.", "muted"));
             if (estimate != null)
             {
                 string label = UsagePricing.Format(estimate.AmountUsd);
                 details.Children.Add(Ui.Columns(Ui.Label("Estimated cost", "section"),
-                    Ui.Label(estimate.IsPartial || report.UnknownUsageRequests > 0 ? label + "   ·   partial" : label, "section"), "*,Auto"));
+                    Ui.Label(estimate.IsPartial ? label + "   ·   partial" : label, "section"), "*,Auto"));
                 details.Children.Add(Ui.Label(
-                    (estimate.IsPartial ? "Some tokens have no rate and are excluded. " : "") +
-                    "Estimates use your current USD prices for every selected day. Actual charges can differ.", "muted"));
+                    (estimate.Unpriced is { InputTokens: 0, OutputTokens: 0, CachedTokens: 0 } ? "" : "Unpriced tokens are excluded. ") +
+                    "Current USD rates apply throughout. Actual charges can differ.", "muted"));
             }
             if (priceError != null) details.Children.Add(Ui.Label(priceError, "error"));
+            if (report.ServiceTiers.Count != 0) details.Children.Add(ServiceTierRows(report.ServiceTiers, names));
             var chartDays = days == 0 ? 14 : days;
             details.Children.Add(Ui.Label($"Daily tokens over the last {chartDays} days", "section"));
             details.Children.Add(DailyChart(today, report.Daily, chartDays));
@@ -104,7 +108,7 @@ public sealed partial class MainWindow
             foreach (var model in report.Models.Take(20))
             {
                 var price = estimate?.Models.FirstOrDefault(m => m.Model == model.Model);
-                var label = labels?.Visible(model.Model ?? "Unknown model") ?? "Model withheld";
+                var label = model.Model == null ? "Unknown model" : names.Model(model.Model);
                 if (price != null) label += "   ·   " + UsagePricing.Format(price.AmountUsd) + (price.IsPartial ? " (partial)" : "");
                 details.Children.Add(UsageLine(label, model.Totals));
             }
@@ -116,7 +120,7 @@ public sealed partial class MainWindow
                 {
                     foreach (var route in report.MixtureRoutes.Take(20))
                     {
-                        var name = labels.DescribeRoute(route.Model, route.Origin, route.RouteId);
+                        var name = labels.DescribeRoute(names.Model(route.Model), route.Origin, route.RouteId);
                         details.Children.Add(UsageLine(name, route.Totals));
                         details.Children.Add(Ui.Label($"Requests   {route.Requests:N0}   ·   Unknown usage   {route.UnknownUsageRequests:N0}", "muted"));
                     }
@@ -137,12 +141,12 @@ public sealed partial class MainWindow
                     sheet.Close();
                     Run(() => OpenAsync(item.Id));
                 }, "row");
-                button.Content = UsageLine(labels?.Visible(item.Title) ?? "Title withheld", item.Totals);
+                button.Content = UsageLine(names.Title(item.Title), item.Totals);
                 details.Children.Add(button);
             }
             if (report.Undated is { InputTokens: > 0 } or { OutputTokens: > 0 })
                 details.Children.Add(Ui.Label($"Undated history includes {report.Undated.InputTokens:N0} input and {report.Undated.OutputTokens:N0} output tokens. These totals appear only in All time.", "muted"));
-            details.Children.Add(Ui.Label("Only provider-reported usage is counted. Missing values may appear as zero. Cached tokens can also be included in the input count.", "muted"));
+            details.Children.Add(Ui.Label("Token totals use known provider counts. Missing counts can appear as zero. Cached reads can be part of input.", "muted"));
         }
 
         period.SelectionChanged += async (_, _) =>

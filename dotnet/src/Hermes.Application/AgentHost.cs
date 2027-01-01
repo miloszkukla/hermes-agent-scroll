@@ -38,6 +38,8 @@ public sealed record TurnCallbacks(
     internal Action<DelegatedWorker>? WorkerChanged { get; init; }
     public bool OfferFallbacks { get; init; }
     public ReviewedWorkspaceInput? WorkspaceInput { get; init; }
+    public LiveReplyShare? LiveReply { get; init; }
+    public FastSelection? Fast { get; init; }
     public Func<DesktopRequest, CancellationToken, Task<ToolResult>>? Desktop { get; init; }
 }
 
@@ -276,8 +278,10 @@ public sealed partial class AgentHost : IDisposable
 
     // FileShare.None provides a process lifetime lease. Never unlink the path while another
     // process could be opening it, or two owners could lock different inodes for the same chat.
-    private string LeasePath(string id) =>
-        Path.Combine(Profile.Home, "leases", Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(id))));
+    private string LeasePath(string id) => LeasePath(Profile.Home, id);
+
+    private static string LeasePath(string home, string id) =>
+        Path.Combine(home, "leases", Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(id))));
 
     /// <summary>An advisory status for local views. Mutations still require their own exclusive claim.</summary>
     public bool ChatInUse(string id)
@@ -294,12 +298,21 @@ public sealed partial class AgentHost : IDisposable
         catch (IOException) { return true; }
     }
 
-    private FileStream Claim(string id)
+    private FileStream Claim(string id, bool arming = false)
     {
-        var path = LeasePath(id);
+        var lease = Claim(Profile.Home, id);
+        if (!arming) DisarmLiveReply(id);
+        return lease;
+    }
+
+    private static FileStream Claim(string home, string id)
+    {
+        var path = LeasePath(home, id);
         Directory.CreateDirectory(Path.GetDirectoryName(path)!);
-        try { return new FileStream(path, FileMode.OpenOrCreate, FileAccess.Write, FileShare.None); }
+        FileStream lease;
+        try { lease = new FileStream(path, FileMode.OpenOrCreate, FileAccess.Write, FileShare.None); }
         catch (IOException ex) { throw new IOException("This chat is busy or its turn lease is unavailable.", ex); }
+        return lease;
     }
 
     public void DeleteChat(string sessionId)
@@ -379,6 +392,23 @@ public sealed partial class AgentHost : IDisposable
         Preferences? expectedSettings = null,
         QueueClaim? queued = null)
     {
+        if (callbacks?.LiveReply is { } share)
+        {
+            using var steering = callbacks.Steering;
+            var live = TakeLiveReply(share);
+            using (share)
+            {
+                Pause.EnsureRunning();
+                RequireLiveTurn(live, sessionId, text, callbacks, attachments, unattended, accessOverride,
+                    workspaceOnly, modelOverride, expectedWorkspace, queued);
+                using var lease = Claim(sessionId);
+                using var cancel = cancellationToken.Register(share.Dispose);
+                CheckLiveReply(live);
+                var direct = callbacks with { LiveReply = null, OfferFallbacks = false };
+                return await SendClaimedAsync(sessionId, text, direct, null, cancellationToken, false, null,
+                    false, modelOverride, null, expectedSettings, null, live: live).ConfigureAwait(false);
+            }
+        }
         if (Pause.IsPaused)
         {
             callbacks?.Steering?.Dispose();
@@ -406,8 +436,17 @@ public sealed partial class AgentHost : IDisposable
         string sessionId, string text, TurnCallbacks? callbacks, IReadOnlyList<ChatAttachment>? attachments,
         CancellationToken cancellationToken, bool unattended, AccessMode? accessOverride, bool workspaceOnly,
         string? modelOverride, string? expectedWorkspace, Preferences? expectedSettings, QueueClaim? queued,
-        ProviderOptions? expectedProvider = null)
+        ProviderOptions? expectedProvider = null, LiveGrant? live = null)
     {
+        if (callbacks?.LiveReply != null)
+            throw new InvalidOperationException("Share only a direct, attended private text message.");
+        FastTurn? fast = null;
+        if (callbacks?.Fast != null)
+        {
+            fast = BeginFastTurn(sessionId, text, callbacks, attachments, unattended, accessOverride, workspaceOnly,
+                modelOverride, expectedWorkspace, queued, expectedProvider, live);
+            callbacks = callbacks with { Fast = null, OfferFallbacks = false };
+        }
         bool messaging = unattended && accessOverride == AccessMode.Chat && callbacks?.MessagingStyle == true;
         string personality = workspaceOnly && !messaging ? "" : Personalities.Description(callbacks?.Personality);
         var session = Store.Get(sessionId) ?? throw new KeyNotFoundException("Chat not found.");
@@ -423,6 +462,7 @@ public sealed partial class AgentHost : IDisposable
         if (string.IsNullOrWhiteSpace(text) && attachments is not { Count: > 0 })
             throw new ArgumentException("Enter a message or attach a file.");
         if (attachments is { Count: > Attachments.Limit }) throw new ArgumentException("Too many attachments.");
+        if (!workspaceOnly && !unattended) LiveReplyShare.RejectInvitation(text, attachments);
         var bundleInput = callbacks?.WorkspaceInput is { Bundle: not null } input ? input : null;
         if (bundleInput != null)
         {
@@ -434,6 +474,7 @@ public sealed partial class AgentHost : IDisposable
         var stored = session;
         if (modelOverride != null) session = session with { Model = modelOverride };
         var provider = Provider(session.Model, out var settings, out var secrets, out var primary, session);
+        if (fast != null && primary != fast.Selection.Review.Provider) throw FastChanged();
         if (callbacks?.WorkspaceInput is { } reviewed)
         {
             if (workspaceOnly || unattended || queued != null || expectedProvider != null)
@@ -486,12 +527,15 @@ public sealed partial class AgentHost : IDisposable
             ? TitleFrom(string.IsNullOrWhiteSpace(text) ? attachments![0].Name : text) : null;
         pending.Add(new ChatMessage("user", text, Attachments: attachments));
         cancellationToken.ThrowIfCancellationRequested();
+        if (live != null) CheckLiveReply(live, primary);
+        if (fast != null) CheckFastTurn(fast.Selection, fast.Boundary, beforeCommit: true);
         var committed = bundleInput == null
-            ? Store.AppendBatch(sessionId, pending, queued, prompt?.Enrollment, initialTitle)
+            ? Store.AppendBatch(sessionId, pending, queued, prompt?.Enrollment, initialTitle, expectedLive: live?.Boundary ?? fast?.Boundary)
             : AppendBundle(bundleInput, stored, primary, text, tools.Definitions, pending, prompt?.Enrollment,
                 initialTitle, cancellationToken);
         if (bundleInput != null)
             await Bundles.RecordUseAsync(bundleInput.Bundle!.Invocation, CancellationToken.None).ConfigureAwait(false);
+        using var preview = live == null ? null : new LiveReplyPublication(live.Share, live.Masks, committed[^1].Sequence);
         callbacks.Committed?.Invoke(committed[^1]);
         ChatMessage[] replay = [.. history, .. committed];
         if (prompt != null) replay[0] = replay[0] with { Content = prompt.Effective };
@@ -513,15 +557,30 @@ public sealed partial class AgentHost : IDisposable
 
         void RecordUsage(TokenUsage usage, string model)
         {
-            Store.AddUsage(sessionId, usage.InputTokens, usage.OutputTokens, model, usage.CachedTokens);
+            if (usage.Tier != null) Store.AddTierUsage(sessionId, model, usage);
+            else Store.AddUsage(sessionId, usage.InputTokens, usage.OutputTokens, model, usage.CachedTokens);
             callbacks.Usage?.Invoke(usage);
         }
 
-        var answer = await new AgentLoop(fallbacks ?? provider).RunAsync(transcript, tools.Definitions, tools.ExecuteAsync, Publish,
-            callbacks.Delta ?? (_ => { }), compressor.SelectAsync, usage => RecordUsage(usage, fallbacks?.ActiveModel ?? primary.Model),
+        Task<ChatMessage> Commit(ChatMessage row)
+        {
+            var saved = Store.Append(sessionId, row);
+            preview?.Reset(saved.Sequence);
+            return Task.FromResult(saved);
+        }
+
+        var delta = callbacks.Delta ?? (_ => { });
+        var generation = fast == null ? fallbacks ?? provider : _createProvider(primary with
+        {
+            FastWindow = fast.Window,
+            AllowRequestRetries = false
+        });
+        var answer = await new AgentLoop(generation).RunAsync(transcript, tools.Definitions, tools.ExecuteAsync, Publish,
+            preview?.Observe(delta) ?? delta, compressor.SelectAsync, usage => RecordUsage(usage, fallbacks?.ActiveModel ?? primary.Model),
             settings.MaxIterations, cancellationToken,
-            row => Task.FromResult(Store.Append(sessionId, row)), callbacks.Steering)
+            Commit, callbacks.Steering)
             .ConfigureAwait(false);
+        preview?.Dispose();
         if (settings.AutoReview && settings.Allows(Toolset.Memory | Toolset.Skills) && approve != null &&
             !cancellationToken.IsCancellationRequested)
         {
@@ -656,6 +715,7 @@ public sealed partial class AgentHost : IDisposable
 
     public void Dispose()
     {
+        CloseLiveReplies();
         Retention.Stop();
         CloseMixtures();
         CloseSideJobs();

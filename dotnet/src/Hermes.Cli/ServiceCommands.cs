@@ -83,10 +83,12 @@ public sealed partial class CliApplication
         if (_args.Action != "run")
             throw new ArgumentException("Use messaging status or messaging run. See docs/Messaging.md.");
         bool IsPaused() => _host.Pause.IsPaused;
-        var route = new MessagingConversations(_host.Profile.Home, _host.Settings, createProvider, isPaused: IsPaused);
+        var route = new MessagingConversations(_host.Profile.Home, _host.Settings, createProvider, isPaused: IsPaused,
+            transferOwner: _host);
         await MessagingHost.RunAsync(Path.Combine(_host.Profile.Home, "messaging.db"), route.CreateAsync,
             route.RespondAsync, token, log: text => diagnostics.WriteLine(Clean(SecretRedactor.Redact(text))),
-            transcription: _host.Settings.Transcription, usage: route.UsageAsync, control: route.ControlAsync, isPaused: IsPaused);
+            transcription: _host.Settings.Transcription, usage: route.UsageAsync, control: route.ControlAsync, isPaused: IsPaused,
+            transfer: route.TransferAsync);
         return 0;
     }
 }

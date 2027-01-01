@@ -148,6 +148,7 @@ public sealed partial class CliApplication
         {
             if (Interactive && text == null)
             {
+                PrepareBar(snapshot.Id, snapshot.Model, 0, queue.Busy, files.Count);
                 text = await PromptAsync(token, gateway: questions);
                 bool pasted = _editor?.LiteralInput == true;
                 if (text == null || !pasted && text.Trim() is "/quit" or "/exit")
@@ -162,7 +163,7 @@ public sealed partial class CliApplication
                     text = null;
                     continue;
                 }
-                if (WriteControlReason(text) is { } refusal)
+                if (WriteControlReason(text, allowNavigation: !pasted) is { } refusal)
                 {
                     diagnostics.WriteLine(refusal);
                     text = null;
@@ -175,6 +176,11 @@ public sealed partial class CliApplication
                     if (text == null) continue;
                 }
                 var (command, argument) = literal ? ("", "") : SplitCommand(text);
+                if (TerminalNavigation(TerminalSurface.Connected, command, argument))
+                {
+                    text = null;
+                    continue;
+                }
                 if (IsSessionCommand(command))
                 {
                     try
@@ -288,7 +294,7 @@ public sealed partial class CliApplication
                     text = null;
                     continue;
                 }
-                if (!literal && text.Trim() == "/help")
+                if (command is "/help" or "/?")
                 {
                     output.WriteLine("Type a message, /context, /activity, /controls, /agents or /quit. Use gateway list and --resume ID to change conversations.");
                     output.WriteLine(QueueCommand.Help);
@@ -299,6 +305,7 @@ public sealed partial class CliApplication
                     output.WriteLine("/prompt [TEXT] or /compose [TEXT]   Review a message in an external editor.");
                     output.WriteLine(WorkerCommand.Usage);
                     output.WriteLine(SideUsage);
+                    output.WriteLine(TerminalCatalog.Help);
                     text = null;
                     continue;
                 }
@@ -358,6 +365,7 @@ public sealed partial class CliApplication
                     await client.SubmitImagesAsync(id, text, files, cancellationToken: token);
             if (receipt.Status is "rejected" or "cancelled" or "failed")
                 throw new InvalidOperationException("The gateway declined this submission.");
+            LiveUser();
             var answer = new StringBuilder();
             var updates = new WorkerUpdates(diagnostics);
             string[]? secrets = null;
@@ -415,7 +423,7 @@ public sealed partial class CliApplication
                             queue.Busy = queue.Seen is { Length: > 0 };
                             return final;
                         }
-                        if (_args.Has("no-stream") || answer.Length == 0) output.WriteLine(Clean(final));
+                        if (_args.Has("no-stream") || answer.Length == 0) output.WriteLine(AssistantLabel() + Clean(final));
                         callbacks.Committed?.Invoke(new ChatMessage("user", ""));
                         answer.Clear();
                         receipt = queue.Follow[0];

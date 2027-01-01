@@ -15,14 +15,15 @@ public sealed partial class CliApplication
         return known.Concat(selected).Where(value => value.Length > 0).Distinct().ToArray();
     }
 
-    private static IReadOnlyList<MixtureRouteUsage> VisibleMixtureRoutes(IReadOnlyList<MixtureRouteUsage> routes, string[] secrets)
+    private static IReadOnlyList<MixtureRouteUsage> VisibleMixtureRoutes(IReadOnlyList<MixtureRouteUsage> routes, string[] secrets,
+        UsageLabels labels)
     {
         if (routes.Count == 0) return [];
         return routes.Select(route => route with
         {
             Origin = SafeOrigin(route.Origin, secrets),
             RouteId = SafeRouteId(route.RouteId, secrets),
-            Model = TerminalText.Visible(route.Model, secrets, 256)
+            Model = labels.Model(route.Model)
         }).ToArray();
     }
 

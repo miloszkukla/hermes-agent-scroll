@@ -23,7 +23,7 @@ public sealed partial class AgentHost
         title tools toolsets topic topup ts undo update upgrade usage v verbose version voice wake
         whoami worktree yolo
         activity api attach background board bundle cancel cd checkpoint-diff checkpoints continue
-        controls detach draft file-history hub images inbox list local messaging models pin processes
+        controls detach draft file-history hub images inbox list live local messaging models pin processes
         project projects recall rename restore routines save-version search settings skill soul
         sources split starmap theme unpin webhooks workspace
         """.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries));

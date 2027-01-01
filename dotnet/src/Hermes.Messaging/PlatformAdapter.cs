@@ -69,7 +69,7 @@ internal abstract class PlatformAdapter(AdapterSettings settings, HttpClient cli
 
     protected async Task<JsonElement> RequestAsync(string url, object? body, CancellationToken token,
         AuthenticationHeaderValue? authorization = null, HttpMethod? method = null,
-        Action<HttpRequestHeaders>? configureHeaders = null, bool delivery = false)
+        Action<HttpRequestHeaders>? configureHeaders = null, bool delivery = false, Func<bool>? admitOnce = null)
     {
         for (int attempt = 0; ; attempt++)
         {
@@ -80,12 +80,13 @@ internal abstract class PlatformAdapter(AdapterSettings settings, HttpClient cli
                 request.Content = JsonContent.Create(body, options: Json);
             var report = delivery ? Settings.Report : null;
             report?.BeforeWrite(token);
+            if (admitOnce?.Invoke() == false) throw new ConfigurationFailure();
             using var response = await client.SendAsync(request, token).ConfigureAwait(false);
             if ((int)response.StatusCode is 400 or 401 or 403 or 404 or 405 or 413 or 415 or 422 or 429)
                 report?.Rejected();
             if (response.StatusCode is HttpStatusCode.Unauthorized or HttpStatusCode.Forbidden or HttpStatusCode.Conflict)
                 throw new ConfigurationFailure();
-            if (response.StatusCode == HttpStatusCode.TooManyRequests && attempt == 0 && !Settings.IsBridge && Settings.Report == null)
+            if (response.StatusCode == HttpStatusCode.TooManyRequests && attempt == 0 && admitOnce == null && !Settings.IsBridge && Settings.Report == null)
             {
                 double? delay = response.Headers.RetryAfter?.Delta?.TotalSeconds;
                 if (delay == null)

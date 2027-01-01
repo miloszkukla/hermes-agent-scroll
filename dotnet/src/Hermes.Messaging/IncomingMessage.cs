@@ -27,6 +27,12 @@ public sealed record IncomingMessage(
     [JsonInclude, JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
     internal bool ShowFooter { get; init; }
 
+    [JsonInclude, JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    internal string? TransferProof { get; init; }
+
+    [JsonInclude, JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    internal long? TransferSentAt { get; init; }
+
     // Loaded at dispatch so earlier queued style changes have taken effect.
     [JsonIgnore]
     public string? Personality { get; init; }
@@ -39,7 +45,7 @@ public sealed record IncomingMessage(
     [JsonIgnore]
     internal string Receipt => Digest(Platform, BotId, ChatId, EventId);
 
-    private static string Digest(params string?[] fields) =>
+    internal static string Digest(params string?[] fields) =>
         Convert.ToHexStringLower(SHA256.HashData(JsonSerializer.SerializeToUtf8Bytes(fields)).AsSpan(0, 16));
 
     public override string ToString() => $"{Platform} {(Direct ? "direct" : "channel")} message";
@@ -53,6 +59,7 @@ internal sealed partial class AdapterSettings
     internal Uri? Server { get; init; }
     internal ReportAttempt? Report { get; init; }
     internal bool StartThreads { get; init; }
+    internal Func<string, string?>? TransferCredentials { get; init; }
     internal required HashSet<string> Users { get; init; }
     internal required HashSet<string> Channels { get; init; }
 
@@ -95,6 +102,7 @@ internal sealed partial class AdapterSettings
             settings.Add(new AdapterSettings
             {
                 Platform = platform, Token = token, AppToken = appToken, Users = users, Channels = channels,
+                TransferCredentials = platform == "telegram" ? read : null,
                 VoiceRoute = platform == "telegram" ? VoiceSettings(read, transcription) : null,
                 Server = server, StartThreads = mode == "thread"
             });

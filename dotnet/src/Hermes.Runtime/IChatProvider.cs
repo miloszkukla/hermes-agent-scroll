@@ -18,6 +18,7 @@ public sealed record ProviderOptions(
     string? ReasoningEffort = null)
 {
     public bool AllowRequestRetries { get; init; } = true;
+    public FastModeWindow? FastWindow { get; init; }
     public override string ToString() => $"{Kind} ({Model})";
 }
 

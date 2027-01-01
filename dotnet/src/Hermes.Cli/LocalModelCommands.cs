@@ -9,8 +9,6 @@ namespace Hermes.Cli;
 
 public sealed partial class CliApplication
 {
-    private static readonly string[] LocalChatCommands = ["/help", "/status", "/pause", "/draft", "/quit", "/exit", "/queue", "/q", "/stop"];
-
     private bool LocalTerminal => CanAsk &&
         (!ReferenceEquals(input, Console.In) || !Console.IsInputRedirected) &&
         (!ReferenceEquals(output, Console.Out) || !Console.IsOutputRedirected) &&
@@ -128,6 +126,7 @@ public sealed partial class CliApplication
         {
             // A stopped process must end the prompt even if the terminal is idle.
             using var prompt = CancellationTokenSource.CreateLinkedTokenSource(token);
+            PrepareBar(local.SessionId, local.Model, local.ContextLength);
             var pending = PromptAsync(prompt.Token);
             if (await Task.WhenAny(pending, local.Completion) != pending)
                 await prompt.CancelAsync();
@@ -138,12 +137,12 @@ public sealed partial class CliApplication
             if (!local.IsRunning || local.Completion.IsCompleted) break;
             if (line == null) return 0;
             if (string.IsNullOrWhiteSpace(line)) continue;
-            if (WriteControlReason(line) is { } refusal)
+            bool controls = _editor?.LiteralInput != true;
+            if (WriteControlReason(line, allowNavigation: controls) is { } refusal)
             {
                 diagnostics.WriteLine(refusal);
                 continue;
             }
-            bool controls = _editor?.LiteralInput != true;
             if (controls && line.Trim().Equals("/draft", StringComparison.OrdinalIgnoreCase) && held != null)
                 line = held;
             else if (controls && QueueCommand.IsCommand(line))
@@ -154,6 +153,7 @@ public sealed partial class CliApplication
             else if (controls && line.TrimStart().StartsWith('/'))
             {
                 var (command, argument) = SplitCommand(line);
+                if (TerminalNavigation(TerminalSurface.Local, command, argument)) continue;
                 if (BackgroundCommand.IsCommand(command))
                 {
                     diagnostics.WriteLine(LocalBackgroundUnavailable);
@@ -179,8 +179,9 @@ public sealed partial class CliApplication
                 {
                     case "/quit" or "/exit":
                         return 0;
-                    case "/help":
+                    case "/help" or "/?":
                         output.WriteLine(help);
+                        output.WriteLine(TerminalCatalog.Help);
                         break;
                     case "/status":
                         output.WriteLine($"Model   {ModelLabel(local.Model)}   •   context   {local.ContextLength}   •   output limit   {local.OutputTokens}");

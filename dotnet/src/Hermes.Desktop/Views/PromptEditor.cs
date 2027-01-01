@@ -122,6 +122,6 @@ public sealed partial class MainWindow
         Chat.Composer.Focus();
         Chat.Composer.CaretIndex = applied.Length;
         if (dispatch && CanSend() && chat.HasComposer && chat.Model == model && chat.Workspace == workspace &&
-            chat.Files.SequenceEqual(files)) await SendComposerAsync();
+            chat.Files.SequenceEqual(files)) await SendComposerAsync(direct: false);
     }
 }

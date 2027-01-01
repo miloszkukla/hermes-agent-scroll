@@ -29,6 +29,9 @@ public sealed partial class MainWindow
         catch (Exception ex) { sheet.Fail(ex); }
         var state = Ui.Label(active ? "LISTENING" : "STOPPED", "signal");
         sheet.Form.Children.Add(Ui.Columns(state, Ui.Label(host.Profile.Name, "section"), "*,Auto"));
+        bool handoff = false;
+        if (CanManageProfile(_current, host))
+            sheet.Form.Children.Add(Ui.Button("Telegram handoff", (_, _) => { handoff = true; sheet.Close(); }, "outline"));
         sheet.Form.Children.Add(Ui.Label("Configured platforms", "section"));
         sheet.Form.Children.Add(Ui.Label(platforms.Length == 0 ? "No messaging bots configured." : string.Join("   ·   ", platforms)));
         sheet.Form.Children.Add(Ui.Label("Hermes can reply to allowed senders by email or on Telegram, Discord, Slack, Matrix, Mattermost, Signal and WhatsApp. Set credentials and explicit sender allowlists in the process environment. Signal and WhatsApp require local bridges. See docs/Messaging.md.", "muted"));
@@ -88,6 +91,7 @@ public sealed partial class MainWindow
             await sheet.OpenAsync(this, sheet.Cancel, _lifetime.Token);
         }
         finally { timer.Stop(); }
+        if (handoff && host == _host && !_closing) await TransferAsync(_current);
     }
 
     private async Task ListenAsync(Profile profile, Preferences settings, CancellationTokenSource stop)
@@ -107,11 +111,11 @@ public sealed partial class MainWindow
         {
             var pause = new DispatchPause(profile);
             bool IsPaused() => pause.IsPaused;
-            var routes = new MessagingConversations(profile.Home, settings, isPaused: IsPaused);
+            var routes = new MessagingConversations(profile.Home, settings, isPaused: IsPaused, transferOwner: _host);
             await Task.Run(() => MessagingHost.RunAsync(Path.Combine(profile.Home, "messaging.db"),
                 routes.CreateAsync, routes.RespondAsync, stop.Token, text => Dispatcher.UIThread.Post(() => Log(text)),
                 transcription: settings.Transcription, usage: routes.UsageAsync, control: routes.ControlAsync,
-                isPaused: IsPaused), stop.Token);
+                isPaused: IsPaused, transfer: routes.TransferAsync), stop.Token);
         }
         catch (OperationCanceledException) when (stop.IsCancellationRequested) { }
         catch (Exception ex)

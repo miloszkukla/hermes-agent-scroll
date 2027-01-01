@@ -4,20 +4,20 @@ The source target was [Hermes Agent on main at 3adeaf6](https://github.com/milos
 
 ## Release results
 
-The clean Linux x64 build used .NET SDK 11.0.101, runtime 11.0.1 and Avalonia 12.1.6. Restore and compilation ran with warnings treated as errors. All **7,787 tests** passed in **28 test projects**, including both optional gateway checks. There were no skipped tests or build warnings. Counts come from the individual Release TRX reports. Each data-driven case counts as one test.
+The clean Linux x64 build used .NET SDK 11.0.101, runtime 11.0.1 and Avalonia 12.1.6. Restore and compilation ran with warnings treated as errors. All **8,567 tests** passed in **28 test projects**, including both optional gateway checks. There were no skipped tests or build warnings. Counts come from the individual Release TRX reports. Each data-driven case counts as one test.
 
 | Test area | Passed | Test area | Passed | Test area | Passed |
 | --- | ---: | --- | ---: | --- | ---: |
 | A2A | 54 | History | 94 | Server | 212 |
-| Application | 1448 | Images | 67 | SessionServer | 174 |
+| Application | 1637 | Images | 67 | SessionServer | 174 |
 | Audio | 19 | Learning | 119 | SkillHub | 65 |
-| Backup | 124 | LocalModels | 139 | Speech | 77 |
+| Backup | 135 | LocalModels | 139 | Speech | 77 |
 | Board | 25 | Mcp | 54 | Starmap | 31 |
-| Cli | 912 | Messaging | 381 | Storage | 465 |
-| Code | 55 | Migration | 123 | Tools | 1116 |
+| Cli | 1104 | Messaging | 467 | Storage | 544 |
+| Code | 55 | Migration | 124 | Tools | 1116 |
 | Context | 150 | Portal | 81 | Web | 118 |
-| Desktop | 329 | Routines | 298 |  |  |
-| Gateway | 616 | Runtime | 441 |  |  |
+| Desktop | 419 | Routines | 298 |  |  |
+| Gateway | 616 | Runtime | 573 |  |  |
 
 ## Reproduce from source
 
@@ -121,6 +121,20 @@ XAML_MCP=1 dotnet run --project src/Hermes.Desktop -- --home /path/to/disposable
 
 - **Lost-turn recovery.** The pinned Python gateway settled two same-execution admissions, including cases with a replacement owner and a captured answer. Waiting work ran once. A Linux native gateway exercise used four processes and two forced exits, one after committing the transcript evidence. The owner blocked HTTP and queue bypass attempts, kept the original receipts and held the waiting image. Only the explicit release dispatched that image, without the interrupted inputs. Mixed receipts and stale mounts kept the desktop in receipt review.
 - **Large tool results.** Generated expressions retained the masking patterns and 500 ms scan limit. Twenty half-megabyte synthetic responses kept their ordinary text and masked trailing credentials. On Linux, 40,000 comparisons of the generated and earlier matchers across plain text and code produced identical results on randomized fixtures.
+
+- **Client navigation and diagnostics** — Exercised command filtering, draft recovery, Unicode, narrow resizing, direct and queued commands and connected diagnostics. Seven Linux terminal exercises covered private, connected and local GGUF modes including Ctrl+P during active queue handling. The Avalonia report was checked for the absence of user text and paths.
+
+- **Client display** — Tested timestamp toggles in both open panes, across profiles and on a connected session. Linux terminals exercised the static busy mark, prompt width, queue and prompt states, old command shortcuts and battery fixtures. Windows battery support was compiled only. macOS reports the reading as unavailable.
+- **Live replies** — Ran two real Avalonia processes with one disposable profile on separate Linux displays. A one-use invitation connected the viewer to a paused local fixture. Disconnecting left the owner streaming. The final history contained one answer per prompt with no invitation in messages or drafts. Separate two-terminal checks included abrupt exit, replacement database, duplicate viewers and invalid invitations.
+- **Private handoff** — Used authenticated synthetic Telegram envelopes, a fake HTTP handler and a real local journal. Verified same-second rejection, thread isolation, permission changes, concurrent acceptance and revocation after disclosure admission. Three forced exits covered disclosure before sending, recipient creation before publication and route publication before source commit. Each recovery required a fresh command, with one recipient chat, one note and no automatic resend. A subsequent explicit question included the note and no operator history or tools. A real Linux PTY refused pretyped confirmation even with `--yes`, showed the recipient and exact text, kept the note out of status, then cancelled the offer and revoked the destination without changing saved messages or drafts. No live messaging account was used.
+
+- **Reviewed speed selection and usage** — Used simulated direct OpenAI, Anthropic and xAI requests, measured service-tier receipts and a controllable clock. Checked per-turn timing across tools, steering, cancellation and pending messages. Exercised cost confirmation in a private terminal and in Avalonia, stale provider and key rejection, a cost summary with unpriced rows and a queued prompt that must return to the ordinary route. No billable endpoint was contacted.
+
+- **Local clipboard** — With real xclip in two disposable X11 displays, compared copied Unicode and Markdown against saved replies, including a 317-byte answer from an Avalonia window. Checked a numbered answer, failure skipping, a malformed PNG, image staging and removal in a private terminal. Saved a desktop draft containing just the pasted PNG and confirmed one user turn, one assistant reply and one synthetic provider call. Also checked blocked remote, queued and pasted controls. Native Windows and macOS clipboard support and Wayland helpers remain untested on their respective systems.
+
+- **Lock release during process starts** — Reproduced a transient Unix file lock that could survive a deliberate close while another process started. Simulated inheritance using duplicated descriptors and checked a separate owner still blocks acquisition. The corrected Linux application passed both inherited descriptor checks and all 120 policy changes while launching 400 short-lived children.
+
+- **Telegram delivery order** — Split an ambiguous fixture into two synthetic polls so a new-chat command follows the status reply. Separate tests interrupt a generation during startup and verify a replayed reset cannot interrupt its replacement.
 
 ## Package checks and limits
 

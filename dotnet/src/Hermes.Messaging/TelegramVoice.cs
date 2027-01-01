@@ -107,7 +107,8 @@ internal sealed partial class TelegramAdapter
             throw new InvalidDataException("Incomplete Telegram recording.");
         if (MessagingHost.DispatchPaused(isPaused)) return null;
         string transcript = await speech.TranscribeAsync(route.Options, Path.GetFileName(path), stream, token).ConfigureAwait(false);
-        if (string.IsNullOrWhiteSpace(transcript) || transcript.Contains('\0'))
+        if (string.IsNullOrWhiteSpace(transcript) || transcript.Contains('\0') ||
+            TransferControl.Reserved(transcript) || AddressedControl(transcript))
             throw new InvalidDataException("Empty Telegram transcript.");
         string text = message.Text.Length == 0 ? transcript : message.Text + "\n\n" + transcript;
         return message with { Voice = null, Text = text };

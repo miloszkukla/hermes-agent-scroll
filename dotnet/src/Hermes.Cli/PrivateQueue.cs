@@ -125,12 +125,14 @@ public sealed partial class CliApplication
 
     private async Task<string?> QueueTextAsync(Conversation chat, string text, string prefix, CancellationToken token)
     {
+        if (HasLiveInvitation(prefix + text)) throw new ArgumentException(InvitationRefusal);
         if (!WorkspaceReferences.HasReferences(text)) return prefix + text;
         if (!chat.SelectedWorkspace || chat.Workspace == null)
             throw new InvalidOperationException("Select a local folder with /workspace DIR before referencing files.");
         var review = await _host.ReviewWorkspaceInputAsync(chat.Session?.Id, text, chat.Workspace, chat.Model,
             ApproveReferencesAsync, token, prefix.Length == 0 ? null : prefix);
         if (review == null) diagnostics.WriteLine("Workspace preview declined. The queue is unchanged.");
+        if (HasLiveInvitation(review?.Message)) throw new ArgumentException(InvitationRefusal);
         return review?.Message;
     }
 

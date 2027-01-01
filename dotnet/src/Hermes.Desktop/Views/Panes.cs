@@ -23,6 +23,7 @@ public sealed partial class MainWindow
 
     private void BindPane(ChatView pane)
     {
+        pane.ShowTimestamps = PrimaryPane.ShowTimestamps;
         pane.AddHandler(PointerPressedEvent, (_, _) => ActivatePane(pane), RoutingStrategies.Tunnel);
         pane.GotFocus += (_, _) => ActivatePane(pane);
     }
@@ -35,6 +36,7 @@ public sealed partial class MainWindow
         var previous = _current;
         previous.PropertyChanged -= DraftChanged;
         _rightSelected = pane != PrimaryPane;
+        EndLiveView();
         _current = next;
         _current.PropertyChanged += DraftChanged;
         DataContext = next;

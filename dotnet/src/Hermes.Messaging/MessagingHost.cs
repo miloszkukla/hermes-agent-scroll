@@ -34,7 +34,8 @@ public static class MessagingHost
         SpeechOptions? transcription = null,
         Func<string, IncomingMessage, CancellationToken, Task<MessagingUsage>>? usage = null,
         MessagingControlHandler? control = null,
-        Func<bool>? isPaused = null)
+        Func<bool>? isPaused = null,
+        MessagingTransferHandler? transfer = null)
     {
         cancellationToken.ThrowIfCancellationRequested();
         var settings = AdapterSettings.Load(Environment.GetEnvironmentVariable, transcription);
@@ -47,7 +48,7 @@ public static class MessagingHost
         using var localClient = CreateClient(local: true);
         using var speech = settings.Any(s => s.VoiceRoute != null) ? new SpeechClient() : null;
         await RunConfiguredAsync(settings, ledger, client, createConversation, respond, cancellationToken, log, localClient, speech, usage,
-            control: control, isPaused: isPaused)
+            control: control, isPaused: isPaused, transfer: transfer)
             .ConfigureAwait(false);
     }
 
@@ -79,7 +80,8 @@ public static class MessagingHost
         Func<string, IncomingMessage, CancellationToken, Task<MessagingUsage>>? usage = null,
         IEmailTransport? emailTransport = null,
         MessagingControlHandler? control = null,
-        Func<bool>? isPaused = null)
+        Func<bool>? isPaused = null,
+        MessagingTransferHandler? transfer = null)
     {
         await TogetherAsync(settings.Select<AdapterSettings, Func<CancellationToken, Task>>(item => async token =>
         {
@@ -96,7 +98,7 @@ public static class MessagingHost
                 _ => throw new NotSupportedException()
             };
             await RetryAsync(adapter, adapter.IdentifyAsync, token, log).ConfigureAwait(false);
-            var pump = new MessagePump(ledger, adapter, createConversation, respond, log, usage, control, isPaused);
+            var pump = new MessagePump(ledger, adapter, createConversation, respond, log, usage, control, isPaused, transfer);
             log?.Invoke(item.IsBridge ? $"{item.Platform} bridge connected." : $"{item.Platform} bot authenticated.");
             if (item.VoiceRoute != null)
                 log?.Invoke("Telegram voice notes enabled. Allowed audio goes to the profile's transcription service.");
@@ -153,7 +155,7 @@ public static class MessagingHost
     }
 }
 
-internal sealed class MessagePump(
+internal sealed partial class MessagePump(
     MessageLedger ledger,
     PlatformAdapter adapter,
     Func<IncomingMessage, CancellationToken, Task<string>> createConversation,
@@ -161,7 +163,8 @@ internal sealed class MessagePump(
     Action<string>? log = null,
     Func<string, IncomingMessage, CancellationToken, Task<MessagingUsage>>? usage = null,
     MessagingControlHandler? control = null,
-    Func<bool>? isPaused = null)
+    Func<bool>? isPaused = null,
+    MessagingTransferHandler? transfer = null)
 {
     private const int ParallelRoutes = 4;
     private readonly Channel<bool> _wake = Channel.CreateBounded<bool>(ParallelRoutes);
@@ -173,6 +176,7 @@ internal sealed class MessagePump(
     {
         if (command is ChatControl.Help or ChatControl.Status or ChatControl.Usage or ChatControl.Invalid or ChatControl.Stop ||
             command is ChatControl.Start or ChatControl.WhoAmI ||
+            command == TransferControl.Command && TransferControl.Local(message.Text) ||
             command is ChatControl.Mute or ChatControl.Footer && option is "status" or "?" ||
             request?.CanRunWhenPaused == true || !Paused)
             return null;
@@ -239,7 +243,7 @@ internal sealed class MessagePump(
                 lane = ChatControl.Lane(item.Message);
                 turn = new Turn(token);
                 // A reset may arrive while the provider is still starting synchronously.
-                turn.Generating = item.Reply == null && (ChatControl.Read(item.Message, out var request) == null ||
+                turn.Generating = item.Reply == null && (ChatControl.Read(item.Message, out var request) is null or TransferControl.Command ||
                     request?.Command is MessagingCommand.Retry or MessagingCommand.Compress);
                 _active.Add(lane, turn);
             }
@@ -272,6 +276,12 @@ internal sealed class MessagePump(
         if (!adapter.Settings.Permits(message, adapter.BotId))
         {
             ledger.Finish(item.Id, "denied");
+            return;
+        }
+
+        if (item.TransferRevision != null || TransferControl.Reserved(message.Text))
+        {
+            await ProcessTransferAsync(item, token).ConfigureAwait(false);
             return;
         }
 

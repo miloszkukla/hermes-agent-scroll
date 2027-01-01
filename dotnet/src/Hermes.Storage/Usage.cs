@@ -18,6 +18,7 @@ public sealed record UsageReport(
     public int SessionCount => Sessions.Count;
     public long UnknownUsageRequests { get; init; }
     public IReadOnlyList<MixtureRouteUsage> MixtureRoutes { get; init; } = [];
+    public IReadOnlyList<ServiceTierSummary> ServiceTiers { get; init; } = [];
 }
 
 public sealed partial class SessionStore
@@ -112,13 +113,14 @@ public sealed partial class SessionStore
             }
 
             var (unknown, routes) = MixtureUsage(tx, from, through, countsOnly);
+            var (tierUnknown, tiers) = TierUsage(tx, from, through, countsOnly);
             return new UsageReport(total.Totals, undated.Totals, total.Requests,
                 days.OrderByDescending(pair => pair.Key)
                     .Select(pair => new DailyUsage(pair.Key, pair.Value.Totals, pair.Value.Requests)).ToArray(),
                 models.Select(pair => new ModelUsage(pair.Key.Length == 0 ? null : pair.Key, pair.Value.Totals, pair.Value.Requests))
                     .OrderByDescending(item => Combined(item.Totals)).ThenBy(item => item.Model, StringComparer.Ordinal).ToArray(),
                 sessions.OrderByDescending(item => Combined(item.Totals)).ThenBy(item => item.Id, StringComparer.Ordinal).ToArray())
-                { UnknownUsageRequests = unknown, MixtureRoutes = routes };
+                { UnknownUsageRequests = checked(unknown + tierUnknown), MixtureRoutes = routes, ServiceTiers = tiers };
         });
     }
 

@@ -74,6 +74,47 @@ public sealed class AcpTests
     }
 
     [Fact]
+    public async Task EditorCannotSetPrivateSpeedOrSendAQueuedSpeedControl()
+    {
+        using var f = new CliFixture();
+        await using var editor = new Editor(f);
+        string sessionId = await editor.Start(f.Workspace);
+        int id = 2;
+        foreach (var text in new[] { "/fast auto", "/q add /fast fast" })
+        {
+            editor.Request(++id, "session/prompt", new
+            {
+                sessionId, prompt = new[] { new { type = "text", text } }
+            });
+            var error = (await editor.Reply(id)).GetProperty("error");
+            Assert.Equal(-32602, error.GetProperty("code").GetInt32());
+            Assert.Contains("Type /fast", error.GetProperty("message").GetString());
+        }
+        Assert.Empty(f.Requests);
+    }
+
+    [Fact]
+    public async Task EditorCannotSendPrivateLiveCommandsOrInvitations()
+    {
+        using var f = new CliFixture();
+        await using var editor = new Editor(f);
+        string sessionId = await editor.Start(f.Workspace);
+        string secret = new('A', 43);
+        int id = 2;
+        foreach (var text in new[] { "/live share", "/q add /live watch", "prefix hermes-live:" + secret })
+        {
+            editor.Request(++id, "session/prompt", new
+            {
+                sessionId, prompt = new[] { new { type = "text", text } }
+            });
+            var error = (await editor.Reply(id)).GetProperty("error");
+            Assert.Equal(-32602, error.GetProperty("code").GetInt32());
+            Assert.DoesNotContain(secret, error.ToString());
+        }
+        Assert.Empty(f.Requests);
+    }
+
+    [Fact]
     public async Task EditorCannotSendLocalWorktreeControls()
     {
         using var f = new CliFixture();

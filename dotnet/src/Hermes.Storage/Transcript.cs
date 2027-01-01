@@ -77,8 +77,11 @@ public sealed partial class SessionStore
 
     internal IReadOnlyList<ChatMessage> AppendBatch(string id, IReadOnlyList<ChatMessage> messages, QueueClaim? queued,
         PromptPolicy? policy, string? initialTitle = null, SessionInfo? expectedSession = null,
-        SessionRoute? expectedRoute = null) => Write(tx =>
+        SessionRoute? expectedRoute = null, LiveBoundary? expectedLive = null) => Write(tx =>
     {
+        if (expectedLive != null && (queued != null || expectedLive.Queued || expectedLive.Automatic ||
+            expectedLive != ReadLiveBoundary(tx, id)))
+            throw new InvalidOperationException("The private chat changed. Review it before sharing again.");
         if (expectedSession != null && (expectedSession.ApiManaged || expectedSession.Archived ||
             expectedSession != Require(tx, id) || expectedRoute != Route(tx, id)))
             throw new InvalidOperationException("The private conversation changed. Review the bundle again.");

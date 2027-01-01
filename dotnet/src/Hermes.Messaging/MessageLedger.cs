@@ -10,7 +10,7 @@ namespace Hermes.Messaging;
 internal sealed partial class MessageLedger : IDisposable
 {
     private const int ApplicationId = 0x484D4731;
-    internal sealed record Work(long Id, IncomingMessage Message, string? Reply);
+    internal sealed record Work(long Id, IncomingMessage Message, string? Reply, long? TransferRevision = null);
     private readonly FileStream _lease;
     private readonly SqliteConnection _db;
     private readonly TimeProvider _clock;
@@ -86,8 +86,10 @@ internal sealed partial class MessageLedger : IDisposable
                 CREATE INDEX IF NOT EXISTS pending ON inbox(platform, bot, id) WHERE state IN ('queued','ready');
                 """);
             initialize.ExecuteNonQuery();
+            RestoreTransferSchema();
             using var recover = Command("""
-                UPDATE inbox SET state='interrupted', lane=NULL, payload=NULL, reply=NULL WHERE state IN ('running','sending')
+                UPDATE inbox SET state='interrupted', lane=NULL, payload=NULL, reply=NULL
+                WHERE state IN ('running','sending') OR transfer_revision IS NOT NULL AND state IN ('queued','ready')
                 """);
             RestoreLanes();
             Interrupted = recover.ExecuteNonQuery();
@@ -150,28 +152,42 @@ internal sealed partial class MessageLedger : IDisposable
                     message = message with { ShowFooter = true };
             }
             bool stop = pauseReply == null && control == ChatControl.Stop;
+            bool barrier = stop || pauseReply == null && control == ChatControl.Reset;
+            bool transfer = control == TransferControl.Command;
             interruptReset &= pauseReply == null && control == ChatControl.Reset;
             // Record the decision with the receipt. A restart or operator resume before this
             // lane drains must never dispatch the withheld prompt or download the voice note.
-            if (pauseReply != null)
+            if (pauseReply != null && !transfer)
                 message = message with
                 {
                     Text = "[paused]",
                     Voice = message.Voice is { } note ? new TelegramVoice("", "", null, note.RouteId) : null
                 };
-            using var transaction = stop || interruptReset || change != null ? _db.BeginTransaction() : null;
+            using var transaction = barrier || change != null ? _db.BeginTransaction() : null;
             using var insert = Command("""
-                INSERT INTO inbox(receipt, platform, bot, lane, state, payload, reply)
-                VALUES($receipt, $platform, $bot, $lane, CASE WHEN $reply IS NULL THEN 'queued' ELSE 'ready' END, $payload, $reply)
+                INSERT INTO inbox(receipt, platform, bot, lane, state, payload, reply, transfer_revision, transfer_at)
+                VALUES($receipt, $platform, $bot, $lane, CASE WHEN $reply IS NULL THEN 'queued' ELSE 'ready' END,
+                    $payload, $reply, $revision, $at)
                 ON CONFLICT(receipt) DO NOTHING
                 """, ("receipt", message.Receipt), ("platform", message.Platform),
                 ("bot", message.BotId), ("lane", ChatControl.Lane(message)), ("payload", JsonSerializer.Serialize(message)),
-                ("reply", (object?)replyAtAdmission ?? DBNull.Value));
+                ("reply", (object?)replyAtAdmission ?? DBNull.Value),
+                ("revision", transfer ? Revision(message.ScopeId) : DBNull.Value),
+                ("at", transfer ? _clock.GetUtcNow().ToUnixTimeMilliseconds() : DBNull.Value));
             insert.Transaction = transaction;
             if (insert.ExecuteNonQuery() == 0)
                 return false;
             if (transaction == null)
                 return true;
+            if (barrier)
+            {
+                Advance(message.ScopeId, transaction);
+                if (!stop && !interruptReset)
+                {
+                    transaction.Commit();
+                    return true;
+                }
+            }
             if (change is { } updated)
             {
                 // Only a new receipt can toggle a preference. The acknowledgement survives a restart with it.
@@ -213,7 +229,7 @@ internal sealed partial class MessageLedger : IDisposable
                 UPDATE inbox SET state=CASE state WHEN 'queued' THEN 'running' ELSE 'sending' END
                 WHERE id=(SELECT id FROM inbox WHERE platform=$platform AND bot=$bot
                           AND state IN ('queued','ready'){filter} ORDER BY id LIMIT 1)
-                RETURNING id, payload, reply
+                RETURNING id, payload, reply, transfer_revision
                 """, ("platform", platform), ("bot", bot));
             int index = 0;
             if (active != null)
@@ -223,7 +239,7 @@ internal sealed partial class MessageLedger : IDisposable
             if (!row.Read())
                 return null;
             return new Work(row.GetInt64(0), JsonSerializer.Deserialize<IncomingMessage>(row.GetString(1))!,
-                row.IsDBNull(2) ? null : row.GetString(2));
+                row.IsDBNull(2) ? null : row.GetString(2), row.IsDBNull(3) ? null : row.GetInt64(3));
         }
     }
 
@@ -235,7 +251,7 @@ internal sealed partial class MessageLedger : IDisposable
             // A concurrent /stop withdraws this row before an uncooperative
             // callback returns. Only a live row can select a branch, model or style.
             using var transaction = session != null || personality != null || model != null ? _db.BeginTransaction() : null;
-            using var command = Command("UPDATE inbox SET state='ready', reply=$reply WHERE id=$id AND state='running' RETURNING lane",
+            using var command = Command("UPDATE inbox SET state='ready', reply=$reply WHERE id=$id AND state='running' AND transfer_revision IS NULL RETURNING lane",
                 ("id", id), ("reply", reply));
             command.Transaction = transaction;
             if (command.ExecuteScalar() is not string scope || transaction == null)
@@ -323,6 +339,7 @@ internal sealed partial class MessageLedger : IDisposable
                 ("key", (object?)title?.ToUpperInvariant() ?? DBNull.Value));
             history.Transaction = local ?? transaction;
             history.ExecuteNonQuery();
+            Advance(scope, (local ?? transaction)!);
             local?.Commit();
         }
     }

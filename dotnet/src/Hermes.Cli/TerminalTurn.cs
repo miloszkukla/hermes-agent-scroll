@@ -90,9 +90,20 @@ public sealed partial class CliApplication
             if (string.IsNullOrWhiteSpace(line))
                 return;
             var (command, argument) = SplitCommand(line);
+            if (command == "/live" && !HasLiveInvitation(line))
+            {
+                if (!LiveControl(chat, argument))
+                    diagnostics.WriteLine("During a reply use /live status or /live stop.");
+                return;
+            }
             if (WriteControlReason(line) is { } refusal)
             {
                 diagnostics.WriteLine(refusal);
+                return;
+            }
+            if (IdleCommand(command))
+            {
+                diagnostics.WriteLine(IdleCommandHint);
                 return;
             }
             if (BackgroundCommand.IsCommand(command))
@@ -189,6 +200,8 @@ public sealed partial class CliApplication
                     var pressed = await editor.NextKeyAsync(lifetime.Token);
                     if (pressed.Paste is { } paste)
                         editor.StagePaste(paste);
+                    else if (IdleKey(pressed))
+                        diagnostics.WriteLine(IdleCommandHint);
                     else if (pressed.Key == ConsoleKey.T && pressed.Modifiers.HasFlag(ConsoleModifiers.Control))
                         Workers("watch");
                     else if (pressed.KeyChar == '/' || pressed.Key == ConsoleKey.G && pressed.Modifiers.HasFlag(ConsoleModifiers.Control))

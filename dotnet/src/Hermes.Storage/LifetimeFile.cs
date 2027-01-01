@@ -1,5 +1,6 @@
 using System.Runtime.InteropServices;
 using System.Text;
+using Hermes.Core;
 using Microsoft.Win32.SafeHandles;
 
 namespace Hermes.Storage;
@@ -9,7 +10,8 @@ namespace Hermes.Storage;
 // holds an exclusive lock. No open operation can recreate a lost marker.
 internal sealed class LifetimeFile : IDisposable
 {
-    private readonly SafeFileHandle _file;
+    private readonly ProfileFileLock _lease;
+    internal SafeFileHandle Handle => _lease.Handle;
     private readonly string _path;
     private readonly byte[] _proof;
     private readonly DatabaseIdentity _fileId;
@@ -27,10 +29,10 @@ internal sealed class LifetimeFile : IDisposable
         _exclusive = exclusive;
         if (!create && !OperatingSystem.IsWindows() && DatabaseIdentity.Read(_path) == null)
             throw Unavailable();
-        _file = Open(_path, create, exclusive);
+        _lease = ProfileFileLock.Open(_path, create, exclusive);
         try
         {
-            var (id, _, _) = DatabaseIdentity.MarkerIdentity(_file) ?? throw Unavailable();
+            var (id, _, _) = DatabaseIdentity.MarkerIdentity(Handle) ?? throw Unavailable();
             _fileId = id;
             string header = $"H2-{databaseId.Device:x16}{databaseId.FileId:x16}-{id.Device:x16}{id.FileId:x16}-{token}-";
             const int timestampLength = 33, proofLength = 32;
@@ -39,8 +41,8 @@ internal sealed class LifetimeFile : IDisposable
             if (create)
             {
                 _proof = Encoding.ASCII.GetBytes(header + Guid.NewGuid().ToString("N"));
-                RandomAccess.Write(_file, _proof, 0);
-                RandomAccess.FlushToDisk(_file);
+                RandomAccess.Write(Handle, _proof, 0);
+                RandomAccess.FlushToDisk(Handle);
             }
             else
             {
@@ -55,14 +57,14 @@ internal sealed class LifetimeFile : IDisposable
         }
         catch
         {
-            _file.Dispose();
+            _lease.Dispose();
             throw;
         }
     }
 
     private string Identity()
     {
-        var (id, birth, fraction) = DatabaseIdentity.MarkerIdentity(_file) ?? throw Unavailable();
+        var (id, birth, fraction) = DatabaseIdentity.MarkerIdentity(Handle) ?? throw Unavailable();
         if (id != _fileId || (!OperatingSystem.IsWindows() && DatabaseIdentity.Read(_path) != id))
             throw Unavailable();
         return $"{birth:x16}{fraction:x16}-{Encoding.ASCII.GetString(_proof)}";
@@ -72,9 +74,9 @@ internal sealed class LifetimeFile : IDisposable
     {
         // An imported descriptor can use sequential I/O even with RandomAccess.
         // Rewind the private file description before each bounded verification.
-        if (OperatingSystem.IsWindows() ? !SetFilePointerEx(_file, 0, out _, 0) : Seek(_file, 0, 0) != 0)
+        if (OperatingSystem.IsWindows() ? !SetFilePointerEx(Handle, 0, out _, 0) : Seek(Handle, 0, 0) != 0)
             return false;
-        return RandomAccess.GetLength(_file) == buffer.Length && RandomAccess.Read(_file, buffer, 0) == buffer.Length;
+        return RandomAccess.GetLength(Handle) == buffer.Length && RandomAccess.Read(Handle, buffer, 0) == buffer.Length;
     }
 
     internal void Recheck()
@@ -91,7 +93,7 @@ internal sealed class LifetimeFile : IDisposable
         {
             // Delete by handle, never by reopening the name after dropping the lock.
             int remove = 1;
-            if (!SetFileInformationByHandle(_file, 4, ref remove, sizeof(int))) throw Unavailable();
+            if (!SetFileInformationByHandle(Handle, 4, ref remove, sizeof(int))) throw Unavailable();
             return;
         }
 
@@ -106,15 +108,12 @@ internal sealed class LifetimeFile : IDisposable
         File.Delete(quarantine);
     }
 
-    public void Dispose() => _file.Dispose();
+    public void Dispose() => _lease.Dispose();
 
     private static IOException Unavailable() => new("A local operation marker is busy or unavailable.");
 
     internal static (int NoFollow, int Directory) LinuxFlags(Architecture architecture) =>
-        Hermes.Core.ProfileFileLock.LinuxFlags(architecture);
-
-    internal static SafeFileHandle Open(string path, bool create, bool exclusive) =>
-        Hermes.Core.ProfileFileLock.Open(path, create, exclusive);
+        ProfileFileLock.LinuxFlags(architecture);
 
     [DllImport("libc", EntryPoint = "lseek")]
     private static extern long Seek(SafeFileHandle file, long offset, int origin);

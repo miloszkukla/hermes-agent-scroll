@@ -165,7 +165,11 @@ public sealed partial class SessionStore
                 !DateOnly.TryParseExact(String(item, "day"), "yyyy-MM-dd", CultureInfo.InvariantCulture,
                     DateTimeStyles.None, out var day))
                 throw new InvalidDataException("Invalid daily usage or inconsistent session totals.");
-            RecordUsage(tx, id, day, String(item, "model"), sent, received, Number("cached_tokens"), requests);
+            string? model = String(item, "model");
+            long cached = Number("cached_tokens");
+            RecordUsage(tx, id, day, model, sent, received, cached, requests);
+            if (Field(item, "service_tiers") is { ValueKind: not JsonValueKind.Undefined } tiers)
+                ImportTiers(tx, id, day, model, tiers, sent, received, cached, requests);
             input -= sent;
             output -= received;
         }
@@ -195,10 +199,11 @@ public sealed partial class SessionStore
                     files.Add(Attachment(String(file, "name") ?? "attachment", mediaType, data));
             }
         }
-        string content = Content(Field(row, "content"), redact == null ? files : null);
+        string content = Content(Field(row, "content"), redact == null ? files : null, role == "assistant");
         var message = new ChatMessage(role, content, Calls(Field(row, "tool_calls")),
             String(row, "tool_call_id"), String(row, "tool_name") ?? String(row, "name"),
-            Flag(row, "is_error"), Timestamp: item.Earliest ?? Time(row, "timestamp"),
+            Flag(row, "is_error") || role == "assistant" && String(row, "display_kind") == "failed_turn",
+            Timestamp: item.Earliest ?? Time(row, "timestamp"),
             Attachments: files.Count > 0 ? files.ToArray() : null,
             Reasoning: String(row, "reasoning") ?? String(row, "reasoning_content"));
         if (redact != null)
@@ -247,7 +252,7 @@ public sealed partial class SessionStore
         return calls.Count > 0 ? calls.ToArray() : null;
     }
 
-    private static string Content(JsonElement content, List<ChatAttachment>? files)
+    private static string Content(JsonElement content, List<ChatAttachment>? files, bool assistant)
     {
         switch (content.ValueKind)
         {
@@ -256,9 +261,25 @@ public sealed partial class SessionStore
             case JsonValueKind.String:
                 return content.GetString()!;
             case JsonValueKind.Array:
-                return string.Join("\n", content.EnumerateArray().Select(part => Content(part, files)).Where(s => s.Length > 0));
+                return string.Join("\n", content.EnumerateArray().Select(part => Content(part, files, assistant)).Where(s => s.Length > 0));
             case JsonValueKind.Object:
-                if ((String(content, "text") ?? String(content, "content")) is { } text)
+                // Reasoning and tool-use parts can also have text/content fields.
+                // Never flatten those fields into an assistant's visible answer.
+                if (assistant)
+                {
+                    var type = Field(content, "type");
+                    if (type.ValueKind is JsonValueKind.Undefined or JsonValueKind.Null)
+                    {
+                        if (content.EnumerateObject().All(p => p.Name is "type" or "text" or "content"))
+                            return String(content, "text") ?? String(content, "content") ?? "";
+                        if (Field(content, "image_url").ValueKind == JsonValueKind.Undefined) return "";
+                    }
+                    else if (type.ValueKind != JsonValueKind.String) return "";
+                    else if (type.GetString() is "text" or "input_text" or "output_text")
+                        return String(content, "text") ?? String(content, "content") ?? "";
+                    else if (type.GetString() is not ("image" or "image_url" or "input_image" or "output_image")) return "";
+                }
+                else if ((String(content, "text") ?? String(content, "content")) is { } text)
                     return text;
                 var url = String(content, "image_url") ?? String(Field(content, "image_url"), "url");
                 if (url != null)
@@ -267,15 +288,15 @@ public sealed partial class SessionStore
                     if (url.StartsWith("data:image/", StringComparison.OrdinalIgnoreCase) && split > 11)
                     {
                         if (files == null)
-                            return "[Image omitted during migration]";
+                            return assistant ? "" : "[Image omitted during migration]";
                         files.Add(Attachment($"image-{files.Count + 1}", url[5..split], url[(split + 8)..]));
                         return "";
                     }
-                    return "[External image omitted]";
+                    return assistant ? "" : "[External image omitted]";
                 }
-                return "[Non-text content omitted]";
+                return assistant ? "" : "[Non-text content omitted]";
             default:
-                return content.GetRawText();
+                return assistant ? "" : content.GetRawText();
         }
     }
 

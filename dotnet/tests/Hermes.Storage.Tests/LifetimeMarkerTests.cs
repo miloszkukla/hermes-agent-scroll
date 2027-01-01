@@ -1,10 +1,53 @@
 using System.Runtime.InteropServices;
 using Microsoft.Data.Sqlite;
+using Microsoft.Win32.SafeHandles;
 
 namespace Hermes.Storage.Tests;
 
 public sealed partial class WorkerOutcomeTests
 {
+    [DllImport("libc", EntryPoint = "dup")]
+    private static extern int DuplicateMarker(SafeFileHandle file);
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void ForkedCopiesDoNotKeepAReleasedMarkerLocked(bool exclusive)
+    {
+        if (OperatingSystem.IsWindows()) return;
+        using var store = new SessionStore(Database);
+        var databaseId = DatabaseIdentity.Read(Database)!.Value;
+        string token = Guid.NewGuid().ToString("N");
+        using var marker = new LifetimeFile(Database, databaseId, token, true, exclusive);
+        // dup shares the same open file description as a fork before exec.
+        using var inherited = new SafeFileHandle(DuplicateMarker(marker.Handle), true);
+        Assert.False(inherited.IsInvalid);
+        Assert.Throws<IOException>(() => new LifetimeFile(Database, databaseId, token, false, !exclusive));
+
+        marker.Dispose();
+        using var replacement = new LifetimeFile(Database, databaseId, token, false, !exclusive);
+        marker.Dispose();
+        Assert.Throws<IOException>(() => new LifetimeFile(Database, databaseId, token, false, true));
+        replacement.Recheck();
+    }
+
+    [Fact]
+    public void UnlockingOneSharedMarkerDoesNotReleaseAnIndependentOwner()
+    {
+        using var store = new SessionStore(Database);
+        var databaseId = DatabaseIdentity.Read(Database)!.Value;
+        string token = Guid.NewGuid().ToString("N");
+        using (var creator = new LifetimeFile(Database, databaseId, token, true, true)) creator.Recheck();
+        using var first = new LifetimeFile(Database, databaseId, token, false, false);
+        using var other = new LifetimeFile(Database, databaseId, token, false, false);
+        Parallel.For(0, 12, _ => first.Dispose());
+        other.Recheck();
+        Assert.Throws<IOException>(() => new LifetimeFile(Database, databaseId, token, false, true));
+        other.Dispose();
+        using var final = new LifetimeFile(Database, databaseId, token, false, true);
+        final.Recheck();
+    }
+
     [Fact]
     public void LinuxMarkerOpensSelectTheArchitectureSpecificLinkAndFolderFlags()
     {

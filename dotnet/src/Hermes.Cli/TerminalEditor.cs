@@ -5,11 +5,11 @@ using Hermes.Application;
 namespace Hermes.Cli;
 
 /// <summary>Interactive terminal input only. Protocol streams, redirected input and approval prompts bypass history.</summary>
-internal sealed class TerminalEditor(TextWriter terminal, IReadOnlyList<string> commands) : IDisposable
+internal sealed class TerminalEditor(TextWriter terminal, IReadOnlyList<string> commands, TerminalPaste? keys = null) : IDisposable
 {
     internal sealed record Frame(string[] Lines, int Row, int Column);
     private readonly List<string> _history = [];
-    private readonly TerminalPaste _keys = new(() => Console.ReadKey(intercept: true), () => Console.KeyAvailable);
+    private readonly TerminalPaste _keys = keys ?? new(() => Console.ReadKey(intercept: true), () => Console.KeyAvailable);
     private Task<TerminalInput>? _pending;
     private bool _bracketed;
 
@@ -20,11 +20,21 @@ internal sealed class TerminalEditor(TextWriter terminal, IReadOnlyList<string> 
     private string _draft = "";
     private bool _steeringDraft;
     internal TerminalSideQuestions? Questions { get; init; }
+    internal TerminalStatus? Status { get; set; }
+    internal Func<IReadOnlyList<TerminalCommand>>? PaletteEntries { get; init; }
+    internal string? PaletteRequest { get; set; }
     internal IReadOnlyList<string> BundleShortcuts { get; set; } = [];
     internal Func<string, bool>? BundleInput { get; init; }
     internal bool RestoredSteering { get; private set; }
+    internal bool Recalled { get; private set; }
     internal bool LiteralInput { get; private set; }
     internal Task<TerminalInput> PendingKey => _pending ??= Task.Run(_keys.Read);
+
+    internal void Redraw()
+    {
+        terminal.Write("\u001b[2J\u001b[H");
+        terminal.Flush();
+    }
 
     internal void EnableBracketedPaste()
     {
@@ -65,6 +75,11 @@ internal sealed class TerminalEditor(TextWriter terminal, IReadOnlyList<string> 
     internal void StagePaste(string text)
     {
         DiscardTypeahead();
+        if (CliApplication.HasLiveInvitation(text))
+        {
+            terminal.WriteLine(CliApplication.InvitationRefusal);
+            return;
+        }
         if (_draft.Length != 0 || text.Length == 0)
         {
             terminal.WriteLine("\nPaste ignored. Check the existing draft, size and control characters.");
@@ -75,12 +90,12 @@ internal sealed class TerminalEditor(TextWriter terminal, IReadOnlyList<string> 
     }
 
     internal async Task<string?> ReadAsync(CancellationToken token, string purpose = "you", string? seed = null,
-        ReferenceCompletion? suggest = null, bool rewind = false)
+        ReferenceCompletion? suggest = null, bool rewind = false, bool history = true, string? speed = null)
     {
         token.ThrowIfCancellationRequested();
-        var buffer = new PromptBuffer(purpose == "you" ? _history : [],
+        var buffer = new PromptBuffer(purpose == "you" && history ? _history : [],
             purpose == "you" ? commands.Concat(BundleShortcuts).Distinct().ToArray() : purpose == "add"
-                ? ["/steer", "/s", "/queue", "/q", "/stop", "/pause", "/agents", "/tasks", "/btw", "/bg", "/background", "/review"] :
+                ? ["/steer", "/s", "/queue", "/q", "/stop", "/pause", "/agents", "/tasks", "/btw", "/bg", "/background", "/review", "/live"] :
             purpose == "command" ? ["/agents", "/tasks", "/btw", "/steer", "/s", "/queue", "/q", "/stop", "/bg", "/background", "/review"] :
             purpose == "local" ? ["/stop"] : []);
         if (purpose == "you")
@@ -95,12 +110,21 @@ internal sealed class TerminalEditor(TextWriter terminal, IReadOnlyList<string> 
         }
         if (!string.IsNullOrEmpty(seed))
             buffer.Load(seed);
+        TerminalPalette? palette = null;
+        if (purpose == "you" && PaletteRequest is { } query)
+        {
+            PaletteRequest = null;
+            if (!LiteralInput && !RestoredSteering && PaletteEntries != null)
+                palette = new(PaletteEntries(), query, browse: false);
+        }
         _ = PendingKey;
         Frame? previous = null;
         bool primed = false;
         while (true)
         {
-            var frame = Layout(buffer.Text, buffer.Cursor, Console.WindowWidth, Console.WindowHeight, purpose);
+            int width = Console.WindowWidth, height = Console.WindowHeight;
+            var frame = palette?.Layout(width, height) ??
+                Layout(buffer.Text, buffer.Cursor, width, height, purpose, Status, speed);
             Draw(previous, frame, false);
             previous = frame;
             if (purpose == "you" && Questions?.Ready is { } side &&
@@ -126,7 +150,12 @@ internal sealed class TerminalEditor(TextWriter terminal, IReadOnlyList<string> 
                     DiscardTypeahead();
                     Draw(previous, new Frame([""], 0, 0), true);
                     previous = null;
-                    if (purpose is not ("you" or "edit") || !buffer.Paste(paste))
+                    if (CliApplication.HasLiveInvitation(paste))
+                    {
+                        if (purpose == "ask") buffer.Load("");
+                        terminal.WriteLine(CliApplication.InvitationRefusal);
+                    }
+                    else if (palette != null || purpose is not ("you" or "edit") || !buffer.Paste(paste))
                     {
                         if (purpose == "ask") buffer.Load("");
                         terminal.WriteLine("Paste ignored. Use ordinary text in the message editor only.");
@@ -139,6 +168,29 @@ internal sealed class TerminalEditor(TextWriter terminal, IReadOnlyList<string> 
                     break;
                 }
                 var key = input.KeyInfo;
+                if (purpose == "you" && key.Key == ConsoleKey.L && key.Modifiers.HasFlag(ConsoleModifiers.Control))
+                {
+                    Redraw();
+                    previous = null;
+                    primed = false;
+                    break;
+                }
+                if (palette != null)
+                {
+                    if (palette.Handle(key, out string? selected)) continue;
+                    // Closing a picker never authorizes buffered input to submit the staged text.
+                    DiscardTypeahead();
+                    palette = null;
+                    if (selected != null) buffer.Load(selected);
+                    break;
+                }
+                if (key.Key == ConsoleKey.P && key.Modifiers.HasFlag(ConsoleModifiers.Control))
+                {
+                    if (purpose != "you" || LiteralInput || RestoredSteering || PaletteEntries == null) continue;
+                    primed = false;
+                    palette = new(PaletteEntries(), "", browse: buffer.Text.Length > 0);
+                    break;
+                }
                 if (key.Key == ConsoleKey.Escape && purpose is "edit" or "pick" or "command" or "local")
                 {
                     DiscardTypeahead();
@@ -180,9 +232,18 @@ internal sealed class TerminalEditor(TextWriter terminal, IReadOnlyList<string> 
             }
             if (action == EditorAction.Continue)
                 continue;
-            Draw(previous, Layout(buffer.Text, buffer.Text.Length, Console.WindowWidth, Console.WindowHeight, purpose), true);
+            Draw(previous, Layout(buffer.Text, buffer.Text.Length, Console.WindowWidth, Console.WindowHeight, purpose, speed: speed), true);
             if (action == EditorAction.End)
                 return null;
+            if (CliApplication.HasLiveInvitation(buffer.Text))
+            {
+                DiscardTypeahead();
+                terminal.WriteLine(CliApplication.InvitationRefusal);
+                buffer.Load("");
+                previous = null;
+                continue;
+            }
+            if (purpose == "you") Recalled = buffer.Recalled;
             if (purpose == "you" && !LiteralInput && !string.IsNullOrWhiteSpace(buffer.Text) && _history.LastOrDefault() != buffer.Text &&
                 !IsPrivateCommand(buffer.Text) && BundleInput?.Invoke(buffer.Text) != true)
             {
@@ -196,13 +257,15 @@ internal sealed class TerminalEditor(TextWriter terminal, IReadOnlyList<string> 
 
     internal static bool IsPrivateCommand(string line)
     {
+        if (CliApplication.HasLiveInvitation(line)) return true;
         var text = line.AsSpan().TrimStart();
         if (text.IsEmpty || text[0] != '/') return false;
         int length = 1;
         while (length < text.Length && !char.IsWhiteSpace(text[length])) length++;
         string command = text[..length].ToString().ToLowerInvariant();
-        return command is "/btw" or "/plan" or "/init" or "/prompt" or "/compose" or "/save" ||
-            BackgroundCommand.IsCommand(command) || CliApplication.IsSessionCommand(command) || CliApplication.IsWriteControl(line);
+        return command is "/btw" or "/plan" or "/init" or "/prompt" or "/compose" or "/save" or "/palette" or "/help" or "/?" ||
+            BackgroundCommand.IsCommand(command) || CliApplication.DisplayCommand(command) ||
+            CliApplication.IsSessionCommand(command) || CliApplication.IsWriteControl(line);
     }
 
     private void Draw(Frame? previous, Frame current, bool submit)
@@ -231,18 +294,24 @@ internal sealed class TerminalEditor(TextWriter terminal, IReadOnlyList<string> 
         terminal.Flush();
     }
 
-    internal static Frame Layout(string text, int cursor, int width, int height, string purpose = "you")
+    internal static Frame Layout(string text, int cursor, int width, int height, string purpose = "you",
+        TerminalStatus? status = null, string? speed = null)
     {
-        int columns = Math.Max(10, (width > 0 ? width : 80) - 1);
+        if (CliApplication.HasLiveInvitation(text)) return new(["[live invitation hidden]"], 0, 0);
+        int columns = Math.Max(1, (width > 0 ? width : 80) - 1);
         int available = Math.Max(1, (height > 0 ? height : 24) - 1);
+        string? bar = purpose == "you" ? status?.Render(width, height) : null;
+        if (bar != null) available--;
+        if (purpose == "you" && speed != null) purpose = $"[{speed}] you";
         var lines = new List<string>();
-        var line = new StringBuilder(purpose).Append(" › ");
+        var line = new StringBuilder(columns >= purpose.Length + 7 ? purpose + " › " : columns >= 4 ? "› " : "");
         int position = line.Length, row = 0, column = position;
         void Break(bool explicitLine)
         {
             lines.Add(line.ToString());
-            line.Clear().Append(explicitLine ? "  … › " : "      ");
-            position = 6;
+            line.Clear();
+            if (columns >= 10) line.Append(explicitLine ? "  … › " : "      ");
+            position = line.Length;
         }
 
         var elements = StringInfo.GetTextElementEnumerator(text);
@@ -251,7 +320,7 @@ internal sealed class TerminalEditor(TextWriter terminal, IReadOnlyList<string> 
             string item = elements.GetTextElement();
             bool newline = item == "\n";
             int size = newline ? 0 : item == "\t" ? 4 : Cells(item);
-            if (position + size > columns)
+            if (position > 0 && position + size > columns)
                 Break(false);
             if (elements.ElementIndex == cursor)
             {
@@ -262,8 +331,8 @@ internal sealed class TerminalEditor(TextWriter terminal, IReadOnlyList<string> 
                 Break(true);
             else
             {
-                line.Append(item == "\t" ? "    " : item);
-                position += size;
+                line.Append(item == "\t" ? new string(' ', Math.Min(4, columns)) : size > columns ? "…" : item);
+                position += Math.Min(size, columns);
             }
         }
         if (cursor >= text.Length)
@@ -273,10 +342,11 @@ internal sealed class TerminalEditor(TextWriter terminal, IReadOnlyList<string> 
         }
         lines.Add(line.ToString());
         int top = Math.Clamp(row - available / 2, 0, Math.Max(0, lines.Count - available));
+        if (bar != null) return new([bar, .. lines.Skip(top).Take(available)], row - top + 1, column);
         return new(lines.Skip(top).Take(available).ToArray(), row - top, column);
     }
 
-    private static int Cells(string grapheme)
+    internal static int Cells(string grapheme)
     {
         var first = grapheme.EnumerateRunes().First();
         if (Rune.GetUnicodeCategory(first) is UnicodeCategory.NonSpacingMark or UnicodeCategory.EnclosingMark or UnicodeCategory.Format)

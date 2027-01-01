@@ -19,7 +19,8 @@ public sealed partial class CliApplication
     private static bool AllowedWhileMixtureHeld(string line)
     {
         var (command, _) = SplitCommand(line);
-        if (command is "/moa" or "/usage" or "/help" or "/?" or "/status" or "/pause" or "/quit" or "/exit") return true;
+        if (command is "/moa" or "/usage" or "/help" or "/?" or "/status" or "/pause" or "/quit" or "/exit" or
+            "/palette" or "/redraw" or "/v" or "/version" or "/debug" or "/fast" || DisplayCommand(command)) return true;
         return command is "/q" or "/queue" && QueueCommand.Parse(line).Action is
             QueueAction.List or QueueAction.Hold or QueueAction.Clear or QueueAction.Remove;
     }

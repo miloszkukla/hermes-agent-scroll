@@ -24,4 +24,10 @@ public sealed record ChatMessage(
     IReadOnlyList<ChatAttachment>? Attachments = null,
     string? Reasoning = null);
 
-public sealed record TokenUsage(long InputTokens, long OutputTokens, long CachedTokens = 0);
+public sealed record ServiceTierUsage(string Requested, string? Reported, bool UnknownUsage = false);
+
+public sealed record TokenUsage(long InputTokens, long OutputTokens, long CachedTokens = 0)
+{
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public ServiceTierUsage? Tier { get; init; }
+}

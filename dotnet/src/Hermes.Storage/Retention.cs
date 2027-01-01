@@ -38,6 +38,8 @@ public sealed partial class SessionStore
             AND s.archived=1 AND s.pinned=0 AND octet_length(s.draft)=0 AND s.parent IS NULL
             AND NOT EXISTS(SELECT 1 FROM sessions WHERE parent=s.id)
             AND NOT EXISTS(SELECT 1 FROM api_managed WHERE session_id=s.id)
+            AND NOT EXISTS(SELECT 1 FROM transfer_offers WHERE session_id=s.id
+                AND expires>621355968000000000+CAST(unixepoch('subsec')*1000 AS INTEGER)*10000)
             AND NOT EXISTS(SELECT 1 FROM api_rewinds WHERE session_id=s.id)
             AND NOT EXISTS(SELECT 1 FROM api_side_admissions WHERE session_id=s.id)
             AND NOT EXISTS(SELECT 1 FROM queued_inputs WHERE session_id=s.id)

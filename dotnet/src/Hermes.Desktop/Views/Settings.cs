@@ -267,16 +267,19 @@ public sealed partial class MainWindow
         RefreshHeader();
     }
 
-    private static async Task<string?> PickAsync(Window owner, string title, IReadOnlyList<string> values)
+    private static async Task<string?> PickAsync(Window owner, string title, IReadOnlyList<string> values, string? search = null)
     {
         var picker = new Sheet(title, "Select", 540, 540);
-        var filter = Ui.Input(null, "Filter");
+        var filter = Ui.Input(search, "Filter");
         var list = new ListBox { ItemsSource = values, SelectedIndex = 0, Height = Math.Min(300, owner.Bounds.Height * .42) };
-        filter.TextChanged += (_, _) =>
+        void Refresh()
         {
             list.ItemsSource = values.Where(v => v.Contains(filter.Text ?? "", StringComparison.OrdinalIgnoreCase)).ToArray();
             list.SelectedIndex = 0;
-        };
+            picker.Accept.IsEnabled = list.SelectedItem != null;
+        }
+        filter.TextChanged += (_, _) => Refresh();
+        if (search != null) Refresh();
         list.DoubleTapped += (_, _) => { if (list.SelectedItem != null) picker.Close(true); };
         filter.KeyDown += (_, e) => { if (e.Key == Key.Enter && list.SelectedItem != null) picker.Close(true); };
         picker.Form.Children.Add(filter);

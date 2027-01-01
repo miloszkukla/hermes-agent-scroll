@@ -12,6 +12,7 @@ internal sealed class PromptBuffer(IReadOnlyList<string> history, IReadOnlyList<
 {
     internal string Text { get; private set; } = "";
     internal int Cursor { get; private set; }
+    internal bool Recalled { get; private set; }
     private int _historyIndex = history.Count;
     private string _draft = "";
     private string[]? _completions;
@@ -168,6 +169,7 @@ internal sealed class PromptBuffer(IReadOnlyList<string> history, IReadOnlyList<
     private void Replace(int start, int end, string value)
     {
         Text = string.Concat(Text.AsSpan(0, start), value, Text.AsSpan(end));
+        if (Text.Length == 0) Recalled = false;
         Cursor = start + value.Length;
     }
 
@@ -196,6 +198,7 @@ internal sealed class PromptBuffer(IReadOnlyList<string> history, IReadOnlyList<
         if (_historyIndex == history.Count)
             _draft = Text;
         _historyIndex = index;
+        Recalled = index != history.Count;
         Replace(0, Text.Length, index == history.Count ? _draft : history[index]);
     }
 

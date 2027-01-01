@@ -10,23 +10,30 @@ public sealed partial class CliApplication
     // Recognize malformed commands too. Optional prefixes such as /q and /s cannot turn
     // review controls into ordinary model input or route them to a connected owner.
     internal static bool IsWriteControl(string? line) => ControlReason(line, null) != null;
-    private string? WriteControlReason(string? line) => ControlReason(line, this);
+    private string? WriteControlReason(string? line, bool allowNavigation = false) => ControlReason(line, this, allowNavigation);
 
-    private static string? ControlReason(string? line, CliApplication? owner)
+    private static string? ControlReason(string? line, CliApplication? owner, bool allowNavigation = false)
     {
+        if (HasLiveInvitation(line)) return InvitationRefusal;
         if (line == null || !line.AsSpan().TrimStart().StartsWith("/")) return null;
         if (QueueCommand.IsCommand(line))
         {
+            allowNavigation = false;
             try { line = QueueCommand.Parse(line).Text; }
             catch (ArgumentException) { return null; }
         }
         var (action, argument) = SplitCommand(line);
+        if (!allowNavigation && action is "/debug" or "/version" or "/v" or "/redraw" or "/palette") return IdleCommandHint;
         if (IsTemplateCommand(action)) return TemplateControlRefusal;
         if (action == "/curator") return CuratorRefusal;
         if (action == "/autoprune") return RetentionRefusal;
+        if (action is "/copy" or "/paste") return ClipboardRefusal;
+        if (action is "/handoff" or "/sethome" or "/set-home" or "/topic") return TransferRefusal;
         if (action == "/moa") return MixtureRefusal;
         if (action == "/worktree") return WorktreeRefusal;
         if (action == "/discard") return DiscardRefusal;
+        if (action == "/live") return LiveRefusal;
+        if (action == "/fast") return FastRefusal;
         if (action == "/bundles" || owner?.IsBundleControl(action) == true) return BundleRefusal;
         try { return WriteCommand.Parse(action, argument) != null ? WriteControlRefusal : null; }
         catch (ArgumentException) { return WriteControlRefusal; }
@@ -40,7 +47,8 @@ public sealed partial class CliApplication
     private static void GuardUnreviewedReplay(string text)
     {
         var reason = ControlReason(text, null);
-        if (reason is CuratorRefusal or RetentionRefusal or MixtureRefusal or WorktreeRefusal or DiscardRefusal) throw new ArgumentException(reason);
+        if (reason is CuratorRefusal or RetentionRefusal or MixtureRefusal or WorktreeRefusal or DiscardRefusal or TransferRefusal or LiveRefusal or InvitationRefusal or FastRefusal or ClipboardRefusal)
+            throw new ArgumentException(reason);
     }
 
     private bool PrivateWriteTerminal => CanReviewLocalInput && LocalTerminal && !_args.Has("gateway") &&

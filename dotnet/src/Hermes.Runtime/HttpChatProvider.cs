@@ -15,7 +15,7 @@ public sealed class HttpChatProvider : IChatProvider
     private readonly Uri _endpoint;
     private readonly Uri _models;
     private volatile bool _omitStreamOptions;
-    internal bool AllowsRequestRetries => _options.AllowRequestRetries;
+    internal bool AllowsRequestRetries => _options.AllowRequestRetries && _options.FastWindow == null;
 
     public HttpChatProvider(HttpClient client, ProviderOptions options)
     {
@@ -31,6 +31,8 @@ public sealed class HttpChatProvider : IChatProvider
     private static (Uri Generation, Uri Models) Endpoints(ProviderOptions options)
     {
         ArgumentNullException.ThrowIfNull(options);
+        if (options.FastWindow is { } window && !FastModeWindow.Supports(options, window.Mode))
+            throw new ArgumentException("The selected speed is unavailable on this provider, endpoint or model.");
         ArgumentOutOfRangeException.ThrowIfNegativeOrZero(options.MaxOutputTokens);
         if (!Uri.TryCreate(options.BaseUrl, UriKind.Absolute, out var address) ||
             address.Scheme is not ("http" or "https") || address.UserInfo.Length != 0 || address.Fragment.Length != 0)
@@ -98,10 +100,7 @@ public sealed class HttpChatProvider : IChatProvider
         }
         catch
         {
-            // A failed observer must not replace the original cancellation or
-            // transport error. Calling it again could duplicate a committed charge.
-            try { usage.Report(onUsage); }
-            catch (Exception ex) when (ex is not OutOfMemoryException) { }
+            usage.Report(onUsage, failed: true);
             throw;
         }
         usage.Report(onUsage);
@@ -126,7 +125,12 @@ public sealed class HttpChatProvider : IChatProvider
         var body = ProviderRequest.Create(_options, rows, tools, replay);
         if (_omitStreamOptions)
             body.Remove("stream_options");
+        // CompleteAccountedAsync owns its callback. Otherwise settle an explicitly tiered
+        // generation here, including when a stream, caller or decoder fails before Finish.
+        var meter = _options.FastWindow != null && accounting == null ? new ProviderUsage(_options.Kind) : null;
+        accounting ??= meter;
         var decoder = new ProviderResponse(_options.Kind, onText, capture, accounting);
+        bool completed = false;
         using var idle = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
         idle.CancelAfter(IdleTimeout);
         try
@@ -160,9 +164,10 @@ public sealed class HttpChatProvider : IChatProvider
                 }
             }
             cancellationToken.ThrowIfCancellationRequested();
-            var reply = decoder.Finish(onUsage);
+            var reply = decoder.Finish(meter == null ? onUsage : null);
             if (capture != null)
                 replay!.Remember(rows, tools, reply, capture, decoder.OutputOrder);
+            completed = true;
             return reply;
         }
         catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested)
@@ -172,6 +177,10 @@ public sealed class HttpChatProvider : IChatProvider
         catch (JsonException)
         {
             throw new InvalidDataException("The provider returned invalid JSON. Verify the protocol and endpoint.");
+        }
+        finally
+        {
+            meter?.Report(onUsage, failed: !completed);
         }
     }
 
@@ -210,6 +219,7 @@ public sealed class HttpChatProvider : IChatProvider
     private async Task<HttpResponseMessage> SendAsync(Uri url, Dictionary<string, object>? payload, CancellationToken cancellationToken,
         Action? responseStarted = null, ProviderUsage? accounting = null)
     {
+        string? tier = payload == null ? null : _options.FastWindow?.Apply(_options.Kind, payload);
         byte[]? body = payload == null ? null : JsonSerializer.SerializeToUtf8Bytes(payload);
         for (int attempt = 0; ; attempt++)
         {
@@ -226,13 +236,35 @@ public sealed class HttpChatProvider : IChatProvider
             if (_options.Kind == ProviderKind.Anthropic)
             {
                 request.Headers.Add("anthropic-version", "2023-06-01");
+                if (tier == "fast") request.Headers.Add("anthropic-beta", "fast-mode-2026-02-01");
                 if (!string.IsNullOrEmpty(key))
                     request.Headers.Add("x-api-key", key);
             }
             else if (!string.IsNullOrEmpty(key))
                 request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", key);
 
-            var response = await _client.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, cancellationToken).ConfigureAwait(false);
+            if (tier != null)
+            {
+                var window = _options.FastWindow!;
+                cancellationToken.ThrowIfCancellationRequested();
+                window.BeforeDispatch?.Invoke();
+                // Serializing a large context or rechecking the route can cross the deadline.
+                // Rebuild only in that case, before making the one physical request.
+                if (tier != "normal" && !window.Active())
+                {
+                    payload!.Remove(tier == "fast" ? "speed" : "service_tier");
+                    request.Headers.Remove("anthropic-beta");
+                    request.Content!.Dispose();
+                    request.Content = new ByteArrayContent(JsonSerializer.SerializeToUtf8Bytes(payload));
+                    request.Content.Headers.ContentType = new("application/json");
+                    tier = "normal";
+                }
+                cancellationToken.ThrowIfCancellationRequested();
+            }
+
+            var pending = _client.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, cancellationToken);
+            if (tier != null) accounting!.Dispatched(tier);
+            var response = await pending.ConfigureAwait(false);
             if (response.IsSuccessStatusCode)
                 return response;
             var status = response.StatusCode;

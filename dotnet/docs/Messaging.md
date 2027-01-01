@@ -207,6 +207,10 @@ The pause reason stays with the operator. Messaging commands cannot change the p
 
 `!whoami`, `!mute status` and `!footer status` remain available during a pause. Already muted ordinary messages stay silent. A sender can change those preferences again after the operator lifts the pause.
 
+## Telegram continuation notes
+
+For a Telegram private chat, use [transfer controls](MessagingTransfers.md) to check the topic, request a destination and retrieve a [locally reviewed note](Transfers.md). A pull sends the full note. Acceptance starts a fresh, isolated conversation and requires a separate command. No operator credentials, old transcript or tool permissions move with it. These choices do not affect report delivery.
+
 ## Commands and persistence
 
 Send one command per message. Each command accepts `/` in place of `!` when the messaging client passes slash commands through. **`!retry` and `!compress` can make billable model requests.** A compression preview runs locally. In shared rooms, include the required bot mention and use the same thread or forum topic as the original request.

@@ -7,8 +7,9 @@ using Hermes.Storage;
 namespace Hermes.Application;
 
 /// <summary>Route messaging replies to isolated chat-only profiles for both native entry points.</summary>
-public sealed class MessagingConversations(string home, Preferences settings,
-    Func<ProviderOptions, IChatProvider>? createProvider = null, Func<string, string?>? read = null, Func<bool>? isPaused = null)
+public sealed partial class MessagingConversations(string home, Preferences settings,
+    Func<ProviderOptions, IChatProvider>? createProvider = null, Func<string, string?>? read = null, Func<bool>? isPaused = null,
+    AgentHost? transferOwner = null)
 {
     private const string ModelUnavailable = "This chat's model selection is no longer available. Use /model to choose again or /model reset.";
     // The operator owns the pause. The conversation below lives in a separate sender profile.
@@ -146,7 +147,8 @@ public sealed class MessagingConversations(string home, Preferences settings,
 
         string? retryModel = request.Command == MessagingCommand.Retry ? Resolve(message) : null;
         if (request.Command == MessagingCommand.Retry && retryModel == null) return new(ModelUnavailable);
-        var userTurns = host.Store.Messages(sessionId).Where(m => m.Role == "user").ToArray();
+        var userTurns = host.Store.Messages(sessionId).Where(m => m.Role == "user" &&
+            !m.Content.StartsWith(SessionStore.TransferPrefix, StringComparison.Ordinal)).ToArray();
         if (userTurns.Length == 0)
             return new("No earlier user turn is available in this chat.");
         count = Math.Min(userTurns.Length, count);

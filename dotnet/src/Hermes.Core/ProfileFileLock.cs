@@ -30,8 +30,25 @@ internal static class ProfileLedgerGuard
 
 // Use kernel locks independent of thread and runtime directory. Unix traversal
 // opens each directory without following links and never blocks on a special file.
-internal static class ProfileFileLock
+internal sealed class ProfileFileLock : IDisposable
 {
+    private int _released;
+    internal SafeFileHandle Handle { get; }
+    private ProfileFileLock(SafeFileHandle handle) => Handle = handle;
+
+    public void Dispose()
+    {
+        if (Interlocked.Exchange(ref _released, 1) != 0) return;
+        try
+        {
+            // Each owner opens independently. An unrelated fork may hold a copy
+            // until exec, so close alone cannot guarantee immediate reacquisition.
+            const int Unlock = 8;
+            if (!OperatingSystem.IsWindows()) _ = Flock(Handle, Unlock);
+        }
+        finally { Handle.Dispose(); }
+    }
+
     private static IOException Unavailable() => new("A local operation marker is busy or unavailable.");
 
     // macOS may put a standard temporary directory under /var/folders or /tmp.
@@ -54,7 +71,7 @@ internal static class ProfileFileLock
         _ => throw new PlatformNotSupportedException("Unsupported Linux file locking architecture.")
     };
 
-    internal static SafeFileHandle Open(string path, bool create, bool exclusive)
+    internal static ProfileFileLock Open(string path, bool create, bool exclusive)
     {
         if (OperatingSystem.IsWindows())
         {
@@ -63,7 +80,7 @@ internal static class ProfileFileLock
             const uint Read = 0x80000000, Write = 0x40000000, Delete = 0x10000, OpenReparsePoint = 0x200000;
             var handle = CreateFileW(path, Read | (create ? Write : 0) | (exclusive ? Delete : 0),
                 exclusive ? 0u : 1u, 0, create ? 1u : 3u, OpenReparsePoint, 0);
-            if (!handle.IsInvalid) return handle;
+            if (!handle.IsInvalid) return new(handle);
             handle.Dispose();
             throw Unavailable();
         }
@@ -95,7 +112,7 @@ internal static class ProfileFileLock
         }
         finally { Close(directoryFd); }
         if (descriptor < 0) throw Unavailable();
-        if (Flock(descriptor, (exclusive ? Exclusive : Shared) | Nonblocking) == 0) return new(descriptor, true);
+        if (Flock(descriptor, (exclusive ? Exclusive : Shared) | Nonblocking) == 0) return new(new(descriptor, true));
         Close(descriptor);
         throw Unavailable();
     }
@@ -113,6 +130,9 @@ internal static class ProfileFileLock
 
     [DllImport("libc", EntryPoint = "flock")]
     private static extern int Flock(int descriptor, int operation);
+
+    [DllImport("libc", EntryPoint = "flock")]
+    private static extern int Flock(SafeFileHandle descriptor, int operation);
 
     [DllImport("kernel32", CharSet = CharSet.Unicode, ExactSpelling = true)]
     private static extern SafeFileHandle CreateFileW(string path, uint access, uint share, nint security,

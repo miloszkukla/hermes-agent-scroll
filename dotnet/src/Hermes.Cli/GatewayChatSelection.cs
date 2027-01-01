@@ -39,7 +39,7 @@ public sealed partial class CliApplication
         return await client.CreateAsync(_args.Get("workspace"), _args.Get("model"), cancellationToken: token, source: "cli");
     }
 
-    private static string DisplayGateway(GatewaySnapshot snapshot, ChatMessage row) =>
+    private string DisplayGateway(GatewaySnapshot snapshot, ChatMessage row) =>
         row.Role == "user" && row.Sequence > 0 && snapshot.InterruptedSequences.Contains(row.Sequence)
             ? "[interrupted] " + Display(row) : Display(row);
 

@@ -17,6 +17,11 @@ public sealed partial class MainWindow
 
     private bool TrySaveEditor(ChatViewModel chat)
     {
+        if (LiveReplyShare.ContainsInvitation(chat.Draft))
+        {
+            chat.Warning = LiveInputHint;
+            return false;
+        }
         if (!_host.Store.TrySaveDraft(chat.Id!, chat.SavedText ?? "", chat.Draft))
         {
             chat.DraftConflict = true;

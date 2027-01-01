@@ -19,6 +19,16 @@ Use the model selector or `/model` to change one chat. When the destination, pro
 
 **Settings → Model → Fallback models** lets you configure [alternate providers](Fallbacks.md) for outages. You review each switch before any conversation content goes to the proposed destination. Use **Token prices** on the same tab for optional [cost estimates](Usage.md).
 
+## Copy a reply or paste an image
+
+In an idle private chat on this device, use `/copy` to copy the latest available assistant reply. Type `/copy 2` for the second assistant response, including earlier conversation pages. [Numbering and filtering](ResponseSelection.md) apply even when a tool call or an interrupted reply left an empty row. A single reply can contain up to 1 MiB of text. Review sensitive answers before copying because other applications may keep clipboard history.
+
+Use `/paste` or Ctrl+Shift+V to attach a clipboard image to your draft. Select the attachment to preview it. Remove it with the adjacent ×, or send it with your next message to a model that supports images. The command itself sends nothing. The desktop accepts bitmap images up to 24 megapixels and applies the usual 5 MiB limit to the encoded PNG. **Save and close** can keep unsent attachments on disk in your profile.
+
+## Processing speed
+
+Type `/fast` or choose **Processing speed** in the command center to [review an optional service tier](FastMode.md) for direct messages in the current private chat. A faster tier can increase provider charges. Select **Normal** or type `/fast off` to clear it.
+
 ## Local GGUF files
 
 Type `/local` in a chat on this device or choose **Settings → Model → Open a GGUF file**. On first use, the same action is under **Set up a model → Local server**. Use **Browse** to select a standalone model file and choose **Inspect file**. Inspection reads the GGUF metadata and tensor table. You can experiment with a smaller context and inspect again without starting an executable.
@@ -61,6 +71,20 @@ Check the model, endpoint, access and exact task or review evidence before appro
 Open **Background tasks** with `/bg` or `/bg --list`. Choose **View result**, **Copy result** or **Stop task**. A foreground **Stop** leaves independent tasks alone. Switch chats as needed. To stop a private task, open its original chat in any local client using the same profile. Finish or stop private tasks before switching agents or connections. Closing the app stops private work. An interrupted task never restarts by itself.
 
 An original Hermes gateway may run commands, edit files, save another chat and show the result to other viewers. **Stop waiting** leaves that owner in control. A native owner requires `--allow-background` and an approved workspace. Its answer goes only to the requesting connection. Connected lists are temporary. See [private and gateway controls](TerminalBackground.md) for mode differences.
+
+## Find commands and check the local version
+
+Press **Ctrl+K** or type `/palette`. Add a few letters to filter action titles, such as `/palette About`. Choose **About Hermes** or type `/v` for the application and runtime versions.
+
+**Local diagnostics** or `/debug` opens a [local summary](Diagnostics.md) you can review before copying. It omits paths, credentials, names, chat contents and logs. A connected chat also omits settings. There is no upload action.
+
+![Local diagnostic report limited to version information, categories and counts](images/local-diagnostics.png)
+
+### Message times and status information
+
+Type `/ts off` to hide the times below messages or `/ts on` to show them. Both panes update. New private profiles show times here and omit them in the [terminal](TerminalDisplay.md). An explicit choice in either client applies next time the other opens that profile. A connected chat starts with times on and keeps changes only for the current connection.
+
+Use `/sb off` to hide usage and context at the foot of the window. Status messages, the API and local model indicators and the pause control stay visible. Use `/sb on` to bring the counters back or `/sb status` to check. The command center also has actions for message times and usage.
 
 ## Manage queued messages
 
@@ -267,6 +291,8 @@ Long conversations open at the latest page. Select **Earlier** to read further b
 
 If another local client owns a turn, each visible pane follows newly committed messages, tool receipts and usage. You can still compose while the owner handles live tokens and approvals. Sending becomes available once the owner releases the chat. The plan in **Chat activity** survives restarts, branching and changes to tool permissions. Background commands belong to the window that started them.
 
+To watch the next reply while it’s being generated, use `/live share` in the original window and `/live watch` in the other one. **Keep the invitation out of chat.** Enter it only in the masked field. Both clients must already have access to this same private conversation on the same device. The [live reply guide](LiveReply.md) covers the time limit, restrictions and what the preview may reveal. Choose **Disconnect** to stop viewing without stopping the answer.
+
 If another window saved different text, choose **Compare drafts** to keep your version or use the saved text. A second change during comparison asks you to review again. If a chat disappears while you have a draft, **Recover draft** moves just the unsent text and attachments to a new private chat.
 
 ![Review two versions of an unsent draft](images/draft-conflict.png)
@@ -339,6 +365,7 @@ Use **Agents** to create or switch profiles or [import a profile](Migration.md).
 | `/suggestions`, `/suggest` | [Review pending proposals](#review-suggested-routines), load starters or suggest a repeat from a completed file task. |
 | `/inbox` | Filter routine reports, mark them read or unread, and open the linked conversation when available. |
 | `/api` or `/webhooks` | Configure the authenticated [loopback API](Server.md) and [incoming webhooks](Webhooks.md). Preview events locally before enabling a route. |
+| `/sethome`, `/handoff` | [Review a Telegram destination or a short continuation note](Transfers.md) for a private chat. A request to read the note discloses it before acceptance. |
 | `/messaging` | Start or stop configured [messaging adapters](Messaging.md). Each sender and thread has an isolated chat route. |
 
 A separate subagent model can be configured in **Settings → Subagents**. Subagents receive their individual task and permitted read access. **Connections** configures web, MCP and [A2A peers](A2A.md). [Python execution](Code.md) requires an explicit interpreter, local project, Terminal tools and approval.

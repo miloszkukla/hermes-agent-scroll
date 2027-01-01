@@ -74,11 +74,12 @@ public sealed partial class CliApplication
         return Print(new { session = Overview(session), messages }, string.Join('\n', rows.Select(Display)));
     }
 
-    private static string Display(ChatMessage message)
+    private string Display(ChatMessage message)
     {
         string tools = message.ToolCalls is { Count: > 0 } calls ? " [" + string.Join(", ", calls.Select(t => t.Name)) + "]" : "";
         string files = message.Attachments is { Count: > 0 } items ? " [" + string.Join(", ", items.Select(a => a.Name)) + "]" : "";
-        return $"{message.Role}{tools}{files} › {message.Content}";
+        string time = TimeLabels && message.Role is "user" or "assistant" ? DisplayPreferences.MessageTime(message.Timestamp) : "";
+        return $"{message.Role}{(time.Length == 0 ? "" : " " + time)}{tools}{files} › {message.Content}";
     }
 
     private async Task<int> CompactAsync(string id, string? focus, CancellationToken token)
