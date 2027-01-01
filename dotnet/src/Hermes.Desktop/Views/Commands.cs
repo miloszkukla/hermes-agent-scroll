@@ -91,6 +91,8 @@ public sealed partial class MainWindow
         ("Transcribe a voice note", TranscribeAsync),
         ("Skills", SkillsAsync),
         ("Browse Skills Hub", () => SkillHubAsync()),
+        ("Manage skill bundles", () => BrowseBundlesAsync(_current)),
+        ("Skill curator", () => CuratorAsync(_current)),
         ("Star Map", JourneyAsync),
         ("Memory", MemoryAsync),
         ("Review memory proposals", () => OpenWriteInboxAsync("memory")),
@@ -142,8 +144,15 @@ public sealed partial class MainWindow
         }
         if (!_current.Remote) commands.Add(("Pause or resume work…", () => Run(ManageDispatchAsync)));
         if (!_current.Remote && _host.Settings.Allows(Toolset.Skills))
+        {
+            commands.Add(("/bundles", () => Run(() => BrowseBundlesAsync(_current, _current.Draft == "/" ? "/" : null))));
+            commands.Add(("/curator", () => Run(() => CuratorAsync(_current, _current.Draft == "/" ? "/" : null))));
+            foreach (var bundle in KnownBundles(_host).Take(4))
+                commands.Add(("/" + bundle.Slug + "   ·   bundle", () => InsertSkill(bundle.Slug)));
+            var aliases = _bundleNames.GetOrCreateValue(_host);
             foreach (var skill in _host.Library.Skills.List().Take(8))
-                commands.Add(("/" + skill.Name, () => InsertSkill(skill.Name)));
+                if (!aliases.ContainsKey(skill.Name.Replace('_', '-'))) commands.Add(("/" + skill.Name, () => InsertSkill(skill.Name)));
+        }
         Ui.Menu(target, commands);
     }
 
@@ -377,7 +386,7 @@ public sealed partial class MainWindow
         /diff [working|staged|all|session] [--stat] [path]  ·  compare local changes
         /pause [REASON]  /pause status  /pause off  ·  local agent
         /loop [INTERVAL] TASK [--times N] [--until CONDITION]
-        /recall [query]  /images  /sources  /export [json]  /backup  /restore  /help
+        /bundles  /curator  /recall [query]  /images  /sources  /export [json]  /backup  /restore  /help
 
         Start with a skill name, such as /code-review,
         followed by your task. Connected chats forward

@@ -14,14 +14,20 @@ public sealed partial class CliApplication
         if (Interactive && terminal && ReferenceEquals(input, Console.In) && ReferenceEquals(diagnostics, Console.Error)
             && TerminalEditor.Supported)
         {
-            string[] commands = _args.Command == "local" ? LocalChatCommands :
+            string[] commands = _args.Command is "bundles" or "curator" ? [] : _args.Command == "local" ? LocalChatCommands :
                 gateway ? ["/help", "/context", "/ctx", "/activity", "/plan", "/controls", "/agents", "/tasks", "/btw",
                     "/bg", "/background", "/review", "/prompt", "/compose",
                     "/new", "/reset", "/clear", "/resume", "/continue", "/title", "/rename", "/branch", "/fork",
                     "/queue", "/q", "/steer", "/s", "/stop", "/quit", "/exit"] :
                 SlashHelp.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries)
                     .Where(s => s.StartsWith('/')).Concat(SkillCommands().Keys).Distinct().ToArray();
-            _editor = new TerminalEditor(diagnostics, commands) { Questions = questions };
+            _editor = new TerminalEditor(diagnostics, commands)
+            {
+                Questions = questions,
+                BundleInput = line => WriteControlReason(line) == BundleRefusal
+            };
+            if (!gateway && _args.Command == "chat" && _host.Settings.Allows(Toolset.Skills))
+                SetBundleShortcuts(_host.Bundles.List());
             _editor.EnableBracketedPaste();
         }
     }
@@ -250,7 +256,8 @@ public sealed partial class CliApplication
                 }
                 if (typed && (chat.ReferenceDraft != null || chat.Held != null) && string.IsNullOrWhiteSpace(question))
                     continue;
-                if (controls && (question!.StartsWith('/') || TerminalEditor.IsPrivateCommand(question)))
+                if (controls && (question!.StartsWith('/') || TerminalEditor.IsPrivateCommand(question) ||
+                    WriteControlReason(question) == BundleRefusal))
                 {
                     if (!await SlashAsync(chat, question, token))
                         break;
@@ -488,6 +495,12 @@ public sealed partial class CliApplication
                 ShowSkills();
                 if (argument.Length == 0) WriteHint("skills");
                 break;
+            case "/bundles":
+                ChatBundles(chat, argument);
+                break;
+            case "/curator":
+                await CuratorAsync(token, chat, argument);
+                break;
             case "/skill":
                 if (argument.Length == 0)
                 {
@@ -525,6 +538,11 @@ public sealed partial class CliApplication
                 chat.Files.Clear();
                 break;
             default:
+                if (IsBundleControl(action))
+                {
+                    await InvokeBundleAsync(chat, action, argument, token);
+                    break;
+                }
                 await InvokeSkillsAsync(chat, action, argument, command, token);
                 break;
         }
@@ -555,6 +573,9 @@ public sealed partial class CliApplication
         /projects   /project ID [DIR]    /workspace [DIR]
         /export [FILE]   /model [ID|pick]   /models   /status
         /settings   /skills   /skill NAME   /tools   /memory [user]   /cron
+        /bundles [show NAME|reload]   /BUNDLE-NAME [INSTRUCTIONS]   Review a group of skills
+        /curator [status|run|dry-run|pause|resume|list-archived|recover]
+        /curator pin|unpin|archive NAME   /curator restore ARCHIVE_ID
         /blueprint [NAME [key=value ...]]   /bp   /suggestions   /suggest
         Use /suggestions catalog, from-chat, accept NUMBER, dismiss NUMBER or clear.
         /memory or /skills followed by pending, approval [on|off|status], diff ID, approve ID or reject ID.

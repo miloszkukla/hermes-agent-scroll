@@ -11,10 +11,13 @@ namespace Hermes.Cli;
 
 public sealed partial class CliApplication
 {
-    private static (string Prompt, JsonObject Metadata) ResearchPrompt(string line)
+    private (string Prompt, JsonObject Metadata) ResearchPrompt(string line)
     {
         if (!line.TrimStart().StartsWith('{'))
+        {
+            GuardWriteControl(line);
             return (line, new JsonObject());
+        }
         var record = TrajectoryCodec.ParseRecord(line);
         string prompt = TrajectoryCodec.Field(record, "prompt") ?? TrajectoryCodec.Field(record, "query") ??
             TrajectoryCodec.Field(record, "input") ?? HumanPrompt(record);

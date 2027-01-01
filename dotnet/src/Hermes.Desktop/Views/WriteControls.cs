@@ -15,8 +15,12 @@ public sealed partial class MainWindow
             Matches(rest, "reject") || Matches(rest, "deny") || Matches(rest, "drop");
     }
 
-    private static void CheckQueuedWriteControl(string text)
+    private void CheckQueuedOperator(string text)
     {
+        if (Matches(text.AsSpan().TrimStart(), "/curator"))
+            throw new InvalidOperationException(CuratorQueueWarning);
+        if (BundleControl(text.AsSpan().TrimStart()) || IsBundleShortcut(text))
+            throw new InvalidOperationException(BundleQueueWarning);
         if (TemplateControl(text.AsSpan().TrimStart()))
             throw new InvalidOperationException("Review automations directly in a private chat. Nothing was queued or sent.");
         if (WriteControl(text.AsSpan().TrimStart()))

@@ -36,6 +36,7 @@ public static partial class ProfileBackup
         "memories/USER.md" or "memories/MEMORY.md" => 256 * 1024,
         "conversations.db" or "routines.db" or "kanban.db" => 512L * MiB,
         _ when IsGuide(path) => 256 * 1024,
+        _ when IsBundle(path) => SkillBundleCatalog.MaxFileBytes,
         _ => throw new InvalidDataException("This backup contains an unsupported file or unsafe path.")
     };
 
@@ -82,12 +83,14 @@ public static partial class ProfileBackup
         if (zip.Entries.Count != count)
             throw new InvalidDataException("Unexpected file count in the backup.");
         var entries = new Dictionary<string, ZipArchiveEntry>(StringComparer.Ordinal);
+        var bundles = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         long total = 0;
         foreach (var entry in zip.Entries)
         {
             token.ThrowIfCancellationRequested();
             string path = entry.FullName;
             long limit = path == ManifestName ? 2 * MiB : LimitFor(path);
+            if (path.StartsWith(BundlePrefix, StringComparison.Ordinal)) RegisterBundle(bundles, path);
             int kind = (entry.ExternalAttributes >> 16) & 0xF000;
             if (entry.IsEncrypted || kind is not (0 or 0x8000) ||
                 (entry.ExternalAttributes & (int)(FileAttributes.Directory | FileAttributes.ReparsePoint | FileAttributes.Device)) != 0 ||

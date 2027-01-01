@@ -148,6 +148,26 @@ Use `/resume` to browse active chats or `/resume search startup` to narrow the r
 
 A connected chat uses the current gateway’s list and permissions. An original Hermes gateway may reopen an existing conversation when given a name. The desktop asks before using this operation. A native owner supports exclusive named creation. No prompt is sent by selecting a chat.
 
+## Combine skills in one command
+
+Type `/bundles` in an idle private chat or open **Skills → Skill bundles**. To narrow the list, type part of a name, description or skill in the search field.
+
+1. Choose **New bundle**. Give it a name and add up to 16 skills in the order you want them read. Use the picker or enter one skill per line. You can include an extra instruction.
+2. Select **Review changes**. Check the command, filename and complete YAML, then choose **Save bundle**. Use **Edit → Remove** to remove a shortcut while keeping all its guides.
+3. Choose **Insert**, add a question and submit. Check the model, endpoint, loaded and skipped guides, then read the exact message. **Send once** sends that text to the provider and saves it in this conversation. Closing the review keeps your draft.
+
+![Two installed guides and one missing member in a bundle](images/skill-bundles.png)
+
+A bundle takes precedence over an ordinary skill with the same shortcut. Use **Reload** after editing files in another program. If a guide or destination changes during review, start a fresh review. Keep attachments and queues separate. See [Skill bundles](SkillBundles.md) for aliases, backup details and examples.
+
+## Review inactive skills
+
+Type `/curator`, use **Skills → Curator** or choose **Skill curator** in the command center. The status shows each guide’s last recorded activity and any protection. **Pin** keeps an eligible guide in the library. **Pause** blocks archiving and still lets you restore a guide.
+
+![A local report guide ready for review alongside protected packaged guides](images/skill-curator.png)
+
+Agent-created guides become stale after 14 days of inactivity. At 30 days, choose **Archive** to inspect both paths, file sizes and hashes for the complete package. Confirm once for this move. **Show archives → Restore** brings it back to its original category if the destination is still free. No model is involved. For an interrupted move, read the [curator recovery guide](Curator.md).
+
 ## Review memory and skill proposals
 
 Choose **Memory → Proposals** or **Skills → Proposals**. You can also use **Ctrl+K → Review memory proposals** or **Review skill proposals**. The first view shows when and where each suggestion was made. Open **Review** to see its text.
@@ -255,6 +275,8 @@ Use **Agents** to create or switch profiles or [import a profile](Migration.md).
 | `/projects` | Group related folders, choose a working folder or browse the [project library](Projects.md). **Use as default** changes where later chats start. |
 | `/soul` and `/memory` | Edit the agent identity for new chats or review saved notes. |
 | `/skills` and `/hub` | Browse, create or transfer skills. Search the [official catalog](SkillHub.md) offline and approve an exact package preview before installation. |
+| `/bundles [FILTER]`, `/bundle` | [Manage and insert ordered skill bundles](#combine-skills-in-one-command) in a private chat. |
+| `/curator`, `/curator list-archived` | [Inspect inactivity, pins and reversible archives](#review-inactive-skills). |
 | `/memory pending`, `/skills pending` | [Compare proposed edits](#review-memory-and-skill-proposals) and decide each one. |
 | `/learn` | Review suggestions for [memory and skills](Learning.md). Model calls and writes need separate decisions. |
 | `/journey` | Explore your [Star Map](Starmap.md) of skill activity. Choose whether to show memory notes. |

@@ -123,6 +123,7 @@ public sealed partial class CliApplication
     {
         try
         {
+            GuardUnreviewedReplay(text);
             if (_host.Pause.IsPaused)
             {
                 HoldInput(chat, text, text, null, chat.Rewind);

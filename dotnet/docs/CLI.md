@@ -96,6 +96,8 @@ For a private `chat` session with a selected workspace, type `Review @file:READM
 | `/learn [FOCUS]` | Ask the model to review the current conversation and propose reusable lessons. |
 | `/memory pending`, `/skills pending` | [Review proposed library changes](TerminalWrites.md) one at a time. Use `approval on` after either command name to hold future proposals. |
 | `/blueprint`, `/bp`, `/suggestions`, `/suggest` | [Fill a template or review a suggested routine](TerminalTemplates.md) before scheduling it. |
+| `/bundles`, `/bundles show NAME`, `/bundles reload` | [Inspect this profile’s skill bundles](TerminalBundles.md). Type `/NAME` to review the combined prompt. |
+| `/curator`, `/curator run --dry-run`, `/curator list-archived` | [Inspect skill activity and archives](TerminalCurator.md). Review one pin, archive, restore, policy change or recovery at a time. |
 | `/journey [--include-memory]` | Show this profile's local learning timeline. |
 | `/inbox [RUN_ID]` | Inspect routine results without changing read flags. |
 | `/workspace [DIR]` | Display the workspace or begin a new conversation in another directory. |
@@ -103,7 +105,7 @@ For a private `chat` session with a selected workspace, type `Review @file:READM
 | `/model [ID\|pick]`, `/models`, `/settings`, `/status` | Inspect settings or set the current conversation's model. |
 | `/personality [NAME]` | List built-in reply styles or select one for this conversation. |
 | `/skills`, `/skill NAME`, `/tools`, `/memory [user]`, `/cron` | Inspect local resources. A selected skill applies to the next prompt. |
-| `/SKILL-NAME [QUESTION]` | Immediately send the selected guide and optional question. |
+| `/SKILL-NAME [QUESTION]` | Immediately send the selected guide and optional question. A same-named bundle takes precedence and requires review. |
 | `/attach PATH`, `/detach` | Attach files to the next prompt or clear pending files. |
 | `/help`, `/quit` | Display the command list or exit. |
 

@@ -4,19 +4,19 @@ The source target was [Hermes Agent on main at 3adeaf6](https://github.com/milos
 
 ## Release results
 
-The clean Linux x64 build used .NET SDK 11.0.101, runtime 11.0.1 and Avalonia 12.1.6. Restore and compilation ran with warnings treated as errors. All **6,720 tests** passed in **28 test projects**, including both optional gateway checks. There were no skipped tests or build warnings. Counts come from the individual Release TRX reports. Each data-driven case counts as one test.
+The clean Linux x64 build used .NET SDK 11.0.101, runtime 11.0.1 and Avalonia 12.1.6. Restore and compilation ran with warnings treated as errors. All **7,080 tests** passed in **28 test projects**, including both optional gateway checks. There were no skipped tests or build warnings. Counts come from the individual Release TRX reports. Each data-driven case counts as one test.
 
 | Test area | Passed | Test area | Passed | Test area | Passed |
 | --- | ---: | --- | ---: | --- | ---: |
 | A2A | 54 | History | 94 | Server | 210 |
-| Application | 1243 | Images | 67 | SessionServer | 154 |
+| Application | 1287 | Images | 67 | SessionServer | 154 |
 | Audio | 19 | Learning | 119 | SkillHub | 65 |
-| Backup | 69 | LocalModels | 139 | Speech | 77 |
+| Backup | 101 | LocalModels | 139 | Speech | 77 |
 | Board | 25 | Mcp | 54 | Starmap | 31 |
-| Cli | 653 | Messaging | 381 | Storage | 367 |
-| Code | 55 | Migration | 123 | Tools | 879 |
+| Cli | 750 | Messaging | 381 | Storage | 369 |
+| Code | 55 | Migration | 123 | Tools | 1034 |
 | Context | 149 | Portal | 81 | Web | 118 |
-| Desktop | 239 | Routines | 298 |  |  |
+| Desktop | 269 | Routines | 298 |  |  |
 | Gateway | 539 | Runtime | 418 |  |  |
 
 ## Reproduce from source
@@ -102,6 +102,14 @@ XAML_MCP=1 dotnet run --project src/Hermes.Desktop -- --home /path/to/disposable
 - **Acceptance and recovery** — Two scheduler processes accepting the same proposal observed the same job ID. Stopping a process before commit preserved the pending proposal. Stopping it after commit left exactly one job. Tests exercise stale reviews, five pending items, bounded receipts and explicit acceptance. A local provider fixture exercised the separate request, storage and scheduling decisions for `/suggestions from-chat`.
 
 - **Messaging** — Adapter tests exercised sender and thread isolation, masked identity, mute and unmute, expiry, retry deduplication, footer settings and quiet startup. These runs used local fixtures without live messaging credentials.
+
+- **Skill bundles** — The catalog matched 108 comparisons against the pinned Python helpers. In a Linux desktop profile, creating `/check-release` with two guides made no provider request. Replacing a guide during confirmation invalidated consent and kept the draft. A fresh confirmation produced a single request with both guides in order, the amended text and one recorded use per guide. Tests also cover composer autosave during review, command collisions, admission and backup with malformed definitions, links and credential-bearing content.
+
+- **Terminal and backup** — Private, managed GGUF, gateway and shell pseudo-terminal runs checked bundle routing and reviewed YAML changes, including edits from another process. A desktop backup and restore kept member order and displayed the definition count. A change to a backup preview invalidates the earlier approval.
+
+- **Skill curator** — In the real Linux desktop, the curator distinguished 43 packaged guides from one eligible profile guide. The move review showed both locations and all package files. Archive and restore retained the original category and reference document without any provider calls. Hard-linked package inputs blocked the scan until replaced by ordinary files.
+
+- **Curator recovery** — 79 focused tool cases cover age boundaries, pins, bundles, metadata and partial moves. Desktop tests exercised the whole package, denial and changes during review. Five Linux terminal scenarios covered shell, private chat, gateway, GGUF and replay of an edited message. Neither replay nor pasting an approval into the native editor bypassed a decision.
 
 ## Package checks and limits
 

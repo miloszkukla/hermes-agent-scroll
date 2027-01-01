@@ -67,7 +67,7 @@ public sealed partial class MainWindow
             {
                 plan = await Task.Run(() => restore
                     ? ProfileBackup.PreviewRestore(archive, host.Profile.Root, target, token)
-                    : ProfileBackup.Preview(host.Profile, archive, token, pending), token);
+                    : ProfileBackup.Preview(host.Profile, archive, token, pending, host.Bundles), token);
             }
             finally
             {
@@ -93,7 +93,7 @@ public sealed partial class MainWindow
         sheet.Form.Children.Add(Ui.Label($"{plan.FileCount:N0} FILES   ·   {plan.TotalBytes:N0} BYTES", "signal"));
         sheet.Form.Children.Add(Ui.Label($"{Ui.Quantity(plan.LocalAttachments, "attachment")} in unsent local drafts", "section"));
         sheet.Form.Children.Add(Ui.Label($"{Ui.Quantity(plan.Sessions, "chat")}   ·   {Ui.Quantity(plan.QueuedInputs, "queued message")}   ·   {Ui.Quantity(plan.Projects, "project")}\n" +
-            $"{Ui.Quantity(plan.Tasks, "task")}   ·   {Ui.Quantity(plan.Routines, "routine")}   ·   {Ui.Quantity(plan.Skills, "skill")}"));
+            $"{Ui.Quantity(plan.Tasks, "task")}   ·   {Ui.Quantity(plan.Routines, "routine")}   ·   {Ui.Quantity(plan.Skills, "skill")}   ·   {Ui.Quantity(plan.Bundles, "bundle")}"));
         var notices = new StackPanel { Spacing = 8 };
         foreach (var warning in plan.Warnings) notices.Children.Add(Ui.Label(warning, "muted"));
         sheet.Form.Children.Add(notices);

@@ -63,6 +63,7 @@ public sealed partial class CliApplication
             throw new InvalidOperationException("Restore this archived chat before retrying.");
         var prompt = _host.Store.Messages(source.Id).LastOrDefault(m => m.Role == "user") ??
             throw new InvalidOperationException("There is no user message to retry.");
+        GuardUnreviewedReplay(prompt.Content);
         if (Hermes.Context.StandingGoalPrompt.IsAutomatic(prompt.Content))
             throw new InvalidOperationException("Review the automatic prompt with /goal show or /loop status before resuming.");
         if (string.IsNullOrWhiteSpace(prompt.Content) && prompt.Attachments is not { Count: > 0 })
@@ -148,11 +149,15 @@ public sealed partial class CliApplication
         while (names.Count < 5 && argument.StartsWith('/'))
         {
             var (key, rest) = SplitCommand(argument);
+            if (IsBundleControl(key))
+                throw new ArgumentException("Use a bundle on its own, without a stack of skills.");
             if (!commands.TryGetValue(key, out string? next) || names.Contains(next))
                 break;
+            GuardUnreviewedReplay(argument);
             names.Add(next);
             argument = rest;
         }
+        GuardUnreviewedReplay(argument);
         // Resolve all guides before touching the conversation or consuming attachments.
         string loaded = await LoadSkillsAsync(names, true, token);
         diagnostics.WriteLine("Using skills • " + string.Join(", ", names));

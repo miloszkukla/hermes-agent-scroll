@@ -27,6 +27,8 @@ public sealed partial class WindowTests
         var id = host.CreateChat("Shared history").Id;
         host.Store.SaveDraft(id, "Write this later");
         host.Routines.Create(new("Monthly review", "Check my notes.", "every 2h"));
+        var bundles = Directory.CreateDirectory(Path.Combine(host.Profile.Home, "skill-bundles"));
+        File.WriteAllText(Path.Combine(bundles.FullName, "weekly.yml"), "skills: [one, two]\ninstruction: private bundle contents");
         var backup = window.BackupAsync(false);
         var options = await ModalAsync(window);
         options.Form.GetVisualDescendants().OfType<TextBox>().Single().Text = path;
@@ -34,6 +36,8 @@ public sealed partial class WindowTests
         var review = await BackupStageAsync(window, "Review backup");
         Assert.False(File.Exists(path));
         Assert.Contains(review.Form.GetVisualDescendants().OfType<TextBlock>(), t => t.Text?.Contains("unencrypted") == true);
+        Assert.Contains(review.Form.GetVisualDescendants().OfType<TextBlock>(), t => t.Text?.Contains("1 bundle") == true);
+        Assert.DoesNotContain(review.Form.GetVisualDescendants().OfType<TextBlock>(), t => t.Text?.Contains("private bundle contents") == true);
         Frame(review, "backup-preview");
         Click(review.Accept);
         await UntilAsync(() => backup.IsCompleted || review.Error.IsVisible, "Backup did not finish.");
@@ -47,6 +51,7 @@ public sealed partial class WindowTests
         fields[1].Text = "recovered";
         Click(choose.Accept);
         var restorePlan = await BackupStageAsync(window, "Review restore");
+        Assert.Contains(restorePlan.Form.GetVisualDescendants().OfType<TextBlock>(), t => t.Text?.Contains("1 bundle") == true);
         Assert.DoesNotContain("recovered", host.Profile.Names());
         Click(restorePlan.Accept);
         var switchTo = await BackupStageAsync(window, "Agent restored");
@@ -55,6 +60,7 @@ public sealed partial class WindowTests
         Assert.Same(host, window.Host);
         Assert.False(Assert.Single(host.Routines.List()).Paused);
         using var copy = new AgentHost(new Profile(host.Profile.Root, "recovered"));
+        Assert.Equal(["one", "two"], Assert.Single(copy.Bundles.List()).Skills);
         Assert.Equal(AccessMode.Chat, copy.Settings.Access);
         Assert.True(Assert.Single(copy.Routines.List()).Paused);
         Assert.Equal("Write this later", copy.Store.Get(id)?.Draft);

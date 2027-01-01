@@ -20,6 +20,8 @@ internal sealed class TerminalEditor(TextWriter terminal, IReadOnlyList<string> 
     private string _draft = "";
     private bool _steeringDraft;
     internal TerminalSideQuestions? Questions { get; init; }
+    internal IReadOnlyList<string> BundleShortcuts { get; set; } = [];
+    internal Func<string, bool>? BundleInput { get; init; }
     internal bool RestoredSteering { get; private set; }
     internal bool LiteralInput { get; private set; }
     internal Task<TerminalInput> PendingKey => _pending ??= Task.Run(_keys.Read);
@@ -77,7 +79,7 @@ internal sealed class TerminalEditor(TextWriter terminal, IReadOnlyList<string> 
     {
         token.ThrowIfCancellationRequested();
         var buffer = new PromptBuffer(purpose == "you" ? _history : [],
-            purpose == "you" ? commands : purpose == "add"
+            purpose == "you" ? commands.Concat(BundleShortcuts).Distinct().ToArray() : purpose == "add"
                 ? ["/steer", "/s", "/queue", "/q", "/stop", "/pause", "/agents", "/tasks", "/btw", "/bg", "/background", "/review"] :
             purpose == "command" ? ["/agents", "/tasks", "/btw", "/steer", "/s", "/queue", "/q", "/stop", "/bg", "/background", "/review"] :
             purpose == "local" ? ["/stop"] : []);
@@ -182,7 +184,7 @@ internal sealed class TerminalEditor(TextWriter terminal, IReadOnlyList<string> 
             if (action == EditorAction.End)
                 return null;
             if (purpose == "you" && !LiteralInput && !string.IsNullOrWhiteSpace(buffer.Text) && _history.LastOrDefault() != buffer.Text &&
-                !IsPrivateCommand(buffer.Text))
+                !IsPrivateCommand(buffer.Text) && BundleInput?.Invoke(buffer.Text) != true)
             {
                 if (_history.Count >= 100)
                     _history.RemoveAt(0);

@@ -82,13 +82,15 @@ internal static class SkillUsage
             row["archived_at"] = now;
         });
 
-    internal static async Task UsedAsync(FileAccessPolicy profile, SkillInfo skill, bool viewed, CancellationToken token)
+    internal static async Task UsedAsync(FileAccessPolicy profile, SkillInfo skill, bool viewed, CancellationToken token,
+        Func<bool>? stillCurrent = null)
     {
         try
         {
             FileAccessPolicy.RejectLinkedAncestors(profile.Root);
             using var lease = await LibraryLease.AcquireAsync(profile, token).ConfigureAwait(false);
             token.ThrowIfCancellationRequested();
+            if (stillCurrent != null && !stillCurrent()) return;
             Update(profile, skill.Name, (row, now) =>
             {
                 var source = skill.IsBundled ? "bundled" : "profile";

@@ -70,6 +70,7 @@ public sealed partial class CliApplication(
         try
         {
             _args = Arguments.Parse(args);
+            _seenBundles.Clear();
             if (_args.Has("help") || _args.Command == "help")
             {
                 output.WriteLine(Help);
@@ -155,6 +156,8 @@ public sealed partial class CliApplication(
         "setup" or "config" or "model" or "models" or "profile" or "profiles" or "status" or "doctor" => SettingsAsync(token),
         "sessions" or "session" or "history" or "search" or "export" or "import" => SessionsAsync(token),
         "memory" or "skills" or "tools" or "mcp" => LibraryAsync(token),
+        "bundles" => BundlesAsync(token),
+        "curator" => CuratorAsync(token),
         "routines" or "cron" => RoutinesAsync(token),
         "kanban" or "board" when _args.Action == "run" => RunTaskAsync(token),
         "kanban" or "board" => Task.FromResult(BoardCommand()),
@@ -333,6 +336,13 @@ public sealed partial class CliApplication(
         sessions export ID [--format json|md|trajectory] [--output FILE]
         sessions import FILE | sessions import-hermes STATE.DB [ID]
         skills [list|show|create|import|export|delete]
+        bundles [list|show NAME|reload]         Inspect this profile's skill bundles
+        bundles create NAME [--skill NAME]... [--description TEXT] [--instruction TEXT] [--force]
+        bundles delete NAME                     Review the exact YAML before removing a bundle
+        curator [status|run [--dry-run]|dry-run|list-archived] [--json]
+        curator pause|resume|recover            Review a single policy change
+        curator pin|unpin|archive NAME          Review one skill in this profile
+        curator restore ARCHIVE_ID              Restore one reviewed archive
         skills browse [--page N --size N]      Browse the local official catalog
         skills search QUERY [--category NAME]   Find optional skills offline
         skills refresh                          Download current catalog metadata

@@ -11,6 +11,9 @@ public sealed class BackupCommandTests
         f.Profile.SaveIdentity("Private fixture identity", null);
         await f.Ok("project", "create", "Release", f.Workspace);
         await f.Ok("skills", "create", "review", "--description", "Review text.", "private guide contents");
+        var bundles = Directory.CreateDirectory(Path.Combine(f.Profile.Home, "skill-bundles"));
+        const string definition = "name: Weekly Digest\nskills: [review]\ninstruction: private bundle contents";
+        await File.WriteAllTextAsync(Path.Combine(bundles.FullName, "weekly.yaml"), definition, f.Token);
         await f.Ok("memory", "add", "private memory contents");
         await f.Ok("routines", "add", "--name", "Weekly", "--schedule", "@weekly", "--prompt", "private routine prompt");
         await f.Ok("-z", "private conversation");
@@ -20,13 +23,14 @@ public sealed class BackupCommandTests
         Assert.False(File.Exists(archive));
         Assert.False(preview.Json.GetProperty("applied").GetBoolean());
         Assert.False(preview.Json.GetProperty("encrypted").GetBoolean());
-        foreach (string field in new[] { "sessions", "projects", "skills", "routines", "localAttachments" })
+        foreach (string field in new[] { "sessions", "projects", "skills", "bundles", "routines", "localAttachments" })
             Assert.Equal(1, preview.Json.GetProperty(field).GetInt32());
         Assert.DoesNotContain("private-note.md", preview.Out);
         Assert.Contains("1 in unsent local drafts", (await f.Ok("backup", "preview", archive)).Out);
         Assert.DoesNotContain("private conversation", preview.Out);
         Assert.DoesNotContain("private memory contents", preview.Out);
         Assert.DoesNotContain("private guide contents", preview.Out);
+        Assert.DoesNotContain("private bundle contents", preview.Out);
         Assert.DoesNotContain("private routine prompt", preview.Out);
         Assert.DoesNotContain("Private fixture identity", preview.Out);
 
@@ -39,6 +43,8 @@ public sealed class BackupCommandTests
 
         var plan = await f.Ok("backup", "restore", archive, "--name", "arrival", "--json");
         Assert.True(plan.Json.GetProperty("isRestore").GetBoolean());
+        Assert.Equal(1, plan.Json.GetProperty("bundles").GetInt32());
+        Assert.DoesNotContain("private bundle contents", plan.Out);
         Assert.Equal(1, plan.Json.GetProperty("localAttachments").GetInt32());
         string destination = plan.Json.GetProperty("destinationHome").GetString()!;
         Assert.False(Directory.Exists(destination));
@@ -46,6 +52,7 @@ public sealed class BackupCommandTests
         var restored = await f.Ok("restore", archive, "--name", "arrival", "--apply", "--json");
         Assert.True(restored.Json.GetProperty("applied").GetBoolean());
         Assert.True(Directory.Exists(destination));
+        Assert.Equal(definition, await File.ReadAllTextAsync(Path.Combine(destination, "skill-bundles", "weekly.yaml"), f.Token));
         var target = new Profile(f.Root, "arrival").Load();
         Assert.Equal(AccessMode.Chat, target.Access);
         Assert.False(target.CatchUpMissed);

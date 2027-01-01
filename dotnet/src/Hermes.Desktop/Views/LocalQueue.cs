@@ -158,7 +158,7 @@ public sealed partial class MainWindow
                         edit.Save = async () =>
                         {
                             var text = input.Text?.Trim() ?? "";
-                            CheckQueuedWriteControl(text);
+                            CheckQueuedOperator(text);
                             if (text.StartsWith('/')) throw new InvalidOperationException("Run slash commands separately.");
                             if (WorkspaceReferences.HasReferences(text))
                             {

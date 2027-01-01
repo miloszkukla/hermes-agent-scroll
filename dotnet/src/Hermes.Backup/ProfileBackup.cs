@@ -9,12 +9,14 @@ namespace Hermes.Backup;
 public sealed class BackupPreview
 {
     internal BackupPreview(string archivePath, string sourceProfile, BackupContents contents, string fingerprint,
-        Profile? source = null, string? root = null, string? destination = null, IReadOnlyList<SavedInput>? pending = null)
+        Profile? source = null, string? root = null, string? destination = null, IReadOnlyList<SavedInput>? pending = null,
+        LiveBundleGuard? live = null)
     {
         ArchivePath = archivePath;
         SourceProfile = sourceProfile;
         Source = source;
         Pending = pending;
+        Live = live;
         Root = root;
         DestinationProfile = destination;
         DestinationHome = root == null ? null : Path.Combine(root, "profiles", destination!);
@@ -28,6 +30,7 @@ public sealed class BackupPreview
         Tasks = contents.Tasks;
         Routines = contents.Routines;
         Skills = contents.Skills;
+        Bundles = contents.Bundles;
         Warnings = contents.Warnings.AsReadOnly();
     }
 
@@ -35,6 +38,7 @@ public sealed class BackupPreview
     internal string? Root { get; }
     internal Profile? Source { get; }
     internal IReadOnlyList<SavedInput>? Pending { get; }
+    internal LiveBundleGuard? Live { get; }
     public bool IsRestore => DestinationProfile != null;
     public string ArchivePath { get; }
     public string SourceProfile { get; }
@@ -49,6 +53,7 @@ public sealed class BackupPreview
     public int Tasks { get; }
     public int Routines { get; }
     public int Skills { get; }
+    public int Bundles { get; }
     public IReadOnlyList<string> Files { get; }
     public IReadOnlyList<string> Warnings { get; }
 }
@@ -58,7 +63,7 @@ internal sealed record Member(string Path, long Length, string Sha256);
 internal sealed class BackupContents
 {
     internal List<Member> Members { get; } = [];
-    internal int Sessions, Projects, QueuedInputs, LocalAttachments, Tasks, Routines, Skills;
+    internal int Sessions, Projects, QueuedInputs, LocalAttachments, Tasks, Routines, Skills, Bundles;
     internal List<string> Warnings { get; } =
     [
         "This ZIP is unencrypted. Chats, attachments, drafts, held queues, local paths and notes can contain private information.",
@@ -78,15 +83,16 @@ internal sealed class BackupContents
 public static partial class ProfileBackup
 {
     public static BackupPreview Preview(Profile profile, string archivePath, CancellationToken cancellationToken = default,
-        IReadOnlyList<SavedInput>? pending = null)
+        IReadOnlyList<SavedInput>? pending = null, SkillBundleCatalog? liveBundles = null)
     {
         ArgumentNullException.ThrowIfNull(profile);
         cancellationToken.ThrowIfCancellationRequested();
         string archive = CheckOutput(profile, archivePath);
         var snapshot = SnapshotPending(pending, cancellationToken);
+        var live = liveBundles == null ? null : new LiveBundleGuard(profile, liveBundles);
         using var scratch = new Scratch();
-        var data = Capture(profile.Home, profile.Name, scratch.Home, profile.Name, cancellationToken, snapshot);
-        return new(archive, profile.Name, data, data.Fingerprint, source: profile, pending: snapshot);
+        var data = Capture(profile.Home, profile.Name, scratch.Home, profile.Name, cancellationToken, snapshot, live: live);
+        return new(archive, profile.Name, data, data.Fingerprint, source: profile, pending: snapshot, live: live);
     }
 
     public static string Create(BackupPreview preview, CancellationToken cancellationToken = default)
@@ -97,7 +103,7 @@ public static partial class ProfileBackup
         cancellationToken.ThrowIfCancellationRequested();
         string archive = CheckOutput(source, preview.ArchivePath);
         using var scratch = new Scratch();
-        var data = Capture(source.Home, source.Name, scratch.Home, source.Name, cancellationToken, preview.Pending);
+        var data = Capture(source.Home, source.Name, scratch.Home, source.Name, cancellationToken, preview.Pending, live: preview.Live);
         if (data.Fingerprint != preview.Fingerprint)
             throw new InvalidOperationException("The selected profile data changed. Preview the backup again.");
 

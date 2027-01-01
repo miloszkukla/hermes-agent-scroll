@@ -23,6 +23,11 @@ public sealed partial class MainWindow
             await OperatorCommandAsync(chat);
             return;
         }
+        if (payload == null && IsBundleShortcut(draft))
+        {
+            chat.Warning = BundleQueueWarning;
+            return;
+        }
         if (!chat.Remote && HoldNewWork(chat)) return;
         if (chat.Files.Count != 0) throw new InvalidOperationException("Use a text-only follow-up during a turn.");
         chat.Warning = null;
@@ -142,6 +147,11 @@ public sealed partial class MainWindow
     {
         if (chat.Submitting || chat.Id == null || payload == null && IsOperatorCommand(chat.Draft) || !chat.Busy && !chat.QueueHeld)
             return;
+        if (payload == null && IsBundleShortcut(chat.Draft))
+        {
+            chat.Warning = BundleQueueWarning;
+            return;
+        }
         chat.Submitting = true;
         bool active = chat.Busy;
         string prior = chat.Activity;

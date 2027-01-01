@@ -126,6 +126,11 @@ public sealed partial class MainWindow
         var text = payload ?? chat.Draft.Trim();
         if (text.Length == 0 && chat.Files.Count == 0) return;
         chat.Warning = null;
+        if (payload == null && text.StartsWith('/') && IsBundleShortcut(text))
+        {
+            await InvokeBundleAsync(chat, chat.Draft);
+            return;
+        }
         if (chat.RoomId is { } roomId)
         {
             await SendGroupAsync(_rooms[roomId], text);

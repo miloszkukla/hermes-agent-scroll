@@ -76,8 +76,13 @@ public sealed partial class SessionStore
         AppendBatch(id, messages, queued, null);
 
     internal IReadOnlyList<ChatMessage> AppendBatch(string id, IReadOnlyList<ChatMessage> messages, QueueClaim? queued,
-        PromptPolicy? policy, string? initialTitle = null) => Write(tx =>
+        PromptPolicy? policy, string? initialTitle = null, SessionInfo? expectedSession = null,
+        SessionRoute? expectedRoute = null) => Write(tx =>
     {
+        if (expectedSession != null && (expectedSession.ApiManaged || expectedSession.Archived ||
+            expectedSession != Require(tx, id) || expectedRoute != Route(tx, id)))
+            throw new InvalidOperationException("The private conversation changed. Review the bundle again.");
+        if (expectedSession != null) QueueOrder(tx, id, []);
         if (queued != null) messages = ConsumeQueuedInput(tx, id, queued, messages);
         // A rejected input must not expose its text in an otherwise empty chat's title.
         if (initialTitle != null && messages.Count != 0) SuggestTitle(tx, id, initialTitle);

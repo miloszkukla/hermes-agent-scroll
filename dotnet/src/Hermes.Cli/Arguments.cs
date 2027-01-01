@@ -78,6 +78,9 @@ internal sealed class Arguments
             var parts = item.Split('=', 2);
             string key = Aliases.GetValueOrDefault(parts[0]) ??
                 (parts[0].StartsWith("--", StringComparison.Ordinal) ? parts[0][2..] : "");
+            bool bundle = result.Command == "bundles" && result.Action == "create";
+            if (bundle)
+                key = parts[0] switch { "-s" => "skill", "-d" => "description", "-i" => "instruction", "-f" => "force", _ => key };
             bool nextIsValue = i + 1 < args.Length && (!args[i + 1].StartsWith('-') || args[i + 1] == "-");
             switch (key)
             {
@@ -95,9 +98,9 @@ internal sealed class Arguments
                         result.Put("query", parts.Length == 2 ? parts[1] : args[++i]);
                     break;
                 default:
-                    if (Flags.Contains(key) && parts.Length == 1)
+                    if ((Flags.Contains(key) || bundle && key == "force") && parts.Length == 1)
                         result.Put(key, "");
-                    else if (Values.Contains(key))
+                    else if (Values.Contains(key) || bundle && key is "skill" or "instruction")
                     {
                         if (parts.Length == 1 && !nextIsValue)
                             throw new ArgumentException($"--{key} needs a value. Use --{key}=VALUE for a leading dash.");
@@ -265,7 +268,7 @@ internal sealed class Arguments
     {
         if (!_options.TryGetValue(name, out var values))
             _options[name] = values = [];
-        else if (name is not ("attach" or "skills" or "parent" or "exclude-session-id"))
+        else if (name is not ("attach" or "skill" or "skills" or "parent" or "exclude-session-id"))
             throw new ArgumentException($"--{name} was specified twice.");
         values.Add(value);
     }

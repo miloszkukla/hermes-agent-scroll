@@ -15,6 +15,7 @@ public sealed class ReviewedWorkspaceInput
     internal string? Workspace { get; }
     internal string? SessionModel { get; }
     internal bool Saved { get; }
+    internal AgentHost.BundleApproval? Bundle { get; init; }
     public string Message { get; }
 
     internal ReviewedWorkspaceInput(AgentHost owner, Preferences settings, ProviderOptions provider,
@@ -31,8 +32,10 @@ public sealed class ReviewedWorkspaceInput
     }
 
     private int _claimed;
-    internal void Claim()
+    internal void Claim(bool forSend = false)
     {
+        if (Bundle != null && !forSend)
+            throw new InvalidOperationException("Review a fresh bundle for the destination chat.");
         if (Interlocked.Exchange(ref _claimed, 1) != 0)
             throw new InvalidOperationException("Review this workspace input again before reusing it.");
     }

@@ -90,6 +90,13 @@ public sealed partial class MainWindow
         var catalog = _host.Library.Skills;
         var sheet = new Sheet("Skills", null, 780, 720);
         AddWriteInbox(sheet, "skills");
+        if (!_current.ApiManaged && !_current.RunsLocalModel && !_current.IsGroup)
+        {
+            sheet.Form.Children.Add(Ui.Columns(Ui.Label("Load several guides with one shortcut.", "muted"),
+                Ui.Button("Skill bundles", (_, _) => { sheet.Close(); Run(() => BrowseBundlesAsync(_current)); }, "outline"), "*,Auto"));
+            sheet.Form.Children.Add(Ui.Columns(Ui.Label("Review inactive guides, pins and archives.", "muted"),
+                Ui.Button("Curator", (_, _) => { sheet.Close(); Run(() => CuratorAsync(_current)); }, "outline"), "*,Auto"));
+        }
         var search = Ui.Input(null, "Search skills by name, category or description");
         sheet.Form.Children.Add(search);
         var list = new StackPanel { Spacing = 12 };

@@ -59,6 +59,7 @@ public sealed partial class AgentHost : IDisposable
     public BoardStore Board { get; }
     public RoutineScheduler Routines { get; }
     public WorkspaceTools Library { get; }
+    public SkillCurator Curator { get; }
     public ImageGenerator Images { get; }
     public IReportChannels Reports { get; }
     public NousPortal Portal { get; }
@@ -81,6 +82,8 @@ public sealed partial class AgentHost : IDisposable
             CatchUpMissed = _settings.CatchUpMissed, CanStartRun = () => !Pause.IsPaused
         };
         Library = new WorkspaceTools(profile.Home, null);
+        Bundles = new SkillBundleCatalog(profile.Home, ReservedBundleCommands, BundleSecrets);
+        Curator = new SkillCurator(profile.Home, BundleSecrets);
         Images = new ImageGenerator(profile.Home);
     }
 
@@ -390,6 +393,14 @@ public sealed partial class AgentHost : IDisposable
         if (string.IsNullOrWhiteSpace(text) && attachments is not { Count: > 0 })
             throw new ArgumentException("Enter a message or attach a file.");
         if (attachments is { Count: > Attachments.Limit }) throw new ArgumentException("Too many attachments.");
+        var bundleInput = callbacks?.WorkspaceInput is { Bundle: not null } input ? input : null;
+        if (bundleInput != null)
+        {
+            if (workspaceOnly || unattended || queued != null || expectedProvider != null || accessOverride != null ||
+                callbacks!.MessagingStyle || callbacks.WorkerScope != null || attachments is { Count: > 0 })
+                throw new InvalidOperationException("Send the skill bundle alone in an interactive private chat.");
+            lock (_settingsLock) CheckBundle(bundleInput, session, bundleInput.Provider, text);
+        }
         var stored = session;
         if (modelOverride != null) session = session with { Model = modelOverride };
         var provider = Provider(session.Model, out var settings, out var secrets, out var primary, session);
@@ -398,7 +409,7 @@ public sealed partial class AgentHost : IDisposable
             if (workspaceOnly || unattended || queued != null || expectedProvider != null)
                 throw new InvalidOperationException("Only a reviewed private message can use this file selection.");
             CheckWorkspaceInput(reviewed, stored, primary, text);
-            reviewed.Claim();
+            reviewed.Claim(forSend: true);
         }
         if (expectedProvider != null && primary != expectedProvider)
             throw new InvalidOperationException("The selected provider changed. Review the goal before continuing.");
@@ -445,7 +456,12 @@ public sealed partial class AgentHost : IDisposable
             ? TitleFrom(string.IsNullOrWhiteSpace(text) ? attachments![0].Name : text) : null;
         pending.Add(new ChatMessage("user", text, Attachments: attachments));
         cancellationToken.ThrowIfCancellationRequested();
-        var committed = Store.AppendBatch(sessionId, pending, queued, prompt?.Enrollment, initialTitle);
+        var committed = bundleInput == null
+            ? Store.AppendBatch(sessionId, pending, queued, prompt?.Enrollment, initialTitle)
+            : AppendBundle(bundleInput, stored, primary, text, tools.Definitions, pending, prompt?.Enrollment,
+                initialTitle, cancellationToken);
+        if (bundleInput != null)
+            await Bundles.RecordUseAsync(bundleInput.Bundle!.Invocation, CancellationToken.None).ConfigureAwait(false);
         callbacks.Committed?.Invoke(committed[^1]);
         ChatMessage[] replay = [.. history, .. committed];
         if (prompt != null) replay[0] = replay[0] with { Content = prompt.Effective };

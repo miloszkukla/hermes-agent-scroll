@@ -17,17 +17,18 @@ public static partial class ProfileBackup
     };
 
     private static BackupContents Capture(string sourceHome, string sourceProfile, string stagedHome, string stagedProfile,
-        CancellationToken token, IReadOnlyList<SavedInput>? pending = null, bool restoring = false)
+        CancellationToken token, IReadOnlyList<SavedInput>? pending = null, bool restoring = false, LiveBundleGuard? live = null)
     {
         token.ThrowIfCancellationRequested();
         FileAccessPolicy.RejectLinkedAncestors(sourceHome);
         if (!Directory.Exists(sourceHome))
             throw new DirectoryNotFoundException("Choose an existing native profile.");
         var source = new FileAccessPolicy(sourceHome);
+        live?.Check(source);
         var target = new FileAccessPolicy(stagedHome);
         var data = new BackupContents();
         long total = 0, textSize = 0;
-        var settings = ReadSettings(source, data);
+        var settings = ReadSettings(source, data, out var saved);
         byte[] config = JsonSerializer.SerializeToUtf8Bytes(settings, SettingsJson);
         target.WriteAtomic("settings.json", config, replace: false);
         Add("settings.json");
@@ -36,6 +37,14 @@ public static partial class ProfileBackup
             if (File.Exists(source.Resolve(name))) CopyText(name);
 
         foreach (string path in SkillFiles(source, token)) CopyText(path);
+        // An imported key-variable name must never direct a credential lookup.
+        foreach (string path in SaveBundles(source, target, restoring ? settings : saved, live, token))
+        {
+            Add(path);
+            data.Bundles++;
+        }
+        if (data.Bundles != 0)
+            data.Warnings.Add("Skill bundle definitions can contain private text. Review their instructions and available guides before use.");
         if (File.Exists(source.Resolve(SkillLedger)))
         {
             SaveSkillLedger(source, target, token);
@@ -65,6 +74,7 @@ public static partial class ProfileBackup
             Add(DraftEntry, drafts);
         }
         token.ThrowIfCancellationRequested();
+        live?.Check(source);
         return data;
 
         void Add(string name, byte[]? content = null)
@@ -137,7 +147,7 @@ public static partial class ProfileBackup
 
     // Allowlist settings on both export and restore. In particular a crafted
     // archive cannot point an environment credential at an arbitrary endpoint.
-    private static Preferences ReadSettings(FileAccessPolicy source, BackupContents data)
+    private static Preferences ReadSettings(FileAccessPolicy source, BackupContents data, out Preferences saved)
     {
         Preferences original = new();
         if (File.Exists(source.Resolve("settings.json")))
@@ -183,6 +193,7 @@ public static partial class ProfileBackup
             AutoReview = false
         };
         safe.Validate();
+        saved = original;
         return safe;
     }
 }

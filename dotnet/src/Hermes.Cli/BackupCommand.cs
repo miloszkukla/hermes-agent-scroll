@@ -59,7 +59,8 @@ public sealed partial class CliApplication
             $"Draft files  {preview.LocalAttachments} in unsent local drafts",
             $"Board tasks  {preview.Tasks}",
             $"Routines     {preview.Routines}",
-            $"Skills       {preview.Skills}"
+            $"Skills       {preview.Skills}",
+            $"Bundles      {preview.Bundles}"
         };
         if (restore) lines.Add("Destination  " + preview.DestinationHome);
         lines.AddRange(preview.Files.Select(name => "  " + name));
@@ -72,7 +73,7 @@ public sealed partial class CliApplication
             applied = apply, encrypted = false, preview.IsRestore, preview.ArchivePath, preview.SourceProfile,
             preview.DestinationHome, preview.DestinationProfile, preview.FileCount, preview.TotalBytes,
             preview.Sessions, preview.Projects, preview.QueuedInputs, preview.LocalAttachments,
-            preview.Tasks, preview.Routines, preview.Skills, preview.Files, preview.Warnings
+            preview.Tasks, preview.Routines, preview.Skills, preview.Bundles, preview.Files, preview.Warnings
         }, string.Join('\n', lines));
     }
 }

@@ -42,9 +42,12 @@ Use `--home ROOT` before the command to select another native profile root. Use 
 | Routines | Schedules, prompts and run history. The inbox keeps links to included conversations. Earlier database versions rebuild historical inbox records as read. Running jobs become interrupted in the copy. |
 | Identity and memory | `SOUL.md`, the profile scratch draft `draft.md`, `memories/USER.md` and `memories/MEMORY.md` when present. |
 | Skills | Valid `skills/NAME/SKILL.md` and `skills/CATEGORY/NAME/SKILL.md` guides. Only the guide text is portable. Review dependencies before using a restored guide. |
+| [Skill bundles](SkillBundles.md) | Local `skill-bundles/*.yaml` and `skill-bundles/*.yml` definitions retain their filenames, ordered members, instructions and comments. Descriptions and notes can be private. Restoring a bundle never invokes it or installs missing guides. |
 | Settings | Built-in provider preset, its standard credential variable name and model, context and output limits, tool-round limit, effort, vision capability, instructions, disabled toolsets, theme, artwork, skin, accent, chat font, text size and Enter behavior. A custom endpoint falls back to local Ollama with no selected model. |
 
 If present, `skills/.usage.json` is rebuilt for available profile and bundled guides. The [Star Map](Starmap.md) keeps use, view, patch and patch-generation counts, creation and activity dates, last use, view and edit dates, recognized creator, source, state and boolean pin or agent-creation flags. Archived, external, missing and mismatched guides and arbitrary fields are omitted. A malformed or oversized ledger stops the operation.
+
+The preview counts bundles separately from guides. Up to 256 definitions of 32 KiB each are supported, with 1–16 members per bundle. Links, unsafe or conflicting filenames, duplicate commands, built-in command names, malformed YAML and detected credentials stop the operation. Desktop export checks the current window’s temporary key in addition to the profile’s configured credentials. Review the files for other sensitive text, correct any issues and preview again. Archives without bundles still restore normally.
 
 ## Exclusions and startup behavior
 
